@@ -94,6 +94,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   List<TrackItem> _downloadedTracks = const [];
   final _searchFeed = _VideoFeed();
   final _homeFeed = _VideoFeed();
+  final Map<String, String> _channelAvatars = {};
+  final Set<String> _pendingChannelAvatars = {};
   String? _searchQuery;
   Map<String, int> _lastPlayedMs = {};
   String? _selectedPlaylistId;
@@ -1396,6 +1398,32 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return;
     }
     unawaited(_loadVideoFeed(feed));
+  }
+
+  Future<void> _ensureChannelAvatar(String? url) async {
+    final target = url?.trim();
+    if (target == null ||
+        target.isEmpty ||
+        _channelAvatars.containsKey(target) ||
+        !_pendingChannelAvatars.add(target)) {
+      return;
+    }
+    try {
+      final data = await widget.core.invoke({
+        'op': 'video_channel',
+        'url': target,
+      });
+      final avatar = (data['avatar'] as String?)?.trim() ?? '';
+      if (!mounted) return;
+      if (avatar.isEmpty) {
+        _channelAvatars[target] = '';
+      } else {
+        setState(() => _channelAvatars[target] = avatar);
+      }
+    } catch (_) {
+    } finally {
+      _pendingChannelAvatars.remove(target);
+    }
   }
 
   Future<void> _loadVideoFeed(
@@ -4366,7 +4394,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           if (!settingsSelected)
             Positioned.fill(
               child: Align(
-                alignment: Alignment(_tabIndex - 2.0, 0),
+                alignment: Alignment(switch (_tabIndex) {
+                  3 => -1.0,
+                  1 => 0.0,
+                  _ => 1.0,
+                }, 0),
                 child: FractionallySizedBox(
                   widthFactor: 1 / 3,
                   heightFactor: 1,
@@ -4382,6 +4414,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           Row(
             children: [
               _buildNavIconItem(
+                index: 3,
+                inactiveColor: inactiveColor,
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home_rounded,
+                label: '홈',
+              ),
+              _buildNavIconItem(
                 index: 1,
                 inactiveColor: inactiveColor,
                 icon: Icons.library_music_outlined,
@@ -4394,13 +4433,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 icon: Icons.search_outlined,
                 selectedIcon: Icons.search_rounded,
                 label: '검색',
-              ),
-              _buildNavIconItem(
-                index: 3,
-                inactiveColor: inactiveColor,
-                icon: Icons.home_outlined,
-                selectedIcon: Icons.home_rounded,
-                label: '홈',
               ),
             ],
           ),
@@ -5503,16 +5535,27 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       key: Key(home ? 'home-video-feed' : 'search-video-feed'),
       controller: feed.scroll,
       physics: home ? const AlwaysScrollableScrollPhysics() : null,
-      padding: EdgeInsets.fromLTRB(14, 0, 14, bottomPadding),
+      padding: EdgeInsets.fromLTRB(0, 0, 0, bottomPadding),
       itemCount: feed.results.length + (footer == null ? 0 : 1),
       itemBuilder: (context, index) {
         if (index == feed.results.length) return footer!;
         final track = feed.results[index];
+        final channelAvatar =
+            (track.channelAvatar?.isNotEmpty == true
+                ? track.channelAvatar
+                : null) ??
+            (track.channelUrl == null
+                ? null
+                : _channelAvatars[track.channelUrl!]);
+        if (channelAvatar == null && track.channelUrl != null) {
+          unawaited(_ensureChannelAvatar(track.channelUrl));
+        }
         return Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.only(bottom: 8),
           child: VideoFeedCard(
             key: ValueKey('video-card-${track.id}'),
             track: track,
+            channelAvatar: channelAvatar,
             line1: track.videoLine1,
             line2: track.videoLine2,
             onTap: () => _openSearchVideo(track),

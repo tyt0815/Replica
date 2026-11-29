@@ -8,6 +8,8 @@ class TrackItem {
     required this.duration,
     required this.coverColor,
     this.thumbnail = '',
+    this.channelUrl,
+    this.channelAvatar,
     this.videoLine1,
     this.videoLine2,
     this.watchedPercent,
@@ -23,6 +25,8 @@ class TrackItem {
   final String duration;
   final Color coverColor;
   final String thumbnail;
+  final String? channelUrl;
+  final String? channelAvatar;
   final String? videoLine1;
   final String? videoLine2;
   final int? watchedPercent;
@@ -44,6 +48,8 @@ class TrackItem {
       duration: duration,
       coverColor: coverColor,
       thumbnail: thumbnail,
+      channelUrl: channelUrl,
+      channelAvatar: channelAvatar,
       videoLine1: videoLine1,
       videoLine2: videoLine2,
       watchedPercent: watchedPercent,
@@ -77,6 +83,8 @@ class TrackItem {
       artist: (json['artist'] as String?) ?? 'YouTube',
       duration: (json['duration'] as String?) ?? '',
       thumbnail: (json['thumbnail'] as String?) ?? '',
+      channelUrl: json['channel_url'] as String?,
+      channelAvatar: json['channel_avatar'] as String?,
       videoLine1: json['line1'] as String?,
       videoLine2: json['line2'] as String?,
       watchedPercent: (json['watched_percent'] as num?)?.toInt(),

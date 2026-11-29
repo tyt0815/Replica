@@ -1,4 +1,8 @@
-String formatVideoMetadata(String text, {required DateTime now}) {
+String formatVideoMetadata(
+  String text, {
+  required DateTime now,
+  String viewsPrefix = '조회수 ',
+}) {
   final value = text.trim();
   final views = RegExp(
     r'^(?:조회수\s*)?([\d.,\s]+)\s*([kmb만억]?)\s*(?:views?|회)?$',
@@ -18,7 +22,7 @@ String formatVideoMetadata(String text, {required DateTime now}) {
       _ => 1,
     };
     if (number != null && number.isFinite) {
-      return '조회수 ${formatVideoViews((number * multiplier).round())}';
+      return '$viewsPrefix${formatVideoViews((number * multiplier).round())}';
     }
   }
 

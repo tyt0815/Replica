@@ -36,6 +36,8 @@ class VideoWatchSession extends ChangeNotifier {
   List<String> facts = const [];
   List<VideoComment> comments = const [];
   List<RelatedVideo> related = const [];
+  final Map<String, String> relatedAvatars = {};
+  final Set<String> _pendingRelatedAvatars = {};
   bool loadingComments = false;
   bool updatingSubscription = false;
   bool updatingRating = false;
@@ -134,6 +136,28 @@ class VideoWatchSession extends ChangeNotifier {
           .toList(growable: false);
       notifyListeners();
     } catch (_) {}
+  }
+
+  void ensureRelatedAvatar(String? url) {
+    final target = url?.trim();
+    if (target == null ||
+        target.isEmpty ||
+        relatedAvatars.containsKey(target) ||
+        !_pendingRelatedAvatars.add(target)) {
+      return;
+    }
+    unawaited(() async {
+      try {
+        final data = await core.invoke({'op': 'video_channel', 'url': target});
+        final resolved = (data['avatar'] as String?)?.trim() ?? '';
+        if (_disposed) return;
+        relatedAvatars[target] = resolved;
+        if (resolved.isNotEmpty) notifyListeners();
+      } catch (_) {
+      } finally {
+        _pendingRelatedAvatars.remove(target);
+      }
+    }());
   }
 
   Future<void> loadMoreComments() async {
@@ -507,14 +531,34 @@ class VideoWatchPane extends StatelessWidget {
                           ),
                         ),
                         for (final video in session.related)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                            child: VideoFeedCard(
-                              track: video.track,
-                              line1: video.line1,
-                              line2: video.line2,
-                              onTap: () => onSelectVideo(video.track),
-                            ),
+                          Builder(
+                            builder: (_) {
+                              final avatarUrl =
+                                  (video.track.channelAvatar?.isNotEmpty == true
+                                      ? video.track.channelAvatar
+                                      : null) ??
+                                  (video.track.channelUrl == null
+                                      ? null
+                                      : session.relatedAvatars[video
+                                            .track
+                                            .channelUrl!]);
+                              if (avatarUrl == null &&
+                                  video.track.channelUrl != null) {
+                                session.ensureRelatedAvatar(
+                                  video.track.channelUrl,
+                                );
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: VideoFeedCard(
+                                  track: video.track,
+                                  channelAvatar: avatarUrl,
+                                  line1: video.line1,
+                                  line2: video.line2,
+                                  onTap: () => onSelectVideo(video.track),
+                                ),
+                              );
+                            },
                           ),
                       ],
                     ),
@@ -668,7 +712,7 @@ class VideoCommentRow extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.url, this.size = 40});
+  const _Avatar({super.key, required this.url, this.size = 40});
   final String? url;
   final double size;
 
@@ -679,12 +723,12 @@ class _Avatar extends StatelessWidget {
       child: ColoredBox(
         color: Theme.of(context).colorScheme.surfaceContainer,
         child: url == null || url!.isEmpty
-            ? const Icon(Icons.person_outline, size: 19)
+            ? Icon(Icons.person_outline, size: size * 0.48)
             : Image.network(
                 url!,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) =>
-                    const Icon(Icons.person_outline, size: 19),
+                    Icon(Icons.person_outline, size: size * 0.48),
               ),
       ),
     ),
@@ -696,12 +740,14 @@ class VideoFeedCard extends StatelessWidget {
     super.key,
     required this.track,
     required this.onTap,
+    this.channelAvatar,
     this.line1,
     this.line2,
     this.trailing,
   });
 
   final TrackItem track;
+  final String? channelAvatar;
   final String? line1;
   final String? line2;
   final VoidCallback onTap;
@@ -714,118 +760,120 @@ class VideoFeedCard extends StatelessWidget {
     final subtitle = [track.artist, ?line1, ?line2]
         .expand((line) => line.split(' · '))
         .where((part) => part.trim().isNotEmpty)
-        .map((part) => formatVideoMetadata(part, now: now))
+        .map((part) => formatVideoMetadata(part, now: now, viewsPrefix: '▷'))
         .toSet()
-        .join(' · ');
+        .join('  ');
     final progress = track.watchedPercent;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 640),
-        child: Material(
-          color: theme.colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AspectRatio(
-                  key: ValueKey('video-thumbnail-${track.id}'),
-                  aspectRatio: 16 / 9,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ColoredBox(
-                        color: track.thumbnail.isEmpty
-                            ? track.coverColor
-                            : Colors.black,
-                      ),
-                      if (track.thumbnail.isNotEmpty)
-                        Image.network(
-                          track.thumbnail,
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) =>
-                              ColoredBox(color: track.coverColor),
+    final avatarUrl = (channelAvatar != null && channelAvatar!.isNotEmpty)
+        ? channelAvatar
+        : track.channelAvatar;
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              key: ValueKey('video-thumbnail-${track.id}'),
+              aspectRatio: 16 / 9,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(
+                    color: track.thumbnail.isEmpty
+                        ? track.coverColor
+                        : Colors.black,
+                  ),
+                  if (track.thumbnail.isNotEmpty)
+                    Image.network(
+                      track.thumbnail,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) =>
+                          ColoredBox(color: track.coverColor),
+                    ),
+                  if (track.duration.isNotEmpty)
+                    Positioned(
+                      bottom: 8,
+                      right: 8,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black87,
+                          borderRadius: BorderRadius.circular(5),
                         ),
-                      if (track.duration.isNotEmpty)
-                        Positioned(
-                          bottom: 8,
-                          right: 8,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.black87,
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 3,
-                              ),
-                              child: Text(
-                                track.duration,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12,
-                                ),
-                              ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            track.duration,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
                             ),
                           ),
                         ),
-                      if (progress != null && progress > 0)
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: LinearProgressIndicator(
-                            value: (progress / 100).clamp(0, 1),
-                            color: theme.colorScheme.primary,
-                            backgroundColor: Colors.white24,
-                            minHeight: 3,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 7, 11),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              track.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (subtitle.isNotEmpty) ...[
-                              const SizedBox(height: 3),
-                              Text(
-                                subtitle,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
                       ),
-                      ?trailing,
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                  if (progress != null && progress > 0)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: LinearProgressIndicator(
+                        value: (progress / 100).clamp(0, 1),
+                        color: theme.colorScheme.primary,
+                        backgroundColor: Colors.white24,
+                        minHeight: 3,
+                      ),
+                    ),
+                ],
+              ),
             ),
-          ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 4, 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _Avatar(
+                    key: ValueKey('video-avatar-${track.id}'),
+                    url: avatarUrl,
+                    size: 36,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          track.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            subtitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  ?trailing,
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -306,6 +306,10 @@ void main() {
     expect(formatVideoMetadata('10K views', now: now), '조회수 1만');
     expect(formatVideoMetadata('조회수 12,345회', now: now), '조회수 1.2만');
     expect(formatVideoMetadata('5,593,631 Views', now: now), '조회수 559.3만');
+    expect(
+      formatVideoMetadata('900K views', now: now, viewsPrefix: '▷'),
+      '▷90만',
+    );
     expect(formatVideoMetadata('2025-02-06T11:59:57Z', now: now), '3초 전');
     expect(formatVideoMetadata('2025-02-06T11:57:31Z', now: now), '2분 전');
     expect(formatVideoMetadata('2025 Feb 3', now: now), '3일 전');
@@ -313,9 +317,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.9.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.9.1 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.9.0');
+    expect(core.coreVersion, '0.9.1');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -1266,13 +1270,22 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(
+        tester.getCenter(find.byIcon(Icons.home_outlined)).dx,
+        lessThan(tester.getCenter(find.byIcon(Icons.library_music_rounded)).dx),
+      );
       await tester.tap(find.byIcon(Icons.home_outlined));
       await tester.pumpAndSettle();
       final homeList = find.byKey(const Key('home-video-feed'));
       final first = find.byKey(const ValueKey('video-thumbnail-home0000001'));
-      expect(tester.getSize(first).width, 332);
+      expect(tester.getSize(first).width, 360);
       expect(tester.getSize(first).aspectRatio, closeTo(16 / 9, 0.001));
-      expect(find.textContaining('채널 · 조회수 1.2만 · 3일 전'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('video-avatar-home0000001')),
+        findsOneWidget,
+      );
+      expect(core.channelRequests, ['/channel/UC0001']);
+      expect(find.textContaining('채널  ▷1.2만  3일 전'), findsWidgets);
       expect(find.text('5:29'), findsWidgets);
       expect(core.requests, [('home_feed', null)]);
       final homeScroll = find.descendant(
@@ -1924,10 +1937,16 @@ void main() {
 
 class _FakeVideoFeedCore extends _FakeMediaCore {
   final requests = <(String, String?)>[];
+  final channelRequests = <String>[];
 
   @override
   Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
     final op = request['op'];
+    if (op == 'video_channel') {
+      final url = request['url'] as String;
+      channelRequests.add(url);
+      return {'id': 'UC0001', 'avatar': ''};
+    }
     if (op != 'home_feed' && op != 'search') return super.invoke(request);
     final home = op == 'home_feed';
     final cursor = request['continuation'] as String?;
@@ -1942,6 +1961,7 @@ class _FakeVideoFeedCore extends _FakeMediaCore {
             'video_id': '${prefix}000000$index',
             'title': index == 7 ? '$title 다음 영상' : '$title 영상 $index',
             'artist': '채널',
+            'channel_url': '/channel/UC0001',
             'duration': '5:29',
             'line2': '12.3K views · 3 days ago',
           },

@@ -76,6 +76,7 @@ class ReplicaBackend(
 
     private val trackProgress = ConcurrentHashMap<String, Pair<Long, Long>>()
     private val activeDownloads = ConcurrentHashMap<String, Job>()
+    private val channelAvatarCache = ConcurrentHashMap<String, String>()
 
     fun readUpdateDownloadProgress(): Pair<Long, Long> = updateAndLogs.readUpdateProgress()
 
@@ -229,6 +230,10 @@ class ReplicaBackend(
                         item.subtitleLine1?.let { put("line1", it) }
                         item.subtitleLine2?.let { put("line2", it) }
                         item.watchedPercent?.let { put("watched_percent", it) }
+                        channelUrlFor(item)?.let { url ->
+                            put("channel_url", url)
+                            channelAvatarCache[url]?.let { put("channel_avatar", it) }
+                        }
                     })
                 }
             }
@@ -262,13 +267,19 @@ class ReplicaBackend(
 
     private suspend fun videoChannel(url: String): JsonObject {
         val header = engineManager.extractChannelDetail(url).pageHeader
+        val avatar = header?.thumbs?.lastOrNull()?.url?.takeIf { it.isNotBlank() }
+        if (avatar != null) channelAvatarCache[url] = avatar
         return buildJsonObject {
             header?.channelId?.let { put("id", it) }
             header?.subscribed?.let { put("subscribed", it) }
             header?.subtitleLine1?.takeIf { it.startsWith("@") }?.let { put("handle", it) }
-            header?.thumbs?.lastOrNull()?.let { put("avatar", it.url) }
+            avatar?.let { put("avatar", it) }
         }
     }
+
+    private fun channelUrlFor(item: YtFeedItem): String? =
+        item.channelUrl?.takeIf { it.isNotBlank() }
+            ?: item.channelId?.takeIf { it.isNotBlank() }?.let { "/channel/$it" }
 
     private suspend fun videoComments(continuation: String): JsonObject {
         val page = engineManager.extractComments(continuation)
@@ -296,6 +307,10 @@ class ReplicaBackend(
                     for ((key, value) in trackJson(item)) put(key, value)
                     item.subtitleLine1?.let { put("line1", it) }
                     item.subtitleLine2?.let { put("line2", it) }
+                    channelUrlFor(item)?.let { url ->
+                        put("channel_url", url)
+                        channelAvatarCache[url]?.let { put("channel_avatar", it) }
+                    }
                 }
             }))
         }
