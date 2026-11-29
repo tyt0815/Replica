@@ -1,5 +1,10 @@
 # 개발 상태
 
+## Android 0.8.1 수정
+
+- Android 시작 화면에 Replica 포인트 색상 `#FF0035`를 적용했다.
+- `./scripts/check-android.ps1`에서 정적 분석과 위젯 테스트 16개가 통과했다. 서명된 Release APK `0.8.1+17`을 Android 15 에뮬레이터의 0.8.0 위에 설치했다. 라이트와 다크 모드에서 시작 화면의 빨간 배경과 중앙 아이콘을 확인했다.
+
 ## 0.8.0 배포 결과
 
 - [GitHub Release](https://github.com/tyt0815/Replica/releases/tag/v0.8.0)를 게시했다. 태그의 커밋은 `2da453b`이다.
