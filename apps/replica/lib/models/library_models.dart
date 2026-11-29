@@ -8,6 +8,9 @@ class TrackItem {
     required this.duration,
     required this.coverColor,
     this.thumbnail = '',
+    this.videoLine1,
+    this.videoLine2,
+    this.watchedPercent,
     this.filePath,
     this.setVideoId,
     this.bytes = 0,
@@ -20,6 +23,9 @@ class TrackItem {
   final String duration;
   final Color coverColor;
   final String thumbnail;
+  final String? videoLine1;
+  final String? videoLine2;
+  final int? watchedPercent;
   final String? filePath;
   final String? setVideoId;
   final int bytes;
@@ -38,6 +44,9 @@ class TrackItem {
       duration: duration,
       coverColor: coverColor,
       thumbnail: thumbnail,
+      videoLine1: videoLine1,
+      videoLine2: videoLine2,
+      watchedPercent: watchedPercent,
       filePath: filePath ?? this.filePath,
       setVideoId: setVideoId ?? this.setVideoId,
       bytes: bytes ?? this.bytes,
@@ -68,6 +77,9 @@ class TrackItem {
       artist: (json['artist'] as String?) ?? 'YouTube',
       duration: (json['duration'] as String?) ?? '',
       thumbnail: (json['thumbnail'] as String?) ?? '',
+      videoLine1: json['line1'] as String?,
+      videoLine2: json['line2'] as String?,
+      watchedPercent: (json['watched_percent'] as num?)?.toInt(),
       filePath: json['file_path'] as String?,
       setVideoId: json['set_video_id'] as String?,
       bytes: (json['bytes'] as num?)?.toInt() ?? 0,

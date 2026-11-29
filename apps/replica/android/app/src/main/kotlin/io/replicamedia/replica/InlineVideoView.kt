@@ -49,13 +49,14 @@ internal class InlineVideoView(
             if (disposed) return
             web.evaluateJavascript("typeof player === 'undefined' ? null : player.getPlayerState?.()") { value ->
                 if (disposed) return@evaluateJavascript
-                when (value) {
-                    "1" -> {
-                        if (!playing) channel.invokeMethod("playing", null)
-                        playing = true
-                    }
-                    "0", "2", "-1" -> playing = false
-                    else -> Unit
+                val next = when (value) {
+                    "1" -> true
+                    "0", "2", "-1", "5" -> false
+                    else -> playing
+                }
+                if (next != playing) {
+                    playing = next
+                    channel.invokeMethod("playback", playing)
                 }
             }
             main.postDelayed(this, 350)
@@ -65,8 +66,8 @@ internal class InlineVideoView(
     init {
         require(VIDEO_ID.matches(videoId))
         channel.setMethodCallHandler { call, result ->
-            if (call.method == "pause") {
-                web.evaluateJavascript("pauseVideo()", null)
+            if (call.method == "play" || call.method == "pause") {
+                web.evaluateJavascript("setPlayback(${call.method == "play"})", null)
                 result.success(null)
             } else {
                 result.notImplemented()
@@ -87,11 +88,11 @@ internal class InlineVideoView(
             </style>
             <div id="screen">
               <iframe id="player" title="YouTube 영상" allow="autoplay; encrypted-media"
-                src="https://www.youtube.com/embed/$videoId?autoplay=1&amp;playsinline=1&amp;fs=0&amp;enablejsapi=1&amp;origin=$origin"></iframe>
+                src="https://www.youtube.com/embed/$videoId?autoplay=1&amp;playsinline=1&amp;controls=0&amp;fs=0&amp;enablejsapi=1&amp;origin=$origin"></iframe>
             </div>
             <script>
               let player;
-              let pauseOnReady = false;
+              let requestedPlayback;
               function resize() {
                 const screen = document.getElementById('screen');
                 const width = Math.max(innerWidth, 360);
@@ -103,12 +104,13 @@ internal class InlineVideoView(
               resize();
               function onYouTubeIframeAPIReady() {
                 player = new YT.Player('player', { events: {
-                  onReady: () => { if (pauseOnReady) player.pauseVideo(); }
+                  onReady: () => { if (requestedPlayback !== undefined) setPlayback(requestedPlayback); }
                 }});
               }
-              function pauseVideo() {
-                pauseOnReady = true;
-                player?.pauseVideo?.();
+              function setPlayback(playing) {
+                requestedPlayback = playing;
+                if (playing) player?.playVideo?.();
+                else player?.pauseVideo?.();
               }
             </script>
             <script src="https://www.youtube.com/iframe_api"></script>

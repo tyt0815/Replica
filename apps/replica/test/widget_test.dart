@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:replica/core/platform_adapters.dart';
 import 'package:replica/core/replica_music_core.dart';
 import 'package:replica/models/library_models.dart';
+import 'package:replica/models/video_metadata.dart';
 import 'package:replica/playback/replica_audio_handler.dart';
 import 'package:replica/ui/replica_music_app.dart';
 import 'package:replica/ui/video_watch_pane.dart';
@@ -299,9 +300,22 @@ void main() {
     expect(extractHistoryDeviceName('History.rm'), isNull);
   });
 
-  test('Backend bridge returns 0.8.1 and enforces .rm rules', () {
+  test('Video views and publication age use one compact unit', () {
+    final now = DateTime.utc(2025, 2, 6, 12);
+    expect(formatVideoMetadata('1,023 Views', now: now), '조회수 1023');
+    expect(formatVideoMetadata('10K views', now: now), '조회수 1만');
+    expect(formatVideoMetadata('조회수 12,345회', now: now), '조회수 1.2만');
+    expect(formatVideoMetadata('5,593,631 Views', now: now), '조회수 559.3만');
+    expect(formatVideoMetadata('2025-02-06T11:59:57Z', now: now), '3초 전');
+    expect(formatVideoMetadata('2025-02-06T11:57:31Z', now: now), '2분 전');
+    expect(formatVideoMetadata('2025 Feb 3', now: now), '3일 전');
+    expect(formatVideoMetadata('2 hours ago', now: now), '2시간 전');
+    expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
+  });
+
+  test('Backend bridge returns 0.9.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.8.1');
+    expect(core.coreVersion, '0.9.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -442,6 +456,13 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('all-playlists-page')), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.library_music_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('all-playlists-page')), findsNothing);
+      expect(
+        find.byKey(const Key('library-refresh-indicator')),
+        findsOneWidget,
+      );
     },
   );
 
@@ -1230,6 +1251,83 @@ void main() {
   });
 
   testWidgets(
+    'Home and search use wide video cards, load next pages and return to top on reselect',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      final core = _FakeVideoFeedCore();
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          core: core,
+          adapters: _FakeMediaAdapters(),
+          audioEngine: _FakeAudioEngine(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.home_outlined));
+      await tester.pumpAndSettle();
+      final homeList = find.byKey(const Key('home-video-feed'));
+      final first = find.byKey(const ValueKey('video-thumbnail-home0000001'));
+      expect(tester.getSize(first).width, 332);
+      expect(tester.getSize(first).aspectRatio, closeTo(16 / 9, 0.001));
+      expect(find.textContaining('채널 · 조회수 1.2만 · 3일 전'), findsWidgets);
+      expect(find.text('5:29'), findsWidgets);
+      expect(core.requests, [('home_feed', null)]);
+      final homeScroll = find.descendant(
+        of: homeList,
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('홈 다음 영상'),
+        500,
+        scrollable: homeScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        core.requests.where((request) => request == ('home_feed', 'home-next')),
+        hasLength(1),
+      );
+      await tester.tap(find.byIcon(Icons.home_rounded));
+      await tester.pumpAndSettle();
+      expect(tester.state<ScrollableState>(homeScroll).position.pixels, 0);
+      await tester.tap(find.byIcon(Icons.home_rounded));
+      await tester.pump();
+      expect(tester.state<ScrollableState>(homeScroll).position.pixels, 0);
+
+      await tester.tap(find.byIcon(Icons.search_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('search-input')), '검색어');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      final searchList = find.byKey(const Key('search-video-feed'));
+      final searchScroll = find.descendant(
+        of: searchList,
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('검색 다음 영상'),
+        500,
+        scrollable: searchScroll,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        core.requests.where((request) => request == ('search', 'search-next')),
+        hasLength(1),
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('bottom-nav-bar')),
+          matching: find.byIcon(Icons.search_rounded),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.state<ScrollableState>(searchScroll).position.pixels, 0);
+    },
+  );
+
+  testWidgets(
     'Video stays in one surface across PiP and split panes alongside the music dock',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -1259,6 +1357,16 @@ void main() {
       await tester.enterText(find.byKey(const Key('search-input')), 'demo');
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
+      final dock = find.byKey(const Key('mini-player'));
+      final cover = find.byKey(const Key('mini-player-cover'));
+      final next = find.byKey(const Key('mini-player-next'));
+      final play = find.byKey(const Key('mini-player-toggle'));
+      final fullCoverOffset =
+          tester.getTopLeft(cover) - tester.getTopLeft(dock);
+      final fullButtonGap =
+          tester.getRect(next).left - tester.getRect(play).right;
+      final fullRightInset =
+          tester.getRect(dock).right - tester.getRect(next).right;
       await tester.tap(find.text('Search Video'));
       await tester.pumpAndSettle();
 
@@ -1270,6 +1378,23 @@ void main() {
       expect(handler.playbackState.value.playing, isFalse);
       expect(engine.loadedPaths.single, contains('track-1.m4a'));
       expect(find.textContaining('@sample'), findsOneWidget);
+      expect(find.textContaining('조회수 1.2만'), findsOneWidget);
+      expect(find.textContaining('2일 전'), findsOneWidget);
+      final zone = find.byKey(const Key('video-surface-tap'));
+      expect(find.byTooltip('영상 재생'), findsNothing);
+      await tester.tap(zone);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('영상 재생'), findsOneWidget);
+      await tester.tap(find.byTooltip('전체화면'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('fullscreen-video')), findsOneWidget);
+      expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
+      await tester.tap(zone);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('전체화면 닫기'));
+      await tester.pumpAndSettle();
+      expect(pane, findsOneWidget);
+      expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
       expect(find.textContaining('Fixture comment'), findsOneWidget);
       final detailButton = find.descendant(
         of: pane,
@@ -1287,10 +1412,30 @@ void main() {
       expect(core.videoActions, ['rate_video', 'subscribe_video_channel']);
       expect(find.text('구독 중'), findsOneWidget);
 
-      await tester.binding.handlePopRoute();
+      await tester.tap(zone);
+      await tester.pumpAndSettle();
+      await tester.dragFrom(tester.getCenter(zone), const Offset(0, 110));
       await tester.pumpAndSettle();
       expect(pane, findsNothing);
       expect(pip, findsOneWidget);
+      expect(tester.getSize(cover), const Size.square(40));
+      expect(
+        tester.getTopLeft(cover) - tester.getTopLeft(dock),
+        fullCoverOffset,
+      );
+      expect(
+        tester.getRect(next).left - tester.getRect(play).right,
+        closeTo(fullButtonGap, 0.01),
+      );
+      expect(
+        tester.getRect(dock).right - tester.getRect(next).right,
+        closeTo(fullRightInset, 0.01),
+      );
+      final pipPlay = tester.getCenter(find.byTooltip('PiP 재생'));
+      final pipClose = tester.getCenter(find.byTooltip('PiP 닫기'));
+      expect(pipPlay.dx, lessThan(tester.getCenter(pip).dx));
+      expect(pipClose.dx, greaterThan(tester.getCenter(pip).dx));
+      expect(pipPlay.dy, pipClose.dy);
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
       expect(tester.getSize(pip).width, tester.getSize(music).width);
       expect(tester.getSize(pip).aspectRatio, closeTo(16 / 9, 0.001));
@@ -1299,7 +1444,13 @@ void main() {
       expect(find.byKey(const Key('mini-player-next')), findsOneWidget);
       expect(find.byKey(const Key('mini-player-previous')), findsNothing);
 
+      final beforeSwap = tester.getTopLeft(pip).dx;
       await tester.drag(pip, const Offset(-100, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final duringSwap = tester.getTopLeft(pip).dx;
+      expect(duringSwap, lessThan(beforeSwap));
+      expect(duringSwap, greaterThan(tester.getTopLeft(dock).dx));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(pip).dx, lessThan(tester.getTopLeft(music).dx));
       await tester.drag(music, const Offset(-100, 0));
@@ -1341,7 +1492,7 @@ void main() {
 
       await tester.tap(find.byTooltip('영상 작게 보기'));
       await tester.pumpAndSettle();
-      await tester.drag(pip, const Offset(0, 90));
+      await tester.tap(find.byTooltip('PiP 닫기'));
       await tester.pumpAndSettle();
       expect(pip, findsNothing);
       expect(find.byType(InlineVideoSurface), findsNothing);
@@ -1771,6 +1922,34 @@ void main() {
   );
 }
 
+class _FakeVideoFeedCore extends _FakeMediaCore {
+  final requests = <(String, String?)>[];
+
+  @override
+  Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
+    final op = request['op'];
+    if (op != 'home_feed' && op != 'search') return super.invoke(request);
+    final home = op == 'home_feed';
+    final cursor = request['continuation'] as String?;
+    requests.add((op as String, cursor));
+    final prefix = home ? 'home' : 'find';
+    final title = home ? '홈' : '검색';
+    return {
+      if (cursor == null) 'continuation': home ? 'home-next' : 'search-next',
+      'tracks': [
+        for (final index in (cursor == null ? [1, 2, 3, 4, 5, 6] : [6, 7]))
+          {
+            'video_id': '${prefix}000000$index',
+            'title': index == 7 ? '$title 다음 영상' : '$title 영상 $index',
+            'artist': '채널',
+            'duration': '5:29',
+            'line2': '12.3K views · 3 days ago',
+          },
+      ],
+    };
+  }
+}
+
 class _FakeSearchVideoCore extends _FakeHistoryCore {
   final List<Map<String, dynamic>> downloadRequests = [];
   final List<String> videoActions = [];
@@ -1799,7 +1978,7 @@ class _FakeSearchVideoCore extends _FakeHistoryCore {
           'description': 'Sample description #example',
           'channel_url': '/channel/UC123',
           'facts': [
-            {'value': '200', 'label': 'views'},
+            {'value': '12,345', 'label': 'views'},
             {'value': '2', 'label': 'days ago'},
           ],
           'comments_count': '2',

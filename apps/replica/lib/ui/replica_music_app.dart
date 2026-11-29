@@ -75,6 +75,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _nowPlayingOnRight = false;
   bool _musicDockDismissed = false;
   bool _videoExpanded = false;
+  bool _videoFullscreen = false;
   bool _videoOnLeft = false;
   _MediaWindow _preferredMedia = _MediaWindow.music;
   VideoWatchSession? _video;
@@ -91,7 +92,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   List<PlaylistItem> _rawPlaylists = initialLocalPlaylists();
   List<TrackItem> _downloadedTracks = const [];
-  List<TrackItem> _searchResults = const [];
+  final _searchFeed = _VideoFeed();
+  final _homeFeed = _VideoFeed();
+  String? _searchQuery;
   Map<String, int> _lastPlayedMs = {};
   String? _selectedPlaylistId;
   bool _isEditingPlaylist = false;
@@ -147,18 +150,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   late final ReplicaPlaybackController _playback;
   late final ErrorReporter _errorReporter;
   int _errorLogCount = 0;
-  bool _isSearching = false;
   bool _isSyncingPlaylists = false;
   bool _isCheckingUpdate = false;
   bool _isUpdatingApp = false;
-  String? _searchError;
   String? _toastMessage;
   Timer? _toastTimer;
 
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _libraryScrollController = ScrollController();
   final ScrollController _detailScrollController = ScrollController();
-  final ScrollController _searchScrollController = ScrollController();
+  final _settingsScrollController = ScrollController();
   late final AnimationController _nowPlayingSheetController;
 
   TrackItem? get _activeTrack => _playback.activeTrack;
@@ -171,6 +172,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _searchFeed.scroll.addListener(() => _maybeLoadMoreVideos(_searchFeed));
+    _homeFeed.scroll.addListener(() => _maybeLoadMoreVideos(_homeFeed));
     _nowPlayingSheetController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 280),
@@ -195,18 +198,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           _downloadedTracks = tracks;
           _cachedDownloadedBytes = totalBytes;
           _rawPlaylists = _applyDownloadedState(_rawPlaylists);
-          if (_searchResults.isNotEmpty) {
-            _searchResults = _searchResults
-                .map((t) {
-                  final cached = downloadedMap[t.id];
-                  if (cached != null) {
-                    return t.copyWith(
-                      filePath: cached.filePath,
-                      bytes: cached.bytes,
-                      isDownloaded: true,
-                    );
-                  }
-                  return t.copyWith(isDownloaded: false);
+          for (final feed in [_searchFeed, _homeFeed]) {
+            feed.results = feed.results
+                .map((track) {
+                  final cached = downloadedMap[track.id];
+                  return track.copyWith(
+                    filePath: cached?.filePath,
+                    bytes: cached?.bytes,
+                    isDownloaded: cached != null,
+                  );
                 })
                 .toList(growable: false);
           }
@@ -251,9 +251,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           return;
         }
         setState(() {
-          _searchResults = _searchResults
-              .map((t) => t.id == updated.id ? updated : t)
-              .toList(growable: false);
+          for (final feed in [_searchFeed, _homeFeed]) {
+            feed.results = feed.results
+                .map(
+                  (track) => track.id == updated.id
+                      ? track.copyWith(
+                          filePath: updated.filePath,
+                          bytes: updated.bytes,
+                          isDownloaded: updated.isDownloaded,
+                        )
+                      : track,
+                )
+                .toList(growable: false);
+          }
         });
       },
       onTrackPlayed: (track) {
@@ -306,6 +316,48 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (_tabIndex == index) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _tabIndex = index);
+    if (index == 3 && !_homeFeed.requested) {
+      unawaited(_loadVideoFeed(_homeFeed, reset: true));
+    }
+  }
+
+  void _onDockTabPressed(int index) {
+    if (_tabIndex != index) {
+      _selectTab(index);
+      return;
+    }
+    if (index == 0 && _showAdvancedSettings) {
+      setState(() => _showAdvancedSettings = false);
+      return;
+    }
+    if (index == 1 && (_showAllPlaylists || _selectedPlaylistId != null)) {
+      if (_isSavingPlaylistEdit) return;
+      setState(() {
+        _showAllPlaylists = false;
+        _selectedPlaylistId = null;
+        _isEditingPlaylist = false;
+        _editingTracks = const [];
+        _selectedEditingTracks.clear();
+      });
+      return;
+    }
+    final controller = switch (index) {
+      0 => _settingsScrollController,
+      1 => _libraryScrollController,
+      2 => _searchFeed.scroll,
+      _ => _homeFeed.scroll,
+    };
+    if (!controller.hasClients ||
+        controller.offset <= controller.position.minScrollExtent) {
+      return;
+    }
+    unawaited(
+      controller.animateTo(
+        controller.position.minScrollExtent,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ),
+    );
   }
 
   @override
@@ -329,7 +381,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _searchController.dispose();
     _libraryScrollController.dispose();
     _detailScrollController.dispose();
-    _searchScrollController.dispose();
+    _searchFeed.scroll.dispose();
+    _homeFeed.scroll.dispose();
+    _settingsScrollController.dispose();
     super.dispose();
   }
 
@@ -1283,6 +1337,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       }
       setState(() {
         _webSession = null;
+        _homeFeed.reset();
         _accountName = null;
         _accountHandle = null;
         _accountAvatarUrl = null;
@@ -1304,7 +1359,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         return;
       }
       _sessionGeneration += 1;
-      setState(() => _webSession = session);
+      setState(() {
+        _webSession = session;
+        _homeFeed.reset();
+      });
       _showSnack('Google 계정이 연결되었습니다.');
       await _refreshAccountProfile();
       await _syncRemotePlaylists(silent: false);
@@ -1315,43 +1373,100 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Future<void> _runSearch(String query) async {
     final trimmed = query.trim();
-    if (trimmed.isEmpty) {
+    if (trimmed.isEmpty) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _searchQuery = trimmed;
+    await _loadVideoFeed(_searchFeed, reset: true);
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    _searchQuery = null;
+    setState(_searchFeed.reset);
+  }
+
+  void _maybeLoadMoreVideos(_VideoFeed feed) {
+    if (_tabIndex != (identical(feed, _homeFeed) ? 3 : 2) ||
+        !feed.scroll.hasClients ||
+        !feed.scroll.position.hasContentDimensions ||
+        feed.scroll.position.extentAfter > 180 ||
+        feed.loading ||
+        feed.error != null ||
+        feed.continuation == null) {
       return;
     }
+    unawaited(_loadVideoFeed(feed));
+  }
+
+  Future<void> _loadVideoFeed(
+    _VideoFeed feed, {
+    bool reset = false,
+    bool refresh = false,
+  }) async {
+    final home = identical(feed, _homeFeed);
+    final query = _searchQuery;
+    if (!home && query == null) return;
+    if (!reset && (feed.loading || feed.continuation == null)) return;
     setState(() {
-      _isSearching = true;
-      _searchError = null;
+      if (reset) feed.reset();
+      feed.requested = true;
+      feed.loading = true;
+      feed.error = null;
     });
+    if (reset && feed.scroll.hasClients) feed.scroll.jumpTo(0);
+    final generation = feed.generation;
+    final cursor = feed.continuation;
     try {
       final data = await widget.core.invoke({
-        'op': 'search',
-        'query': trimmed,
+        'op': home ? 'home_feed' : 'search',
+        if (!home) 'query': query,
+        'continuation': ?cursor,
+        if (refresh) 'refresh': true,
         if (_webSession != null) 'session': _webSession,
       });
-      final rawList = (data['tracks'] as List<dynamic>?) ?? const [];
-      final downloadedMap = {for (final t in _downloadedTracks) t.id: t};
-      final results = rawList
+      if (!mounted || feed.generation != generation) return;
+      final downloaded = {
+        for (final track in _downloadedTracks) track.id: track,
+      };
+      final items = (data['tracks'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
-          .map((item) {
-            final parsed = TrackItem.fromCoreJson(item);
-            final cached = downloadedMap[parsed.id];
-            return cached != null
-                ? parsed.copyWith(filePath: cached.filePath, isDownloaded: true)
-                : parsed;
-          })
-          .toList(growable: false);
-      if (mounted) {
-        setState(() => _searchResults = results);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => _searchError = e.toString().replaceFirst('Exception: ', ''),
+          .map(TrackItem.fromCoreJson);
+      final combined = {for (final track in feed.results) track.id: track};
+      for (final track in items) {
+        if (track.id.isEmpty) continue;
+        final cached = downloaded[track.id];
+        combined.putIfAbsent(
+          track.id,
+          () => cached == null
+              ? track
+              : track.copyWith(
+                  filePath: cached.filePath,
+                  bytes: cached.bytes,
+                  isDownloaded: true,
+                ),
         );
       }
+      setState(() {
+        feed.results = combined.values.toList(growable: false);
+        final next = data['continuation'] as String?;
+        feed.continuation =
+            next != null && next.isNotEmpty && feed.seenCursors.add(next)
+            ? next
+            : null;
+        feed.emptyMessage =
+            data['empty_message'] as String? ?? feed.emptyMessage;
+      });
+    } catch (_) {
+      if (mounted && feed.generation == generation) {
+        setState(() => feed.error = '영상을 불러오지 못했습니다.');
+      }
     } finally {
-      if (mounted) {
-        setState(() => _isSearching = false);
+      if (mounted && feed.generation == generation) {
+        setState(() => feed.loading = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || feed.generation != generation) return;
+          _maybeLoadMoreVideos(feed);
+        });
       }
     }
   }
@@ -1405,6 +1520,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   void _minimizeVideoWindow() {
+    if (_videoFullscreen) _setVideoFullscreen(false);
     setState(() {
       _videoExpanded = false;
       _preferredMedia = _MediaWindow.music;
@@ -1414,12 +1530,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   void _closeVideo() {
     final video = _video;
     if (video == null) return;
+    if (_videoFullscreen) _setVideoFullscreen(false);
     video.dispose();
     setState(() {
       _video = null;
       _videoExpanded = false;
       _preferredMedia = _MediaWindow.music;
     });
+  }
+
+  void _setVideoFullscreen(bool enabled) {
+    if (_videoFullscreen == enabled) return;
+    setState(() => _videoFullscreen = enabled);
+    unawaited(_videoAction(() => _adapters.setVideoFullscreen(enabled)));
   }
 
   Future<void> _videoAction(Future<void> Function() action) async {
@@ -1529,6 +1652,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     session: video,
     surface: InlineVideoSurface(key: _videoSurfaceKey, session: video),
     onMinimize: _minimizeVideoWindow,
+    onFullscreen: () => _setVideoFullscreen(true),
     onShare: () =>
         unawaited(_videoAction(() => _adapters.shareVideoUrl(video.url))),
     onMenu: () => unawaited(_showVideoMenu(video)),
@@ -3734,10 +3858,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           final video = _video;
           final showVideoWindow =
               video != null &&
+              !_videoFullscreen &&
               (isSplitMode
                   ? _preferredMedia == _MediaWindow.video
                   : _videoExpanded);
           final canExit =
+              !_videoFullscreen &&
               (isSplitMode || (!_isNowPlayingOpen && !showVideoWindow)) &&
               !_isEditingPlaylist &&
               _selectedPlaylistId == null &&
@@ -3762,6 +3888,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     _buildSettingsNavigator(context),
                     _buildLibraryNavigator(context, visiblePlaylists),
                     SafeArea(bottom: false, child: _buildSearchPane(context)),
+                    SafeArea(bottom: false, child: _buildHomePane(context)),
                   ],
                 ),
               ),
@@ -3774,7 +3901,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               if (didPop) {
                 return;
               }
-              if (!isSplitMode && showVideoWindow) {
+              if (_videoFullscreen) {
+                _setVideoFullscreen(false);
+              } else if (!isSplitMode && showVideoWindow) {
                 _minimizeVideoWindow();
               } else if (!isSplitMode && _isNowPlayingOpen) {
                 _closeNowPlayingSheet();
@@ -3792,8 +3921,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             },
             child: Scaffold(
               resizeToAvoidBottomInset: false,
-              body: isSplitMode
-                  ? Stack(
+              body: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (isSplitMode)
+                    Stack(
                       children: [
                         AnimatedPositioned(
                           duration: const Duration(milliseconds: 280),
@@ -3889,7 +4021,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                         ),
                       ],
                     )
-                  : AnimatedBuilder(
+                  else
+                    AnimatedBuilder(
                       animation: _nowPlayingSheetController,
                       builder: (context, _) {
                         final nowPlayingT = Curves.easeOutCubic.transform(
@@ -4004,6 +4137,32 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                         );
                       },
                     ),
+                  if (_videoFullscreen && video != null)
+                    BlockSemantics(
+                      child: ColoredBox(
+                        color: Colors.black,
+                        child: SafeArea(
+                          child: Center(
+                            child: AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: VideoPlayerViewport(
+                                key: const Key('fullscreen-video'),
+                                session: video,
+                                surface: InlineVideoSurface(
+                                  key: _videoSurfaceKey,
+                                  session: video,
+                                ),
+                                fullscreen: true,
+                                onSwipeDown: () => _setVideoFullscreen(false),
+                                onFullscreen: () => _setVideoFullscreen(false),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           );
         },
@@ -4042,7 +4201,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     bool showEmptyMusic = false,
     bool aboveTabs = true,
   }) {
-    final video = showVideoWindow ? null : _video;
+    final video = showVideoWindow || _videoFullscreen ? null : _video;
     final isEditing = _tabIndex == 1 && _isEditingPlaylist;
     final music =
         _hasMusicDock &&
@@ -4073,6 +4232,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           if (video == null) return musicDock;
 
           final pip = _VideoPictureInPicture(
+            session: video,
             surface: InlineVideoSurface(key: _videoSurfaceKey, session: video),
             onOpen: _openVideoWindow,
             onClose: _closeVideo,
@@ -4089,15 +4249,34 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               ),
             );
           }
-          final entries = _videoOnLeft ? [pip, musicDock] : [musicDock, pip];
-          return Row(
-            key: const Key('paired-media-dock'),
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(child: entries.first),
-              const SizedBox(width: 8),
-              Expanded(child: entries.last),
-            ],
+          const gap = 8.0;
+          final width = (constraints.maxWidth - gap) / 2;
+          final opposite = width + gap;
+          return SizedBox(
+            height: (width * 9 / 16).clamp(_dockHeight, double.infinity),
+            child: Stack(
+              key: const Key('paired-media-dock'),
+              children: [
+                AnimatedPositioned(
+                  key: const Key('paired-music-position'),
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  left: _videoOnLeft ? opposite : 0,
+                  width: width,
+                  bottom: 0,
+                  child: musicDock,
+                ),
+                AnimatedPositioned(
+                  key: const Key('paired-video-position'),
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  left: _videoOnLeft ? 0 : opposite,
+                  width: width,
+                  bottom: 0,
+                  child: pip,
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -4187,11 +4366,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           if (!settingsSelected)
             Positioned.fill(
               child: Align(
-                alignment: _tabIndex == 1
-                    ? Alignment.centerLeft
-                    : Alignment.centerRight,
+                alignment: Alignment(_tabIndex - 2.0, 0),
                 child: FractionallySizedBox(
-                  widthFactor: 0.5,
+                  widthFactor: 1 / 3,
                   heightFactor: 1,
                   child: DecoratedBox(
                     decoration: BoxDecoration(
@@ -4217,6 +4394,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 icon: Icons.search_outlined,
                 selectedIcon: Icons.search_rounded,
                 label: '검색',
+              ),
+              _buildNavIconItem(
+                index: 3,
+                inactiveColor: inactiveColor,
+                icon: Icons.home_outlined,
+                selectedIcon: Icons.home_rounded,
+                label: '홈',
               ),
             ],
           ),
@@ -4247,7 +4431,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           child: InkWell(
             key: const Key('dock-settings-button'),
             customBorder: const CircleBorder(),
-            onTap: () => _selectTab(0),
+            onTap: () => _onDockTabPressed(0),
             child: Center(
               child: hasAvatar
                   ? ClipOval(
@@ -4294,7 +4478,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         label: label,
         color: selected ? replicaAccentColor : inactiveColor,
         selected: selected,
-        onTap: () => _selectTab(index),
+        onTap: () => _onDockTabPressed(index),
       ),
     );
   }
@@ -4668,6 +4852,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _buildTabHeader(context, theme, '설정'),
         Expanded(
           child: ListView(
+            controller: _settingsScrollController,
             padding: EdgeInsets.fromLTRB(
               16,
               4,
@@ -5212,7 +5397,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     onSubmitted: _runSearch,
                     style: theme.textTheme.bodyLarge?.copyWith(fontSize: 16),
                     decoration: InputDecoration(
-                      hintText: '아티스트, 노래 검색',
+                      hintText: '영상, 아티스트, 노래 검색',
                       hintStyle: TextStyle(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -5236,12 +5421,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       child: InkWell(
                         key: const Key('search-clear-button'),
                         customBorder: const CircleBorder(),
-                        onTap: () {
-                          _searchController.clear();
-                          if (_searchError != null) {
-                            setState(() => _searchError = null);
-                          }
-                        },
+                        onTap: _clearSearch,
                         child: SizedBox(
                           width: 32,
                           height: 32,
@@ -5259,54 +5439,94 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             ),
           ),
         ),
-        if (_isSearching)
-          const Padding(
+        Expanded(
+          child: _buildVideoFeed(
+            context,
+            _searchFeed,
+            bottomPadding: listBottomPadding,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHomePane(BuildContext context) => Column(
+    children: [
+      _buildTabHeader(context, Theme.of(context), '홈'),
+      Expanded(
+        child: RefreshIndicator(
+          onRefresh: () =>
+              _loadVideoFeed(_homeFeed, reset: true, refresh: true),
+          child: _buildVideoFeed(
+            context,
+            _homeFeed,
+            bottomPadding: _dockBottomPadding(context),
+          ),
+        ),
+      ),
+    ],
+  );
+
+  Widget _buildVideoFeed(
+    BuildContext context,
+    _VideoFeed feed, {
+    required double bottomPadding,
+  }) {
+    final home = identical(feed, _homeFeed);
+    Future<void> retry() => _loadVideoFeed(
+      feed,
+      reset: feed.results.isEmpty,
+      refresh: home && feed.results.isEmpty,
+    );
+    final footer = feed.loading
+        ? const Padding(
             padding: EdgeInsets.all(24),
-            child: CircularProgressIndicator(color: replicaAccentColor),
+            child: Center(
+              child: CircularProgressIndicator(color: replicaAccentColor),
+            ),
           )
-        else if (_searchError != null)
-          Padding(
+        : feed.error != null
+        ? TextButton(
+            onPressed: retry,
+            child: const Text('영상을 불러오지 못했습니다. 다시 시도'),
+          )
+        : feed.requested && feed.results.isEmpty
+        ? Padding(
             padding: const EdgeInsets.all(24),
             child: Text(
-              _searchError!,
-              style: TextStyle(color: theme.colorScheme.error),
+              feed.emptyMessage ?? '표시할 영상이 없습니다.',
+              textAlign: TextAlign.center,
             ),
           )
-        else if (_searchResults.isEmpty)
-          const Expanded(child: SizedBox.shrink())
-        else
-          Expanded(
-            child: ListView.builder(
-              controller: _searchScrollController,
-              itemExtent: 80,
-              cacheExtent: 600,
-              padding: EdgeInsets.only(bottom: listBottomPadding),
-              itemCount: _searchResults.length,
-              itemBuilder: (context, index) {
-                final track = _searchResults[index];
-                final isCurrent = _activeTrack?.id == track.id;
-                return _buildMediaListRow(
-                  context,
-                  coverColor: track.coverColor,
-                  imageUrl: track.thumbnail,
-                  title: track.title,
-                  subtitle: '${track.artist} • ${track.duration}',
-                  highlighted: isCurrent,
-                  showDivider: index < _searchResults.length - 1,
-                  trailing: _isTrackDownloading(track.id)
-                      ? _buildTrackDownloadProgressIndicator(track.id)
-                      : _buildTrackContextMenuButton(
-                          context,
-                          track,
-                          queue: _searchResults,
-                          fromSearch: true,
-                        ),
-                  onTap: () => _openSearchVideo(track),
-                );
-              },
-            ),
+        : null;
+    return ListView.builder(
+      key: Key(home ? 'home-video-feed' : 'search-video-feed'),
+      controller: feed.scroll,
+      physics: home ? const AlwaysScrollableScrollPhysics() : null,
+      padding: EdgeInsets.fromLTRB(14, 0, 14, bottomPadding),
+      itemCount: feed.results.length + (footer == null ? 0 : 1),
+      itemBuilder: (context, index) {
+        if (index == feed.results.length) return footer!;
+        final track = feed.results[index];
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: VideoFeedCard(
+            key: ValueKey('video-card-${track.id}'),
+            track: track,
+            line1: track.videoLine1,
+            line2: track.videoLine2,
+            onTap: () => _openSearchVideo(track),
+            trailing: _isTrackDownloading(track.id)
+                ? _buildTrackDownloadProgressIndicator(track.id)
+                : _buildTrackContextMenuButton(
+                    context,
+                    track,
+                    queue: feed.results,
+                    fromSearch: true,
+                  ),
           ),
-      ],
+        );
+      },
     );
   }
 
@@ -6630,7 +6850,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         key: Key(next ? 'mini-player-next' : 'mini-player-previous'),
         tooltip: next ? '다음 곡' : '이전 곡',
         size: size,
-        iconSize: compact ? 23 : 28,
+        iconSize: 28,
         iconColor: available ? iconColor : disabledColor,
         icon: next ? Icons.fast_forward_rounded : Icons.fast_rewind_rounded,
         onPressed: available
@@ -6663,13 +6883,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             onTap: track == null ? null : open,
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final cover = compact
-                    ? (constraints.maxWidth - 64).clamp(14.0, 34.0)
-                    : 40.0;
-                final padding = compact ? 6.0 : 10.0;
-                final gap = compact ? 3.0 : 12.0;
-                final skipSize = compact ? 34.0 : 40.0;
-                final nextThreshold = padding * 2 + cover + gap + 44 + skipSize;
+                const cover = 40.0;
+                const padding = 10.0;
+                const skipSize = 40.0;
+                const nextThreshold = padding * 2 + cover + 44 + skipSize;
                 final showNext =
                     !compact || constraints.maxWidth >= nextThreshold;
                 final showPrevious =
@@ -6681,6 +6898,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     children: [
                       if (track != null)
                         _CoverBox(
+                          key: const Key('mini-player-cover'),
                           color: track.coverColor,
                           size: cover,
                           radius: 9,
@@ -6695,7 +6913,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                             color: disabledColor,
                           ),
                         ),
-                      SizedBox(width: gap),
+                      if (!compact) const SizedBox(width: 12),
                       if (compact)
                         const Spacer()
                       else
@@ -6744,7 +6962,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                         key: const Key('mini-player-toggle'),
                         tooltip: _isPlaying ? '일시정지' : '재생',
                         size: 44,
-                        iconSize: compact ? 28 : 32,
+                        iconSize: 32,
                         iconColor: track == null ? disabledColor : iconColor,
                         icon: track != null && _isPlaying
                             ? Icons.pause_rounded
@@ -6767,14 +6985,39 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 }
 
+class _VideoFeed {
+  final scroll = ScrollController();
+  List<TrackItem> results = const [];
+  String? continuation;
+  final seenCursors = <String>{};
+  String? error;
+  String? emptyMessage;
+  int generation = 0;
+  bool loading = false;
+  bool requested = false;
+
+  void reset() {
+    generation++;
+    results = const [];
+    continuation = null;
+    seenCursors.clear();
+    error = null;
+    emptyMessage = null;
+    loading = false;
+    requested = false;
+  }
+}
+
 class _VideoPictureInPicture extends StatelessWidget {
   const _VideoPictureInPicture({
+    required this.session,
     required this.surface,
     required this.onOpen,
     required this.onClose,
     this.onSwipe,
   });
 
+  final VideoWatchSession session;
   final Widget surface;
   final VoidCallback onOpen;
   final VoidCallback onClose;
@@ -6803,6 +7046,27 @@ class _VideoPictureInPicture extends StatelessWidget {
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onOpen,
+                ),
+                Positioned(
+                  left: 4,
+                  top: 4,
+                  child: VideoPlaybackButton(session: session, compact: true),
+                ),
+                Positioned(
+                  right: 4,
+                  top: 4,
+                  child: IconButton.filledTonal(
+                    tooltip: 'PiP 닫기',
+                    onPressed: onClose,
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black54,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.square(32),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.close, size: 18),
+                  ),
                 ),
               ],
             ),
@@ -7377,6 +7641,7 @@ class _CreatePlaylistDialogState extends State<_CreatePlaylistDialog> {
 
 class _CoverBox extends StatelessWidget {
   const _CoverBox({
+    super.key,
     required this.color,
     required this.size,
     this.radius = 8,

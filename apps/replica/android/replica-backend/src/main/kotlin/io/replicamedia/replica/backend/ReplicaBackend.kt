@@ -5,6 +5,7 @@ import io.ymusic.download.SabrSpecBuilder
 import io.ymusic.dynamicengine.DynamicEngineManager
 import io.ymusic.dynamicengine.player.DynamicEnginePlayer
 import io.ymusic.dynamicengine.yt.YtFeedItem
+import io.ymusic.dynamicengine.yt.YtFeedPage
 import io.ymusic.dynamicengine.yt.YtPlaylistTarget
 import io.ymusic.dynamicengine.yt.YtVideoDetails
 import io.ymusic.dynamicengine.yt.addToPlaylist
@@ -12,6 +13,7 @@ import io.ymusic.dynamicengine.yt.createPlaylist
 import io.ymusic.dynamicengine.yt.extractAccountLibrary
 import io.ymusic.dynamicengine.yt.extractChannelDetail
 import io.ymusic.dynamicengine.yt.extractComments
+import io.ymusic.dynamicengine.yt.extractHomeFeed
 import io.ymusic.dynamicengine.yt.extractPlaylistDetail
 import io.ymusic.dynamicengine.yt.extractVideoDetails
 import io.ymusic.dynamicengine.yt.rateVideo
@@ -158,6 +160,12 @@ class ReplicaBackend(
 
     private suspend fun dispatch(op: String, req: JsonObject): JsonObject = when (op) {
         "search" -> handleSearch(req)
+        "home_feed" -> videoFeedJson(
+            engineManager.extractHomeFeed(
+                continuation = req["continuation"]?.jsonPrimitive?.content,
+                refresh = req["refresh"]?.jsonPrimitive?.boolean == true,
+            ),
+        )
         "video_details" -> videoDetails(req.getValue("video_id").jsonPrimitive.content)
         "related_videos" -> relatedVideos(req.getValue("video_id").jsonPrimitive.content)
         "video_comments" -> videoComments(req.getValue("continuation").jsonPrimitive.content)
@@ -203,14 +211,30 @@ class ReplicaBackend(
     private suspend fun handleSearch(req: JsonObject): JsonObject {
         val query = req["query"]?.jsonPrimitive?.content?.trim().orEmpty()
         if (query.isEmpty()) return buildJsonObject { put("tracks", JsonArray(emptyList())) }
-        val page = engineManager.search(query = query)
-        val items = page.sections.flatMap { it.items }.filter { it.kind == YtFeedItem.KIND_VIDEO }
-        val tracks = buildJsonArray {
-            for (item in items) {
-                add(trackJson(item))
+        val continuation = req["continuation"]?.jsonPrimitive?.content
+        return videoFeedJson(engineManager.search(
+            query = query.takeIf { continuation == null },
+            continuation = continuation,
+        ))
+    }
+
+    private fun videoFeedJson(page: YtFeedPage): JsonObject = buildJsonObject {
+        put("tracks", buildJsonArray {
+            val seen = mutableSetOf<String>()
+            for (section in page.sections) {
+                for (item in section.items) {
+                    if (item.kind != YtFeedItem.KIND_VIDEO || !seen.add(item.id)) continue
+                    add(buildJsonObject {
+                        for ((key, value) in trackJson(item)) put(key, value)
+                        item.subtitleLine1?.let { put("line1", it) }
+                        item.subtitleLine2?.let { put("line2", it) }
+                        item.watchedPercent?.let { put("watched_percent", it) }
+                    })
+                }
             }
-        }
-        return buildJsonObject { put("tracks", tracks) }
+        })
+        page.continuation?.let { put("continuation", it) }
+        page.emptyMessage?.let { put("empty_message", it) }
     }
 
     private suspend fun videoDetails(videoId: String): JsonObject {

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../core/replica_music_core.dart';
 import '../models/library_models.dart';
+import '../models/video_metadata.dart';
 
 typedef VideoComment = ({String text, String? author, String? avatar});
 typedef RelatedVideo = ({TrackItem track, String? line1, String? line2});
@@ -18,6 +19,7 @@ class VideoWatchSession extends ChangeNotifier {
   final VoidCallback onPlaying;
   MethodChannel? _player;
   bool _disposed = false;
+  bool playing = false;
   String? title;
   String? channelTitle;
   String? channelHandle;
@@ -75,13 +77,22 @@ class VideoWatchSession extends ChangeNotifier {
       rating = data['like_status'] as String? ?? 'INDIFFERENT';
       _rateTokens =
           (data['rate_tokens'] as Map?)?.cast<String, String>() ?? const {};
+      final now = DateTime.now();
       facts = _rows(data['facts'])
-          .map(
-            (fact) => [
-              fact['value'],
-              fact['label'],
-            ].whereType<String>().where((text) => text.isNotEmpty).join(' '),
-          )
+          .map((fact) {
+            final value = (fact['value'] as String? ?? '').trim();
+            final label = (fact['label'] as String? ?? '').trim();
+            final combined = [
+              value,
+              label,
+            ].where((text) => text.isNotEmpty).join(' ');
+            final formatted = formatVideoMetadata(combined, now: now);
+            if (formatted != combined) return formatted;
+            final labeledAge = formatVideoMetadata(label, now: now);
+            if (labeledAge.endsWith(' 전')) return labeledAge;
+            final formattedValue = formatVideoMetadata(value, now: now);
+            return formattedValue == value ? combined : formattedValue;
+          })
           .where((text) => text.isNotEmpty)
           .toList(growable: false);
       notifyListeners();
@@ -210,13 +221,22 @@ class VideoWatchSession extends ChangeNotifier {
     _player?.setMethodCallHandler(null);
     _player = MethodChannel('io.replicamedia.replica/inline-video/$id');
     _player!.setMethodCallHandler((call) async {
-      if (call.method == 'playing' && !_disposed) onPlaying();
+      if (call.method != 'playback' || _disposed) return;
+      final next = call.arguments == true;
+      if (playing == next) return;
+      playing = next;
+      if (playing) onPlaying();
+      notifyListeners();
     });
   }
 
-  Future<void> pause() async {
+  Future<void> pause() => _setPlayback(false);
+
+  Future<void> togglePlayback() => _setPlayback(!playing);
+
+  Future<void> _setPlayback(bool enabled) async {
     try {
-      await _player?.invokeMethod<void>('pause');
+      await _player?.invokeMethod<void>(enabled ? 'play' : 'pause');
     } on PlatformException {
       return;
     } on MissingPluginException {
@@ -255,6 +275,7 @@ class VideoWatchPane extends StatelessWidget {
     required this.session,
     required this.surface,
     required this.onMinimize,
+    required this.onFullscreen,
     required this.onShare,
     required this.onMenu,
     required this.onDetails,
@@ -266,7 +287,8 @@ class VideoWatchPane extends StatelessWidget {
 
   final VideoWatchSession session;
   final Widget surface;
-  final VoidCallback? onMinimize;
+  final VoidCallback onMinimize;
+  final VoidCallback onFullscreen;
   final VoidCallback onShare;
   final VoidCallback onMenu;
   final VoidCallback onDetails;
@@ -298,27 +320,11 @@ class VideoWatchPane extends StatelessWidget {
                       width: playerWidth,
                       child: AspectRatio(
                         aspectRatio: 16 / 9,
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            surface,
-                            if (onMinimize != null)
-                              Positioned(
-                                top: 6,
-                                right: 8,
-                                child: IconButton(
-                                  tooltip: '영상 작게 보기',
-                                  onPressed: onMinimize,
-                                  icon: const Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    color: Colors.white,
-                                  ),
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: Colors.black54,
-                                  ),
-                                ),
-                              ),
-                          ],
+                        child: VideoPlayerViewport(
+                          session: session,
+                          surface: surface,
+                          onFullscreen: onFullscreen,
+                          onSwipeDown: onMinimize,
                         ),
                       ),
                     ),
@@ -338,13 +344,27 @@ class VideoWatchPane extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                session.displayTitle,
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w800,
-                                  height: 1.22,
-                                ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      session.displayTitle,
+                                      style: theme.textTheme.titleLarge
+                                          ?.copyWith(
+                                            fontSize: 21,
+                                            fontWeight: FontWeight.w800,
+                                            height: 1.22,
+                                          ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: '영상 작게 보기',
+                                    onPressed: onMinimize,
+                                    icon: const Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                    ),
+                                  ),
+                                ],
                               ),
                               const SizedBox(height: 8),
                               Row(
@@ -489,8 +509,10 @@ class VideoWatchPane extends StatelessWidget {
                         for (final video in session.related)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                            child: _RelatedVideoCard(
-                              video: video,
+                            child: VideoFeedCard(
+                              track: video.track,
+                              line1: video.line1,
+                              line2: video.line2,
                               onTap: () => onSelectVideo(video.track),
                             ),
                           ),
@@ -505,6 +527,108 @@ class VideoWatchPane extends StatelessWidget {
       ),
     );
   }
+}
+
+class VideoPlayerViewport extends StatefulWidget {
+  const VideoPlayerViewport({
+    super.key,
+    required this.session,
+    required this.surface,
+    required this.onFullscreen,
+    required this.onSwipeDown,
+    this.fullscreen = false,
+  });
+
+  final VideoWatchSession session;
+  final Widget surface;
+  final VoidCallback onFullscreen;
+  final bool fullscreen;
+  final VoidCallback onSwipeDown;
+
+  @override
+  State<VideoPlayerViewport> createState() => _VideoPlayerViewportState();
+}
+
+class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
+  bool _controlsVisible = false;
+  double _verticalDrag = 0;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onVerticalDragStart: (_) => _verticalDrag = 0,
+    onVerticalDragUpdate: (details) => _verticalDrag += details.delta.dy,
+    onVerticalDragEnd: (details) {
+      if (_verticalDrag >= 36 ||
+          (_verticalDrag > 0 && (details.primaryVelocity ?? 0) > 260)) {
+        widget.onSwipeDown();
+      }
+    },
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(child: widget.surface),
+        GestureDetector(
+          key: const Key('video-surface-tap'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _controlsVisible = !_controlsVisible),
+        ),
+        if (_controlsVisible) ...[
+          Center(child: VideoPlaybackButton(session: widget.session)),
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: IconButton.filledTonal(
+              tooltip: widget.fullscreen ? '전체화면 닫기' : '전체화면',
+              onPressed: widget.onFullscreen,
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.black54,
+                foregroundColor: Colors.white,
+              ),
+              icon: Icon(
+                widget.fullscreen
+                    ? Icons.fullscreen_exit_rounded
+                    : Icons.fullscreen_rounded,
+              ),
+            ),
+          ),
+        ],
+      ],
+    ),
+  );
+}
+
+class VideoPlaybackButton extends StatelessWidget {
+  const VideoPlaybackButton({
+    super.key,
+    required this.session,
+    this.compact = false,
+  });
+
+  final VideoWatchSession session;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) {
+      final playing = session.playing;
+      return IconButton.filledTonal(
+        tooltip: compact
+            ? (playing ? 'PiP 일시정지' : 'PiP 재생')
+            : (playing ? '영상 일시정지' : '영상 재생'),
+        onPressed: () => unawaited(session.togglePlayback()),
+        style: IconButton.styleFrom(
+          backgroundColor: Colors.black54,
+          foregroundColor: Colors.white,
+          minimumSize: compact ? const Size.square(32) : null,
+          padding: compact ? EdgeInsets.zero : null,
+          tapTargetSize: compact ? MaterialTapTargetSize.shrinkWrap : null,
+        ),
+        iconSize: compact ? 19 : 36,
+        icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+      );
+    },
+  );
 }
 
 class VideoCommentRow extends StatelessWidget {
@@ -567,86 +691,141 @@ class _Avatar extends StatelessWidget {
   );
 }
 
-class _RelatedVideoCard extends StatelessWidget {
-  const _RelatedVideoCard({required this.video, required this.onTap});
-  final RelatedVideo video;
+class VideoFeedCard extends StatelessWidget {
+  const VideoFeedCard({
+    super.key,
+    required this.track,
+    required this.onTap,
+    this.line1,
+    this.line2,
+    this.trailing,
+  });
+
+  final TrackItem track;
+  final String? line1;
+  final String? line2;
   final VoidCallback onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    final track = video.track;
     final theme = Theme.of(context);
-    return Material(
-      color: theme.colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(15),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ColoredBox(color: track.coverColor),
-                  if (track.thumbnail.isNotEmpty)
-                    Image.network(
-                      track.thumbnail,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                  if (track.duration.isNotEmpty)
-                    Positioned(
-                      bottom: 7,
-                      right: 8,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.black87,
-                          borderRadius: BorderRadius.circular(5),
+    final now = DateTime.now();
+    final subtitle = [track.artist, ?line1, ?line2]
+        .expand((line) => line.split(' · '))
+        .where((part) => part.trim().isNotEmpty)
+        .map((part) => formatVideoMetadata(part, now: now))
+        .toSet()
+        .join(' · ');
+    final progress = track.watchedPercent;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        child: Material(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(14),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AspectRatio(
+                  key: ValueKey('video-thumbnail-${track.id}'),
+                  aspectRatio: 16 / 9,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ColoredBox(
+                        color: track.thumbnail.isEmpty
+                            ? track.coverColor
+                            : Colors.black,
+                      ),
+                      if (track.thumbnail.isNotEmpty)
+                        Image.network(
+                          track.thumbnail,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) =>
+                              ColoredBox(color: track.coverColor),
                         ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
-                          ),
-                          child: Text(
-                            track.duration,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
+                      if (track.duration.isNotEmpty)
+                        Positioned(
+                          bottom: 8,
+                          right: 8,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black87,
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 3,
+                              ),
+                              child: Text(
+                                track.duration,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(11),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
+                      if (progress != null && progress > 0)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: LinearProgressIndicator(
+                            value: (progress / 100).clamp(0, 1),
+                            color: theme.colorScheme.primary,
+                            backgroundColor: Colors.white24,
+                            minHeight: 3,
+                          ),
+                        ),
+                    ],
                   ),
-                  if ((video.line1 ?? track.artist).isNotEmpty ||
-                      video.line2 != null)
-                    Text(
-                      [video.line1 ?? track.artist, ?video.line2].join(' · '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                ],
-              ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 7, 11),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              track.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (subtitle.isNotEmpty) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                subtitle,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      ?trailing,
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

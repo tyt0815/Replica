@@ -13,6 +13,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -156,6 +159,18 @@ class MainActivity : AudioServiceActivity() {
         )
         videoChannel = MethodChannel(messenger, "io.replicamedia.replica/video").also { channel ->
             channel.setMethodCallHandler { call, result ->
+                if (call.method == "fullscreen") {
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    val systemBars = WindowInsetsCompat.Type.systemBars()
+                    if (call.argument<Boolean>("enabled") == true) {
+                        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        controller.hide(systemBars)
+                    } else {
+                        controller.show(systemBars)
+                    }
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
                 if (call.method != "share") {
                     result.notImplemented()
                     return@setMethodCallHandler

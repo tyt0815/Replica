@@ -216,6 +216,12 @@ class PlatformAdapters {
 
   bool get supportsInlineVideo => Platform.isAndroid;
 
+  Future<void> setVideoFullscreen(bool enabled) async {
+    if (Platform.isAndroid) {
+      await videoChannel.invokeMethod<void>('fullscreen', {'enabled': enabled});
+    }
+  }
+
   Future<void> shareVideoUrl(String url) async {
     if (Platform.isAndroid) {
       await videoChannel.invokeMethod<void>('share', {'url': url});
