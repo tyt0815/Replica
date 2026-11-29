@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,9 +11,10 @@ import 'package:replica/playback/replica_audio_handler.dart';
 import 'package:replica/ui/replica_music_app.dart';
 
 class _FakeMediaAdapters extends PlatformAdapters {
-  _FakeMediaAdapters({this.dataDir = ''});
+  _FakeMediaAdapters({this.dataDir = '', this.isFoldable = false});
 
   final String dataDir;
+  final bool isFoldable;
   final List<String> sharedSubjects = [];
   final List<String> sharedPaths = [];
   final List<(String, String, String)> openedVideos = [];
@@ -36,6 +38,7 @@ class _FakeMediaAdapters extends PlatformAdapters {
       cacheDir: Directory.systemTemp.path,
       storageDir: 'C:\\temp\\storage',
       dataDir: dataDir,
+      isFoldable: isFoldable,
     );
   }
 
@@ -304,9 +307,9 @@ void main() {
     expect(extractHistoryDeviceName('History.rm'), isNull);
   });
 
-  test('Backend bridge returns 0.6.1 and enforces .rm rules', () {
+  test('Backend bridge returns 0.7.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.6.1');
+    expect(core.coreVersion, '0.7.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -334,7 +337,7 @@ void main() {
       final updateRect = tester.getRect(
         find.byKey(const Key('update-available-dialog')),
       );
-      expect(updateRect.center.dx, 600);
+      expect(updateRect.center.dx, 600.5);
     },
   );
 
@@ -426,6 +429,12 @@ void main() {
       await tester.tap(find.byKey(const Key('playlists-shelf-more-button')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('all-playlists-page')), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.search_outlined));
+      await tester.pump();
+      expect(find.byKey(const Key('search-input')), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.library_music_outlined));
+      await tester.pump();
+      expect(find.byKey(const Key('all-playlists-page')), findsOneWidget);
       expect(find.text('음악 재생목록'), findsOneWidget);
       expect(find.text('Morning Walk'), findsOneWidget);
       expect(find.byKey(const Key('playlist-more-all-songs')), findsOneWidget);
@@ -445,8 +454,11 @@ void main() {
   );
 
   testWidgets(
-    'Bottom dock has Settings, Library, and Search tabs in order and supports swiping',
+    'Tabs switch immediately and settings changes require confirmation',
     (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 850);
+      addTearDown(tester.view.reset);
       final core = NativeReplicaMusicCore.openOrFallback();
       await tester.pumpWidget(ReplicaMusicApp(core: core));
       await tester.pumpAndSettle();
@@ -473,7 +485,7 @@ void main() {
       expect(libX, lessThan(searchX));
 
       await tester.fling(
-        find.byKey(const Key('main-tab-pageview')),
+        find.byKey(const Key('library-refresh-indicator')),
         const Offset(400, 0),
         1000,
       );
@@ -484,7 +496,7 @@ void main() {
       );
 
       await tester.fling(
-        find.byKey(const Key('main-tab-pageview')),
+        find.byKey(const Key('library-refresh-indicator')),
         const Offset(-400, 0),
         1000,
       );
@@ -497,9 +509,19 @@ void main() {
 
       await tester.drag(navBar, const Offset(120, 0));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('search-input')), findsOneWidget);
+      expect(find.byKey(const Key('search-input')), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.search_outlined));
+      await tester.pump();
+      final searchInput = find.byKey(const Key('search-input'));
+      final searchRect = tester.getRect(searchInput);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(searchInput), searchRect);
 
       await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.pump();
+      final settingsPane = find.byKey(const Key('settings-pane'));
+      expect(tester.getTopLeft(settingsPane).dx, 0);
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('settings-pane')), findsOneWidget);
@@ -529,13 +551,17 @@ void main() {
       expect(find.byKey(const Key('theme-picker-dialog')), findsOneWidget);
       await tester.tap(find.text('밝은 테마'));
       await tester.pumpAndSettle();
+      expect(readApp().themeMode, ThemeMode.system);
+      await tester.tap(find.text('확인'));
+      await tester.pumpAndSettle();
       expect(readApp().themeMode, ThemeMode.light);
 
       await tester.tap(find.byKey(const Key('settings-theme-row')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('어두운 테마'));
+      await tester.tap(find.text('취소'));
       await tester.pumpAndSettle();
-      expect(readApp().themeMode, ThemeMode.dark);
+      expect(readApp().themeMode, ThemeMode.light);
 
       expect(find.byKey(const Key('settings-history-max-row')), findsNothing);
       expect(find.byKey(const Key('settings-sync-policy-row')), findsNothing);
@@ -559,6 +585,22 @@ void main() {
       await tester.tap(find.byKey(const Key('max-storage-confirm-button')));
       await tester.pumpAndSettle();
       expect(find.textContaining('8 GB'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('settings-max-storage-row')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(find.text('최대 용량')).dy,
+        closeTo(
+          tester.getCenter(find.byKey(const Key('max-storage-gb-input'))).dy,
+          1,
+        ),
+      );
+      await tester.enterText(
+        find.byKey(const Key('max-storage-gb-input')),
+        '0',
+      );
+      await tester.tap(find.byKey(const Key('max-storage-confirm-button')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('제한 없음'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.search_outlined));
       await tester.pumpAndSettle();
@@ -584,6 +626,80 @@ void main() {
         find.byKey(const Key('library-refresh-indicator')),
         findsOneWidget,
       );
+
+      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.pumpAndSettle();
+      final settingsScroll = find.descendant(
+        of: find.byKey(const Key('settings-pane')),
+        matching: find.byType(Scrollable),
+      );
+      final advancedRow = find.byKey(const Key('settings-advanced-row'));
+      await tester.scrollUntilVisible(
+        advancedRow,
+        140,
+        scrollable: settingsScroll,
+      );
+      await tester.tap(advancedRow);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final advancedPane = find.byKey(const Key('advanced-settings-pane'));
+      expect(tester.getTopLeft(advancedPane).dx, greaterThan(0));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('split_center_gap')), findsNothing);
+      Future<void> setLayoutValue(String key, String value) async {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+        if (key == 'dialog_horizontal_padding') {
+          final surface = find.descendant(
+            of: find.byType(Dialog),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Material && widget.type == MaterialType.card,
+            ),
+          );
+          expect(tester.getSize(surface), const Size(364, 220));
+        }
+        await tester.enterText(find.byType(TextField), value);
+        await tester.tap(find.text('확인'));
+        await tester.pumpAndSettle();
+      }
+
+      await setLayoutValue('dialog_max_height', '240');
+      await setLayoutValue('dialog_min_height', '220');
+      await setLayoutValue('dialog_horizontal_padding', '34');
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const Key('settings-unused-days-row')),
+      );
+      await tester.tap(find.byKey(const Key('settings-unused-days-row')));
+      await tester.pumpAndSettle();
+
+      final picker = find.byKey(const Key('unused-days-picker-dialog'));
+      final dialogSurface = find.descendant(
+        of: picker,
+        matching: find.byWidgetPredicate(
+          (widget) => widget is Material && widget.type == MaterialType.card,
+        ),
+      );
+      expect(tester.getSize(dialogSurface), const Size(332, 240));
+      final confirmPosition = tester.getCenter(find.text('확인'));
+      final scrollBody = find.descendant(
+        of: picker,
+        matching: find.byType(Scrollable),
+      );
+      await tester.scrollUntilVisible(
+        find.text('180일 이상'),
+        100,
+        scrollable: scrollBody,
+      );
+      expect(tester.getCenter(find.text('확인')), confirmPosition);
+      final cancelPosition = tester.getCenter(find.text('취소'));
+      expect(cancelPosition.dx, greaterThan(confirmPosition.dx));
+      await tester.tap(find.text('취소'));
+      await tester.pumpAndSettle();
     },
   );
 
@@ -592,7 +708,10 @@ void main() {
     (tester) async {
       final dataDir = Directory.systemTemp.createTempSync('replica-fold-test-');
       addTearDown(() => dataDir.deleteSync(recursive: true));
-      final adapters = _FakeMediaAdapters(dataDir: dataDir.path);
+      final adapters = _FakeMediaAdapters(
+        dataDir: dataDir.path,
+        isFoldable: true,
+      );
       const foldStates = <(String, Size, bool)>[
         ('cover-portrait', Size(360, 840), false),
         ('cover-landscape', Size(840, 360), true),
@@ -635,41 +754,54 @@ void main() {
         900,
       );
       await tester.pumpAndSettle();
-      final swappedRightPane = tester.getRect(
-        find.byKey(const Key('unfolded-now-playing-pane')),
-      );
-      expect(swappedRightPane.right, tester.view.physicalSize.width);
-
-      await tester.fling(
-        find.byKey(const Key('bottom-nav-bar')),
-        const Offset(260, 0),
-        900,
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('search-input')), findsOneWidget);
-      expect(
-        tester.getRect(find.byKey(const Key('unfolded-now-playing-pane'))),
-        swappedRightPane,
-      );
+      final pane = find.byKey(const Key('unfolded-now-playing-pane'));
+      expect(tester.getRect(pane), initialLeftPane);
 
       await tester.drag(
-        find.byKey(const Key('main-tab-pageview')),
+        find.byKey(const Key('library-refresh-indicator')),
         const Offset(100, 0),
       );
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('search-input')), findsOneWidget);
-      final swappedBackLeftPane = tester.getRect(
-        find.byKey(const Key('unfolded-now-playing-pane')),
+      expect(tester.getRect(pane), initialLeftPane);
+
+      final dock = find.byKey(const Key('bottom-nav-bar'));
+      await tester.fling(dock, const Offset(-160, 0), 900);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(pane).right, tester.view.physicalSize.width);
+      expect(find.byKey(const Key('search-input')), findsNothing);
+      await tester.fling(dock, const Offset(160, 0), 900);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(pane), initialLeftPane);
+
+      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.pumpAndSettle();
+      final settingsScroll = find.descendant(
+        of: find.byKey(const Key('settings-pane')),
+        matching: find.byType(Scrollable),
       );
-      expect(swappedBackLeftPane.left, 0);
+      final advancedRow = find.byKey(const Key('settings-advanced-row'));
+      await tester.scrollUntilVisible(
+        advancedRow,
+        140,
+        scrollable: settingsScroll,
+      );
+      await Scrollable.ensureVisible(
+        tester.element(advancedRow),
+        alignment: 0.5,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(advancedRow);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('split_center_gap')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '22');
+      await tester.tap(find.text('확인'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(pane).width, initialLeftPane.width - 10);
+      await tester.tap(find.byIcon(Icons.library_music_outlined));
+      await tester.pumpAndSettle();
 
       tester.view.physicalSize = foldStates.first.$2;
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('search-input')), findsOneWidget);
-      await tester.drag(
-        find.byKey(const Key('bottom-nav-bar')),
-        const Offset(-120, 0),
-      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('playlist-tile-all-songs')));
@@ -929,7 +1061,7 @@ void main() {
       final dialogRect = tester.getRect(
         find.byKey(const Key('error-log-sheet')),
       );
-      expect(dialogRect.center.dx, 600);
+      expect(dialogRect.center.dx, 600.5);
       final newestY = tester.getTopLeft(find.text('Newest Error')).dy;
       final olderY = tester.getTopLeft(find.text('Older Error')).dy;
       expect(newestY, lessThan(olderY));
@@ -943,147 +1075,108 @@ void main() {
   );
 
   testWidgets(
-    'History shelf shows per-device histories at top and records local-first',
+    'History migrates more than 100 cached tracks and stays local after playback',
     (tester) async {
-      final adapters = _FakeLoggedInAdapters();
+      final directory = Directory.systemTemp.createTempSync('replica-history-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final cache = File(
+        '${directory.path}${Platform.pathSeparator}playlists_cache.json',
+      );
+      cache.writeAsStringSync(
+        jsonEncode([
+          {
+            'id': 'PL_HISTORY_REMOTE',
+            'remote_title': 'History.MyFold8.rm',
+            'is_remote': true,
+            'tracks': [
+              for (var index = 0; index < 110; index++)
+                {
+                  'video_id': 'legacy-$index',
+                  'title': 'Legacy $index',
+                  'file_path': 'old.m4a',
+                  'set_video_id': 'remote-id',
+                },
+            ],
+          },
+        ]),
+      );
+      final adapters = _FakeLoggedInAdapters(dataDir: directory.path);
       final core = _FakeHistoryCore();
-      final engine = _FakeAudioEngine();
       final handler = ReplicaAudioServiceHandler();
 
       await tester.pumpWidget(
         ReplicaMusicApp(
           core: core,
           adapters: adapters,
-          audioEngine: engine,
+          audioEngine: _FakeAudioEngine(),
           audioServiceHandler: handler,
           fileExistsOverride: (_) => true,
         ),
       );
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('library-history-shelf')), findsOneWidget);
-      expect(
-        find.byKey(const Key('history-shelf-more-button')),
-        findsOneWidget,
-      );
-      expect(find.byKey(const Key('playlist-tile-history')), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(const Key('library-history-shelf')),
-          matching: find.text('음악 기록'),
-        ),
-        findsWidgets,
-      );
-      expect(find.textContaining(RegExp(r'(?:이|다른) 기기|\d+\s*곡')), findsNothing);
-      expect(
-        find.byKey(const Key('playlist-tile-history-PL_HISTORY_OTHER')),
-        findsOneWidget,
-      );
-      expect(find.text('MyFold8'), findsOneWidget);
-      expect(find.text('OfficePC'), findsOneWidget);
-      expect(find.text('Drive'), findsOneWidget);
-      expect(find.text('Drive.1700000000.rm'), findsNothing);
-
-      final historyShelfY = tester
-          .getTopLeft(find.byKey(const Key('library-history-shelf')))
-          .dy;
-      final allSongsY = tester
-          .getTopLeft(find.byKey(const Key('playlist-tile-all-songs')))
-          .dy;
-      expect(historyShelfY, lessThan(allSongsY));
-
-      final currentDeviceX = tester
-          .getTopLeft(find.byKey(const Key('playlist-tile-history')))
-          .dx;
-      final otherDeviceX = tester
-          .getTopLeft(
-            find.byKey(const Key('playlist-tile-history-PL_HISTORY_OTHER')),
-          )
-          .dx;
-      expect(currentDeviceX, lessThan(otherDeviceX));
-
-      await tester.tap(find.byKey(const Key('history-shelf-more-button')));
-      final historiesPage = find.byKey(const Key('all-histories-page'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      final enteringHistoryX = tester.getTopLeft(historiesPage).dx;
-      await tester.pumpAndSettle();
-      final historyX = tester.getTopLeft(historiesPage).dx;
-      expect(historyX, lessThan(enteringHistoryX));
-      expect(historiesPage, findsOneWidget);
+      expect(find.byKey(const Key('library-history-shelf')), findsNothing);
       expect(find.text('기록'), findsOneWidget);
+      expect(find.text('OfficePC'), findsNothing);
+      final historyTile = find.byKey(const Key('playlist-tile-history'));
+      final savedTile = find.byKey(const Key('playlist-tile-all-songs'));
       expect(
-        find.byKey(const Key('all-histories-item-PL_HISTORY_REMOTE')),
-        findsOneWidget,
+        tester.getTopLeft(historyTile).dx,
+        lessThan(tester.getTopLeft(savedTile).dx),
       );
-      expect(
-        find.byKey(const Key('all-histories-item-PL_HISTORY_OTHER')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .getTopLeft(
-              find.byKey(const Key('all-histories-item-PL_HISTORY_REMOTE')),
-            )
-            .dy,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(const Key('all-histories-item-PL_HISTORY_OTHER')),
-              )
-              .dy,
-        ),
-      );
-      await tester.binding.handlePopRoute();
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
-      expect(tester.getTopLeft(historiesPage).dx, greaterThan(historyX));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('playlist-tile-all-songs')));
+      await tester.tap(savedTile);
       await tester.pumpAndSettle();
       await tester.tap(find.text('First Track'));
       await tester.pumpAndSettle();
-
       await handler.skipToNext();
       await tester.pumpAndSettle();
-
       await handler.skipToPrevious();
       await tester.pumpAndSettle();
 
-      expect(core.historyRequests.length, 3);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(historyTile);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('112곡'), findsOneWidget);
       expect(
-        core.historyRequests.map((request) => request['playlist_id']),
-        everyElement('PL_HISTORY_REMOTE'),
+        tester.getTopLeft(find.byKey(const Key('track-tile-track-1'))).dy,
+        lessThan(
+          tester.getTopLeft(find.byKey(const Key('track-tile-track-2'))).dy,
+        ),
       );
-      expect(core.historyRequests[0]['video_id'], 'track-1');
-      expect(core.historyRequests[0]['playlist_loaded'], isFalse);
-      expect(core.historyRequests[0]['existing_set_video_id'], isNull);
-      expect(core.historyRequests[0]['max_tracks'], 100);
-
-      expect(core.historyRequests[1]['video_id'], 'track-2');
-      expect(core.historyRequests[1]['playlist_loaded'], isTrue);
-      expect(core.historyRequests[1]['existing_set_video_id'], isNull);
-
-      expect(core.historyRequests[2]['video_id'], 'track-1');
-      expect(core.historyRequests[2]['playlist_loaded'], isTrue);
-      expect(core.historyRequests[2]['existing_set_video_id'], 'svid-track-1');
-
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('playlist-tile-history')));
-      await tester.pumpAndSettle();
+      expect(core.historyRequests, isEmpty);
       expect(core.playlistTrackFetchCount, 0);
-      expect(find.byKey(const Key('detail-more-button')), findsOneWidget);
 
-      await tester.binding.handlePopRoute();
+      await tester.runAsync(() async {
+        final deadline = DateTime.now().add(const Duration(seconds: 3));
+        while (true) {
+          await tester.pump();
+          String? snapshot;
+          try {
+            snapshot = cache.readAsStringSync();
+          } on FileSystemException {
+            snapshot = null;
+          }
+          if (snapshot != null) {
+            final playlists = jsonDecode(snapshot) as List<dynamic>;
+            final saved = playlists.first as Map<String, dynamic>;
+            final tracks = saved['tracks'] as List<dynamic>;
+            if (saved['id'] == '__local_history_rm__' &&
+                tracks.length == 112 &&
+                tracks.first['video_id'] == 'track-1') {
+              expect(saved['is_remote'], isFalse);
+              expect(tracks[2]['file_path'], isNull);
+              expect(tracks[2]['set_video_id'], isNull);
+              break;
+            }
+          }
+          if (DateTime.now().isAfter(deadline)) {
+            fail('로컬 음악 기록 캐시가 저장되지 않았습니다.');
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+      });
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const Key('playlist-tile-history-PL_HISTORY_OTHER')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('detail-more-button')), findsNothing);
-      expect(core.playlistTrackFetchCount, 1);
     },
   );
 
@@ -1170,7 +1263,7 @@ void main() {
       await tester.tap(find.text('First Track'));
       await tester.pumpAndSettle();
       expect(handler.playbackState.value.playing, isTrue);
-      expect(core.historyRequests.map((r) => r['video_id']), ['track-1']);
+      expect(core.historyRequests, isEmpty);
 
       await tester.tap(find.byIcon(Icons.search_outlined));
       await tester.pumpAndSettle();
@@ -1194,7 +1287,7 @@ void main() {
         'Saved Search Video',
         'Artist',
       ));
-      expect(core.historyRequests.map((r) => r['video_id']), ['track-1']);
+      expect(core.historyRequests, isEmpty);
       expect(core.downloadRequests, isEmpty);
       expect(find.byKey(const Key('track-tile-video123456')), findsNothing);
       await handler.play();
@@ -1420,9 +1513,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const Key('playlist-tile-PL_AUTO_DOWNLOAD_TEST')),
+      final remoteTile = find.byKey(
+        const Key('playlist-tile-PL_AUTO_DOWNLOAD_TEST'),
       );
+      await tester.drag(
+        find.byKey(const PageStorageKey('playlists-shelf-list')),
+        const Offset(-120, 0),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(remoteTile);
       await tester.pumpAndSettle();
       expect(core.downloadRequests, isEmpty);
       expect(find.byKey(const Key('detail-play-button')), findsOneWidget);
@@ -1593,6 +1692,7 @@ void main() {
       );
 
       await tester.tap(find.text('M4A (.m4a)'));
+      await tester.tap(find.text('확인'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('audio-format-picker-dialog')), findsNothing);
       expect(find.text('M4A (.m4a)'), findsOneWidget);
@@ -1722,6 +1822,8 @@ class _FakeThreeTrackCore extends _FakeHistoryCore {
 }
 
 class _FakeLoggedInAdapters extends _FakeMediaAdapters {
+  _FakeLoggedInAdapters({super.dataDir});
+
   @override
   Future<AppEnvironmentInfo> loadEnvironment({
     String fallbackVersion = '0.1.0',
@@ -1731,6 +1833,7 @@ class _FakeLoggedInAdapters extends _FakeMediaAdapters {
       cacheDir: '',
       storageDir: 'C:\\temp\\storage',
       deviceName: 'MyFold8',
+      dataDir: dataDir,
     );
   }
 
@@ -1743,19 +1846,17 @@ class _FakeLoggedInAdapters extends _FakeMediaAdapters {
 
 class _FakeHistoryCore extends _FakeMediaCore {
   final List<Map<String, dynamic>> historyRequests = [];
-  String historyTitle = 'History.rm';
   int playlistTrackFetchCount = 0;
 
   @override
   Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
     switch (request['op']) {
       case 'rename_playlist':
-        expect(request['playlist_id'], 'PL_HISTORY_REMOTE');
-        expect(request['new_remote_title'], 'History.MyFold8.rm');
-        historyTitle = request['new_remote_title'] as String;
-        return {'renamed': true};
       case 'create_playlist':
-        fail('기존 History 목록을 재사용해야 합니다.');
+      case 'record_history_track':
+      case 'trim_history_playlist':
+        historyRequests.add(Map<String, dynamic>.of(request));
+        return {};
       case 'playlist_tracks':
         playlistTrackFetchCount++;
         return {'tracks': <dynamic>[]};
@@ -1764,7 +1865,7 @@ class _FakeHistoryCore extends _FakeMediaCore {
           'playlists': [
             {
               'id': 'PL_HISTORY_REMOTE',
-              'remote_title': historyTitle,
+              'remote_title': 'History.rm',
               'subtitle': 'YouTube 재생목록',
               'thumbnail': '',
               'updated_at': 0,
@@ -1785,26 +1886,6 @@ class _FakeHistoryCore extends _FakeMediaCore {
             },
           ],
         };
-      case 'record_history_track':
-        historyRequests.add(Map<String, dynamic>.of(request));
-        final videoId = request['video_id'] as String;
-        final svid = 'svid-$videoId';
-        if (request['playlist_loaded'] == false) {
-          return {
-            'set_video_id': svid,
-            'tracks': [
-              {
-                'video_id': videoId,
-                'title': videoId == 'track-1' ? 'First Track' : 'Second Track',
-                'artist': 'Artist',
-                'duration': '3:20',
-                'thumbnail': '',
-                'set_video_id': svid,
-              },
-            ],
-          };
-        }
-        return {'set_video_id': svid, 'tracks': null};
       default:
         return super.invoke(request);
     }

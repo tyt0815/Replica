@@ -10,6 +10,7 @@ class AppEnvironmentInfo {
     required this.storageDir,
     this.dataDir = '',
     this.deviceName = 'Device',
+    this.isFoldable = false,
   });
 
   final String version;
@@ -17,6 +18,7 @@ class AppEnvironmentInfo {
   final String storageDir;
   final String dataDir;
   final String deviceName;
+  final bool isFoldable;
 
   String get effectiveDataDir => dataDir.isNotEmpty ? dataDir : storageDir;
 }
@@ -102,6 +104,7 @@ class PlatformAdapters {
             storageDir: (result['storage_dir'] as String?) ?? '',
             dataDir: (result['data_dir'] as String?) ?? '',
             deviceName: rawDevice.isNotEmpty ? rawDevice : 'Android',
+            isFoldable: result['is_foldable'] == true,
           );
         }
       } catch (_) {}

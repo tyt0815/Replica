@@ -159,8 +159,6 @@ class ReplicaBackend(
         "add_to_playlist" -> handleAddToPlaylist(req)
         "remove_from_playlist" -> handleRemoveFromPlaylist(req)
         "sync_playlist_tracks" -> handleSyncPlaylistTracks(req)
-        "record_history_track" -> handleRecordHistoryTrack(req)
-        "trim_history_playlist" -> handleTrimHistoryPlaylist(req)
         "download_track" -> handleDownloadTrack(req)
         "list_downloaded" -> handleListDownloaded(req)
         "delete_downloaded" -> handleDeleteDownloaded(req)
@@ -419,23 +417,6 @@ class ReplicaBackend(
             items = fetchAllPlaylistItems(playlistId)
         }
         return items
-    }
-
-    private suspend fun handleRecordHistoryTrack(req: JsonObject): JsonObject {
-        val playlistId = req["playlist_id"]?.jsonPrimitive?.content?.trim().orEmpty()
-        val videoId = req["video_id"]?.jsonPrimitive?.content?.trim().orEmpty()
-        require(playlistId.isNotBlank() && videoId.isNotBlank())
-        val items = fetchAllPlaylistItems(playlistId)
-        val limit = req["max_tracks"]?.jsonPrimitive?.content?.toIntOrNull() ?: 100
-        val desired = (listOf(videoId) + items.map { it.id }.filter { it != videoId }).take(limit)
-        return syncPlaylistTracks(playlistId, desired, req["session"] as? JsonObject, items)
-    }
-
-    private suspend fun handleTrimHistoryPlaylist(req: JsonObject): JsonObject {
-        val playlistId = req.getValue("playlist_id").jsonPrimitive.content
-        val limit = req.getValue("max_tracks").jsonPrimitive.content.toInt()
-        val items = fetchAllPlaylistItems(playlistId)
-        return syncPlaylistTracks(playlistId, items.take(limit).map { it.id }, req["session"] as? JsonObject, items)
     }
 
     private suspend fun handleDownloadTrack(req: JsonObject): JsonObject {

@@ -45,15 +45,16 @@ class TrackItem {
     );
   }
 
-  Map<String, dynamic> toCoreJson() => {
+  Map<String, dynamic> toCoreJson({bool includeLocalPlaybackData = true}) => {
     'video_id': id,
     'title': title,
     'artist': artist,
     'duration': duration,
     'thumbnail': thumbnail,
-    if (filePath != null) 'file_path': filePath,
-    if (setVideoId != null) 'set_video_id': setVideoId,
-    if (bytes > 0) 'bytes': bytes,
+    if (includeLocalPlaybackData && filePath != null) 'file_path': filePath,
+    if (includeLocalPlaybackData && setVideoId != null)
+      'set_video_id': setVideoId,
+    if (includeLocalPlaybackData && bytes > 0) 'bytes': bytes,
   };
 
   factory TrackItem.fromCoreJson(
@@ -123,7 +124,7 @@ class PlaylistItem {
     );
   }
 
-  Map<String, dynamic> toCacheJson() => {
+  Map<String, dynamic> toCacheJson({bool includeLocalPlaybackData = true}) => {
     'id': id,
     'remote_title': remoteTitle,
     'owner': owner,
@@ -132,7 +133,12 @@ class PlaylistItem {
     'is_remote': isRemote,
     'has_pending_local_edit': hasPendingLocalEdit,
     'updated_at': updatedAt,
-    'tracks': tracks.map((t) => t.toCoreJson()).toList(growable: false),
+    'tracks': tracks
+        .map(
+          (t) =>
+              t.toCoreJson(includeLocalPlaybackData: includeLocalPlaybackData),
+        )
+        .toList(growable: false),
   };
 
   factory PlaylistItem.fromCacheJson(Map<String, dynamic> json) {

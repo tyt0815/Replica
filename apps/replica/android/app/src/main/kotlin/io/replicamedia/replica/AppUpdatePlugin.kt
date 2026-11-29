@@ -65,6 +65,7 @@ class AppUpdatePlugin(private val context: Context) {
                                 "data_dir" to context.filesDir.absolutePath,
                                 "storage_dir" to publicMusicDir.absolutePath,
                                 "device_name" to readDeviceName(),
+                                "is_foldable" to context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE),
                             ),
                         )
                     }
