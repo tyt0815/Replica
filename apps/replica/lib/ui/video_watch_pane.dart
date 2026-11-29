@@ -1,0 +1,654 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/replica_music_core.dart';
+import '../models/library_models.dart';
+
+typedef VideoComment = ({String text, String? author, String? avatar});
+typedef RelatedVideo = ({TrackItem track, String? line1, String? line2});
+
+class VideoWatchSession extends ChangeNotifier {
+  VideoWatchSession(this.core, this.track, {required this.onPlaying});
+
+  final ReplicaMusicCoreBridge core;
+  final TrackItem track;
+  final VoidCallback onPlaying;
+  MethodChannel? _player;
+  bool _disposed = false;
+  String? title;
+  String? channelTitle;
+  String? channelHandle;
+  String? channelId;
+  bool? subscribed;
+  String? avatar;
+  String? description;
+  String? commentsCount;
+  String? commentsContinuation;
+  String? likeCount;
+  String? likeCountLiked;
+  String rating = 'INDIFFERENT';
+  Map<String, String> _rateTokens = const {};
+  List<String> facts = const [];
+  List<VideoComment> comments = const [];
+  List<RelatedVideo> related = const [];
+  bool loadingComments = false;
+  bool updatingSubscription = false;
+  bool updatingRating = false;
+
+  String get displayTitle => title ?? track.title;
+  String get displayChannel => channelHandle ?? channelTitle ?? track.artist;
+  String? get displayedLikes =>
+      rating == 'LIKE' ? likeCountLiked ?? likeCount : likeCount;
+  String get url => 'https://www.youtube.com/watch?v=${track.id}';
+
+  List<String> get tags =>
+      RegExp(r'(?:^|\s)(#[^\s#]+)')
+          .allMatches(description ?? '')
+          .map((match) => match.group(1)!)
+          .toSet()
+          .take(2)
+          .toList(growable: false);
+
+  void load() {
+    unawaited(_loadDetails());
+    unawaited(_loadRelated());
+  }
+
+  Future<void> _loadDetails() async {
+    try {
+      final data = await core.invoke({
+        'op': 'video_details',
+        'video_id': track.id,
+      });
+      if (_disposed) return;
+      title = data['title'] as String?;
+      channelTitle = data['channel_title'] as String?;
+      avatar = data['avatar'] as String?;
+      description = data['description'] as String?;
+      commentsCount = data['comments_count'] as String?;
+      commentsContinuation = data['comments_continuation'] as String?;
+      likeCount = data['like_count'] as String?;
+      likeCountLiked = data['like_count_liked'] as String?;
+      rating = data['like_status'] as String? ?? 'INDIFFERENT';
+      _rateTokens =
+          (data['rate_tokens'] as Map?)?.cast<String, String>() ?? const {};
+      facts = _rows(data['facts'])
+          .map(
+            (fact) => [
+              fact['value'],
+              fact['label'],
+            ].whereType<String>().where((text) => text.isNotEmpty).join(' '),
+          )
+          .where((text) => text.isNotEmpty)
+          .toList(growable: false);
+      notifyListeners();
+      if (data['channel_url'] case final String url) {
+        unawaited(_loadChannel(url));
+      }
+      if (commentsContinuation != null) unawaited(loadMoreComments());
+    } catch (_) {}
+  }
+
+  Future<void> _loadChannel(String url) async {
+    try {
+      final data = await core.invoke({'op': 'video_channel', 'url': url});
+      if (_disposed) return;
+      channelHandle = data['handle'] as String?;
+      channelId = data['id'] as String?;
+      subscribed = data['subscribed'] as bool?;
+      avatar ??= data['avatar'] as String?;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _loadRelated() async {
+    try {
+      final data = await core.invoke({
+        'op': 'related_videos',
+        'video_id': track.id,
+      });
+      if (_disposed) return;
+      related = _rows(data['videos'])
+          .map(
+            (item) => (
+              track: TrackItem.fromCoreJson(item),
+              line1: item['line1'] as String?,
+              line2: item['line2'] as String?,
+            ),
+          )
+          .where((item) => item.track.id.isNotEmpty)
+          .toList(growable: false);
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> loadMoreComments() async {
+    final cursor = commentsContinuation;
+    if (cursor == null || loadingComments || _disposed) return;
+    loadingComments = true;
+    notifyListeners();
+    try {
+      final data = await core.invoke({
+        'op': 'video_comments',
+        'continuation': cursor,
+      });
+      if (_disposed) return;
+      commentsCount ??= data['count'] as String?;
+      commentsContinuation = data['continuation'] == cursor
+          ? null
+          : data['continuation'] as String?;
+      comments = [
+        ...comments,
+        for (final item in _rows(data['comments']))
+          if (item['text'] case final String text)
+            (
+              text: text,
+              author: item['author'] as String?,
+              avatar: item['avatar'] as String?,
+            ),
+      ];
+    } catch (_) {
+      commentsContinuation = cursor;
+    } finally {
+      loadingComments = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  bool canRate(String value) =>
+      _rateTokens.containsKey(rating == value ? 'INDIFFERENT' : value);
+
+  Future<void> rate(String value) async {
+    final target = rating == value ? 'INDIFFERENT' : value;
+    final token = _rateTokens[target];
+    if (token == null || updatingRating || _disposed) return;
+    updatingRating = true;
+    notifyListeners();
+    try {
+      await core.invoke({
+        'op': 'rate_video',
+        'video_id': track.id,
+        'status': target,
+        'token': token,
+      });
+      if (!_disposed) rating = target;
+    } finally {
+      updatingRating = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Future<void> toggleSubscription() async {
+    final id = channelId;
+    final current = subscribed;
+    if (id == null || current == null || updatingSubscription || _disposed) {
+      return;
+    }
+    updatingSubscription = true;
+    notifyListeners();
+    try {
+      await core.invoke({
+        'op': 'subscribe_video_channel',
+        'channel_id': id,
+        'subscribed': !current,
+      });
+      if (!_disposed) subscribed = !current;
+    } finally {
+      updatingSubscription = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  Iterable<Map<String, dynamic>> _rows(Object? items) =>
+      items is List ? items.whereType<Map<String, dynamic>>() : const [];
+
+  void bindPlayer(int id) {
+    if (_disposed) return;
+    _player?.setMethodCallHandler(null);
+    _player = MethodChannel('io.replicamedia.replica/inline-video/$id');
+    _player!.setMethodCallHandler((call) async {
+      if (call.method == 'playing' && !_disposed) onPlaying();
+    });
+  }
+
+  Future<void> pause() async {
+    try {
+      await _player?.invokeMethod<void>('pause');
+    } on PlatformException {
+      return;
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _player?.setMethodCallHandler(null);
+    super.dispose();
+  }
+}
+
+class InlineVideoSurface extends StatelessWidget {
+  const InlineVideoSurface({super.key, required this.session});
+
+  final VideoWatchSession session;
+
+  @override
+  Widget build(BuildContext context) => Platform.isAndroid
+      ? AndroidView(
+          key: ValueKey(session),
+          viewType: 'io.replicamedia.replica/inline-video',
+          creationParams: {'video_id': session.track.id},
+          creationParamsCodec: const StandardMessageCodec(),
+          onPlatformViewCreated: session.bindPlayer,
+        )
+      : const ColoredBox(color: Colors.black);
+}
+
+class VideoWatchPane extends StatelessWidget {
+  const VideoWatchPane({
+    super.key,
+    required this.session,
+    required this.surface,
+    required this.onMinimize,
+    required this.onShare,
+    required this.onMenu,
+    required this.onDetails,
+    required this.onComments,
+    required this.onSelectVideo,
+    required this.onRate,
+    required this.onSubscribe,
+  });
+
+  final VideoWatchSession session;
+  final Widget surface;
+  final VoidCallback? onMinimize;
+  final VoidCallback onShare;
+  final VoidCallback onMenu;
+  final VoidCallback onDetails;
+  final VoidCallback onComments;
+  final ValueChanged<TrackItem> onSelectVideo;
+  final ValueChanged<String> onRate;
+  final VoidCallback onSubscribe;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.scaffoldBackgroundColor,
+      child: SafeArea(
+        bottom: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final playerWidth = constraints.maxWidth.clamp(
+              0.0,
+              constraints.maxHeight * 0.72 * 16 / 9,
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ColoredBox(
+                  color: Colors.black,
+                  child: Center(
+                    child: SizedBox(
+                      width: playerWidth,
+                      child: AspectRatio(
+                        aspectRatio: 16 / 9,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            surface,
+                            if (onMinimize != null)
+                              Positioned(
+                                top: 6,
+                                right: 8,
+                                child: IconButton(
+                                  tooltip: '영상 작게 보기',
+                                  onPressed: onMinimize,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    color: Colors.white,
+                                  ),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: Colors.black54,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: ListenableBuilder(
+                    listenable: session,
+                    builder: (context, _) => ListView(
+                      key: PageStorageKey(session.track.id),
+                      padding: EdgeInsets.only(
+                        bottom: MediaQuery.viewPaddingOf(context).bottom + 16,
+                      ),
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                session.displayTitle,
+                                style: theme.textTheme.titleLarge?.copyWith(
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.22,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      [
+                                            session.displayChannel,
+                                            if (session.facts.isEmpty &&
+                                                session.displayedLikes != null)
+                                              '좋아요 ${session.displayedLikes}',
+                                            ...session.facts,
+                                            ...session.tags,
+                                          ]
+                                          .where((text) => text.isNotEmpty)
+                                          .join(' · '),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontSize: 13,
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ),
+                                  if (session.description != null ||
+                                      session.facts.isNotEmpty)
+                                    TextButton(
+                                      onPressed: onDetails,
+                                      child: const Text('더보기'),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  _Avatar(url: session.avatar),
+                                  if (session.channelId != null)
+                                    FilledButton.tonal(
+                                      onPressed:
+                                          session.updatingSubscription ||
+                                              session.subscribed == null
+                                          ? null
+                                          : onSubscribe,
+                                      child: Text(
+                                        session.subscribed == true
+                                            ? '구독 중'
+                                            : '구독',
+                                      ),
+                                    ),
+                                  IconButton(
+                                    tooltip: '좋아요',
+                                    onPressed:
+                                        session.updatingRating ||
+                                            !session.canRate('LIKE')
+                                        ? null
+                                        : () => onRate('LIKE'),
+                                    icon: Icon(
+                                      session.rating == 'LIKE'
+                                          ? Icons.thumb_up
+                                          : Icons.thumb_up_outlined,
+                                      size: 21,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: '싫어요',
+                                    onPressed:
+                                        session.updatingRating ||
+                                            !session.canRate('DISLIKE')
+                                        ? null
+                                        : () => onRate('DISLIKE'),
+                                    icon: Icon(
+                                      session.rating == 'DISLIKE'
+                                          ? Icons.thumb_down
+                                          : Icons.thumb_down_outlined,
+                                      size: 21,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: '공유',
+                                    onPressed: onShare,
+                                    icon: const Icon(
+                                      Icons.share_outlined,
+                                      size: 21,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: '영상 메뉴',
+                                    onPressed: onMenu,
+                                    icon: const Icon(Icons.more_horiz_rounded),
+                                  ),
+                                ],
+                              ),
+                              if (session.commentsCount != null ||
+                                  session.commentsContinuation != null ||
+                                  session.comments.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                Material(
+                                  color:
+                                      theme.colorScheme.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(14),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: InkWell(
+                                    onTap: onComments,
+                                    child: Padding(
+                                      padding: const EdgeInsets.all(13),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            [
+                                              '댓글',
+                                              ?session.commentsCount,
+                                            ].join(' '),
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          if (session.comments.firstOrNull
+                                              case final comment?) ...[
+                                            const SizedBox(height: 8),
+                                            VideoCommentRow(
+                                              comment: comment,
+                                              preview: true,
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        for (final video in session.related)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                            child: _RelatedVideoCard(
+                              video: video,
+                              onTap: () => onSelectVideo(video.track),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class VideoCommentRow extends StatelessWidget {
+  const VideoCommentRow({
+    super.key,
+    required this.comment,
+    this.preview = false,
+  });
+  final VideoComment comment;
+  final bool preview;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _Avatar(url: comment.avatar, size: 30),
+      const SizedBox(width: 9),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (!preview && comment.author != null)
+              Text(
+                comment.author!,
+                style: Theme.of(context).textTheme.labelMedium,
+              ),
+            Text(
+              comment.text,
+              maxLines: preview ? 2 : null,
+              overflow: preview ? TextOverflow.ellipsis : null,
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.url, this.size = 40});
+  final String? url;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: ClipOval(
+      child: ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainer,
+        child: url == null || url!.isEmpty
+            ? const Icon(Icons.person_outline, size: 19)
+            : Image.network(
+                url!,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) =>
+                    const Icon(Icons.person_outline, size: 19),
+              ),
+      ),
+    ),
+  );
+}
+
+class _RelatedVideoCard extends StatelessWidget {
+  const _RelatedVideoCard({required this.video, required this.onTap});
+  final RelatedVideo video;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final track = video.track;
+    final theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(15),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(color: track.coverColor),
+                  if (track.thumbnail.isNotEmpty)
+                    Image.network(
+                      track.thumbnail,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  if (track.duration.isNotEmpty)
+                    Positioned(
+                      bottom: 7,
+                      right: 8,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.black87,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            track.duration,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(11),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    track.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  if ((video.line1 ?? track.artist).isNotEmpty ||
+                      video.line2 != null)
+                    Text(
+                      [video.line1 ?? track.artist, ?video.line2].join(' · '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

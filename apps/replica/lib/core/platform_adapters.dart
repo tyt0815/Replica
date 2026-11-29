@@ -214,21 +214,14 @@ class PlatformAdapters {
     }
   }
 
-  Future<void> openSearchVideo(
-    String videoId,
-    String title, {
-    required String artist,
-    required bool darkMode,
-  }) async {
-    if (!Platform.isAndroid) {
-      throw UnsupportedError('영상 스트리밍은 Android에서 지원합니다.');
+  bool get supportsInlineVideo => Platform.isAndroid;
+
+  Future<void> shareVideoUrl(String url) async {
+    if (Platform.isAndroid) {
+      await videoChannel.invokeMethod<void>('share', {'url': url});
+    } else {
+      await Clipboard.setData(ClipboardData(text: url));
     }
-    await videoChannel.invokeMethod<void>('open', {
-      'video_id': videoId,
-      'title': title,
-      'artist': artist,
-      'dark_mode': darkMode,
-    });
   }
 
   Future<bool> shareTextFile({

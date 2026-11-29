@@ -27,7 +27,4 @@
         <item name="android:windowAnimationStyle">@style/ReplicaWindowAnimation</item>
     </style>
 
-    <style name="SearchVideoTheme" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowAnimationStyle">@style/ReplicaWindowAnimation</item>
-    </style>
 </resources>

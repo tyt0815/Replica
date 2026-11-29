@@ -150,25 +150,23 @@ class MainActivity : AudioServiceActivity() {
         updatePlugin = AppUpdatePlugin(applicationContext).also { it.attach(messenger) }
         ensureNotificationPermission()
 
+        flutterEngine.platformViewsController.registry.registerViewFactory(
+            InlineVideoView.TYPE,
+            InlineVideoView.Factory(messenger),
+        )
         videoChannel = MethodChannel(messenger, "io.replicamedia.replica/video").also { channel ->
             channel.setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "open" -> {
-                        val videoId = call.argument<String>("video_id").orEmpty()
-                        if (!SearchVideoActivity.videoIdPattern.matches(videoId)) {
-                            result.error("invalid_video", "올바른 YouTube 영상 ID가 필요합니다.", null)
-                        } else {
-                            val intent = Intent(this, SearchVideoActivity::class.java)
-                                .putExtra(SearchVideoActivity.EXTRA_VIDEO_ID, videoId)
-                                .putExtra(SearchVideoActivity.EXTRA_TITLE, call.argument<String>("title"))
-                                .putExtra(SearchVideoActivity.EXTRA_ARTIST, call.argument<String>("artist"))
-                                .putExtra(SearchVideoActivity.EXTRA_DARK_MODE, call.argument<Boolean>("dark_mode") == true)
-                            startActivity(intent)
-                            result.success(null)
-                        }
-                    }
-                    else -> result.notImplemented()
+                if (call.method != "share") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
                 }
+                val link = call.argument<String>("url").orEmpty()
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, link)
+                }
+                startActivity(Intent.createChooser(send, null))
+                result.success(null)
             }
         }
 

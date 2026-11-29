@@ -9,6 +9,7 @@ import 'package:replica/core/replica_music_core.dart';
 import 'package:replica/models/library_models.dart';
 import 'package:replica/playback/replica_audio_handler.dart';
 import 'package:replica/ui/replica_music_app.dart';
+import 'package:replica/ui/video_watch_pane.dart';
 
 class _FakeMediaAdapters extends PlatformAdapters {
   _FakeMediaAdapters({this.dataDir = '', this.isFoldable = false});
@@ -17,17 +18,8 @@ class _FakeMediaAdapters extends PlatformAdapters {
   final bool isFoldable;
   final List<String> sharedSubjects = [];
   final List<String> sharedPaths = [];
-  final List<(String, String, String)> openedVideos = [];
-
   @override
-  Future<void> openSearchVideo(
-    String videoId,
-    String title, {
-    required String artist,
-    required bool darkMode,
-  }) async {
-    openedVideos.add((videoId, title, artist));
-  }
+  bool get supportsInlineVideo => true;
 
   @override
   Future<AppEnvironmentInfo> loadEnvironment({
@@ -307,9 +299,9 @@ void main() {
     expect(extractHistoryDeviceName('History.rm'), isNull);
   });
 
-  test('Backend bridge returns 0.7.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.8.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.7.0');
+    expect(core.coreVersion, '0.8.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -1238,12 +1230,11 @@ void main() {
   });
 
   testWidgets(
-    'Search plays videos without downloading or writing to music history',
+    'Video stays in one surface across PiP and split panes alongside the music dock',
     (tester) async {
-      tester.view.devicePixelRatio = 1.0;
+      tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 840);
       addTearDown(tester.view.reset);
-      final adapters = _FakeLoggedInAdapters();
       final core = _FakeSearchVideoCore();
       final engine = _FakeAudioEngine();
       final handler = ReplicaAudioServiceHandler();
@@ -1251,7 +1242,7 @@ void main() {
       await tester.pumpWidget(
         ReplicaMusicApp(
           core: core,
-          adapters: adapters,
+          adapters: _FakeLoggedInAdapters(),
           audioEngine: engine,
           audioServiceHandler: handler,
           fileExistsOverride: (_) => true,
@@ -1263,8 +1254,6 @@ void main() {
       await tester.tap(find.text('First Track'));
       await tester.pumpAndSettle();
       expect(handler.playbackState.value.playing, isTrue);
-      expect(core.historyRequests, isEmpty);
-
       await tester.tap(find.byIcon(Icons.search_outlined));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('search-input')), 'demo');
@@ -1272,27 +1261,93 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Search Video'));
       await tester.pumpAndSettle();
-      expect(adapters.openedVideos, [
-        ('video123456', 'Search Video', 'Artist'),
-      ]);
+
+      final pane = find.byKey(const Key('video-watch-pane'));
+      final pip = find.byKey(const Key('video-pip'));
+      final music = find.byKey(const Key('mini-player'));
+      final surface = tester.element(find.byType(InlineVideoSurface));
+      expect(pane, findsOneWidget);
       expect(handler.playbackState.value.playing, isFalse);
       expect(engine.loadedPaths.single, contains('track-1.m4a'));
+      expect(find.textContaining('@sample'), findsOneWidget);
+      expect(find.textContaining('Fixture comment'), findsOneWidget);
+      final detailButton = find.descendant(
+        of: pane,
+        matching: find.text('더보기'),
+      );
+      await tester.tap(detailButton);
+      await tester.pumpAndSettle();
+      expect(find.text('Sample description #example'), findsOneWidget);
+      await tester.tap(find.text('닫기'));
+      await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('track-more-track-1')));
+      await tester.tap(find.byTooltip('좋아요'));
+      await tester.tap(find.text('구독'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('영상 재생'));
+      expect(core.videoActions, ['rate_video', 'subscribe_video_channel']);
+      expect(find.text('구독 중'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(adapters.openedVideos.last, (
-        'track-1',
-        'Saved Search Video',
-        'Artist',
-      ));
-      expect(core.historyRequests, isEmpty);
-      expect(core.downloadRequests, isEmpty);
-      expect(find.byKey(const Key('track-tile-video123456')), findsNothing);
+      expect(pane, findsNothing);
+      expect(pip, findsOneWidget);
+      expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
+      expect(tester.getSize(pip).width, tester.getSize(music).width);
+      expect(tester.getSize(pip).aspectRatio, closeTo(16 / 9, 0.001));
+      expect(tester.getTopLeft(music).dx, lessThan(tester.getTopLeft(pip).dx));
+      expect(find.byKey(const Key('mini-player-toggle')), findsOneWidget);
+      expect(find.byKey(const Key('mini-player-next')), findsOneWidget);
+      expect(find.byKey(const Key('mini-player-previous')), findsNothing);
+
+      await tester.drag(pip, const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(pip).dx, lessThan(tester.getTopLeft(music).dx));
+      await tester.drag(music, const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(music).dx, lessThan(tester.getTopLeft(pip).dx));
+
+      await tester.drag(music, const Offset(0, -70));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('fullscreen-now-playing-overlay')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.drag(music, const Offset(0, 75));
+      await tester.pumpAndSettle();
+      expect(music, findsNothing);
+      expect(pip, findsOneWidget);
       await handler.play();
       await tester.pumpAndSettle();
-      expect(handler.playbackState.value.playing, isTrue);
+      expect(music, findsOneWidget);
+
+      await tester.tap(pip);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(840, 710);
+      await tester.pumpAndSettle();
+      expect(pane, findsOneWidget);
+      expect(music, findsOneWidget);
+      expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
+      await tester.tap(find.byKey(const Key('mini-player-open-sheet')));
+      await tester.pumpAndSettle();
+      expect(pane, findsNothing);
+      expect(find.byKey(const Key('now-playing-title')), findsOneWidget);
+      expect(pip, findsOneWidget);
+      await tester.tap(pip);
+      await tester.pumpAndSettle();
+      expect(pane, findsOneWidget);
+      expect(music, findsOneWidget);
+
+      await tester.tap(find.byTooltip('영상 작게 보기'));
+      await tester.pumpAndSettle();
+      await tester.drag(pip, const Offset(0, 90));
+      await tester.pumpAndSettle();
+      expect(pip, findsNothing);
+      expect(find.byType(InlineVideoSurface), findsNothing);
+      expect(find.byKey(const Key('now-playing-title')), findsOneWidget);
+      expect(core.historyRequests, isEmpty);
+      expect(core.downloadRequests, isEmpty);
       expect(engine.loadedPaths, hasLength(1));
     },
   );
@@ -1718,6 +1773,7 @@ void main() {
 
 class _FakeSearchVideoCore extends _FakeHistoryCore {
   final List<Map<String, dynamic>> downloadRequests = [];
+  final List<String> videoActions = [];
 
   @override
   Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
@@ -1737,7 +1793,40 @@ class _FakeSearchVideoCore extends _FakeHistoryCore {
         ],
       };
     }
-    if (request['op'] == 'download_track') downloadRequests.add(request);
+    switch (request['op']) {
+      case 'video_details':
+        return {
+          'description': 'Sample description #example',
+          'channel_url': '/channel/UC123',
+          'facts': [
+            {'value': '200', 'label': 'views'},
+            {'value': '2', 'label': 'days ago'},
+          ],
+          'comments_count': '2',
+          'comments_continuation': 'fixture-comments',
+          'rate_tokens': {'LIKE': 'fixture-like', 'INDIFFERENT': 'undo'},
+        };
+      case 'video_channel':
+        return {'handle': '@sample', 'id': 'UC123', 'subscribed': false};
+      case 'video_comments':
+        return {
+          'comments': [
+            {'text': 'Fixture comment', 'author': 'Viewer'},
+          ],
+        };
+      case 'related_videos':
+        return {
+          'videos': [
+            {'video_id': 'rel12345678', 'title': 'Related Video'},
+          ],
+        };
+      case 'rate_video':
+      case 'subscribe_video_channel':
+        videoActions.add(request['op'] as String);
+        return {};
+      case 'download_track':
+        downloadRequests.add(request);
+    }
     return super.invoke(request);
   }
 }

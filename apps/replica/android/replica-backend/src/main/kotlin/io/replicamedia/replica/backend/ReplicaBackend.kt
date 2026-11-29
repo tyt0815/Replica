@@ -6,12 +6,19 @@ import io.ymusic.dynamicengine.DynamicEngineManager
 import io.ymusic.dynamicengine.player.DynamicEnginePlayer
 import io.ymusic.dynamicengine.yt.YtFeedItem
 import io.ymusic.dynamicengine.yt.YtPlaylistTarget
+import io.ymusic.dynamicengine.yt.YtVideoDetails
 import io.ymusic.dynamicengine.yt.addToPlaylist
 import io.ymusic.dynamicengine.yt.createPlaylist
 import io.ymusic.dynamicengine.yt.extractAccountLibrary
+import io.ymusic.dynamicengine.yt.extractChannelDetail
+import io.ymusic.dynamicengine.yt.extractComments
 import io.ymusic.dynamicengine.yt.extractPlaylistDetail
+import io.ymusic.dynamicengine.yt.extractVideoDetails
+import io.ymusic.dynamicengine.yt.rateVideo
 import io.ymusic.dynamicengine.yt.removeFromPlaylist
 import io.ymusic.dynamicengine.yt.search
+import io.ymusic.dynamicengine.yt.subscribeChannel
+import io.ymusic.dynamicengine.yt.watchNext
 import io.ymusic.dynamicengine.yt.ytAccountInfo
 import io.ymusic.ytmedia.YOUTUBE_USER_AGENT
 import io.ymusic.ytmedia.sabr.AdaptiveFormat
@@ -37,6 +44,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.put
 import okio.Buffer
 import okio.BufferedSink
@@ -150,6 +158,27 @@ class ReplicaBackend(
 
     private suspend fun dispatch(op: String, req: JsonObject): JsonObject = when (op) {
         "search" -> handleSearch(req)
+        "video_details" -> videoDetails(req.getValue("video_id").jsonPrimitive.content)
+        "related_videos" -> relatedVideos(req.getValue("video_id").jsonPrimitive.content)
+        "video_comments" -> videoComments(req.getValue("continuation").jsonPrimitive.content)
+        "video_channel" -> videoChannel(req.getValue("url").jsonPrimitive.content)
+        "rate_video" -> {
+            val status = req.getValue("status").jsonPrimitive.content
+            require(status in setOf(YtVideoDetails.LIKE, YtVideoDetails.DISLIKE, YtVideoDetails.INDIFFERENT))
+            engineManager.rateVideo(
+                req.getValue("video_id").jsonPrimitive.content,
+                status,
+                req.getValue("token").jsonPrimitive.content,
+            )
+            buildJsonObject {}
+        }
+        "subscribe_video_channel" -> {
+            engineManager.subscribeChannel(
+                req.getValue("channel_id").jsonPrimitive.content,
+                req.getValue("subscribed").jsonPrimitive.boolean,
+            )
+            buildJsonObject {}
+        }
         "account_profile" -> handleAccountProfile()
         "list_playlists" -> handleListPlaylists()
         "playlist_tracks" -> handlePlaylistTracks(req)
@@ -182,6 +211,70 @@ class ReplicaBackend(
             }
         }
         return buildJsonObject { put("tracks", tracks) }
+    }
+
+    private suspend fun videoDetails(videoId: String): JsonObject {
+        val details = engineManager.extractVideoDetails(videoId)
+        return buildJsonObject {
+            details.title?.let { put("title", it) }
+            details.channelTitle?.let { put("channel_title", it) }
+            details.channelUrl?.let { put("channel_url", it) }
+            details.channelThumbs.lastOrNull()?.let { put("avatar", it.url) }
+            details.likeCount?.let { put("like_count", it) }
+            details.likeCountLiked?.let { put("like_count_liked", it) }
+            put("like_status", details.likeStatus)
+            put("rate_tokens", JsonObject(details.rateTokens.mapValues { JsonPrimitive(it.value) }))
+            details.description?.let { put("description", it) }
+            details.commentsCount?.let { put("comments_count", it) }
+            details.commentsContinuation?.let { put("comments_continuation", it) }
+            put("facts", buildJsonArray {
+                for (fact in details.factoids) add(buildJsonObject {
+                    put("value", fact.value)
+                    put("label", fact.label)
+                })
+            })
+        }
+    }
+
+    private suspend fun videoChannel(url: String): JsonObject {
+        val header = engineManager.extractChannelDetail(url).pageHeader
+        return buildJsonObject {
+            header?.channelId?.let { put("id", it) }
+            header?.subscribed?.let { put("subscribed", it) }
+            header?.subtitleLine1?.takeIf { it.startsWith("@") }?.let { put("handle", it) }
+            header?.thumbs?.lastOrNull()?.let { put("avatar", it.url) }
+        }
+    }
+
+    private suspend fun videoComments(continuation: String): JsonObject {
+        val page = engineManager.extractComments(continuation)
+        return buildJsonObject {
+            page.countText?.let { put("count", it) }
+            page.continuation?.let { put("continuation", it) }
+            put("comments", buildJsonArray {
+                for (comment in page.comments) add(buildJsonObject {
+                    put("text", comment.text)
+                    comment.author?.let { put("author", it) }
+                    comment.authorThumbs.lastOrNull()?.let { put("avatar", it.url) }
+                })
+            })
+        }
+    }
+
+    private suspend fun relatedVideos(videoId: String): JsonObject {
+        val page = engineManager.watchNext(videoId)
+        val related = page.sections.flatMap { it.items }
+            .filter { it.kind == YtFeedItem.KIND_VIDEO && it.id != videoId }
+            .distinctBy { it.id }
+        return buildJsonObject {
+            put("videos", JsonArray(related.map { item ->
+                buildJsonObject {
+                    for ((key, value) in trackJson(item)) put(key, value)
+                    item.subtitleLine1?.let { put("line1", it) }
+                    item.subtitleLine2?.let { put("line2", it) }
+                }
+            }))
+        }
     }
 
     private suspend fun handleAccountProfile(): JsonObject {
