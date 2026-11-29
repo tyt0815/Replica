@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.9.1 배포 결과
+
+- [GitHub Release](https://github.com/tyt0815/Replica/releases/tag/v0.9.1)를 게시했다. 태그의 커밋은 `f72dc7e`이다. [릴리스 노트](releases/0.9.1.md)
+- `Replica-0.9.1-release.apk`(24.7MB)와 `Replica-0.9.1-release.apk.sha256`을 첨부했다. 게시 전후 내려받은 APK의 SHA-256은 `50c60cccf13a6e8759e43bf4c4264bbc405f468842405c7829faf798fe7bfbaf`로 일치했다.
+- Android 15 에뮬레이터(`emulator-5554`)의 `0.9.1+19`에서 설정 → **업데이트 확인**으로 `현재 최신 버전(v0.9.1)을 사용 중입니다.` 표시를 확인했다.
+- 이전 버전에서의 인앱 업데이트 다운로드·취소·설치 흐름, 로그인 계정의 홈 피드, Fold8 실기기 확인은 남아 있다.
+
 ## Android 0.9.1 수정
 
 - 홈 피드, 검색과 추천 영상 카드의 썸네일이 좌우 여백 없이 꽉 채워지도록 개편했다.
