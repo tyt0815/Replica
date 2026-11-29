@@ -317,9 +317,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.9.1 and enforces .rm rules', () {
+  test('Backend bridge returns 0.9.2 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.9.1');
+    expect(core.coreVersion, '0.9.2');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -1278,6 +1278,10 @@ void main() {
       await tester.pumpAndSettle();
       final homeList = find.byKey(const Key('home-video-feed'));
       final first = find.byKey(const ValueKey('video-thumbnail-home0000001'));
+      final clip = tester.widget<ClipRRect>(
+        find.ancestor(of: first, matching: find.byType(ClipRRect)).first,
+      );
+      expect(clip.borderRadius, BorderRadius.circular(12));
       expect(tester.getSize(first).width, 360);
       expect(tester.getSize(first).aspectRatio, closeTo(16 / 9, 0.001));
       expect(

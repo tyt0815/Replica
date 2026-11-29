@@ -774,61 +774,64 @@ class VideoFeedCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AspectRatio(
-              key: ValueKey('video-thumbnail-${track.id}'),
-              aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  ColoredBox(
-                    color: track.thumbnail.isEmpty
-                        ? track.coverColor
-                        : Colors.black,
-                  ),
-                  if (track.thumbnail.isNotEmpty)
-                    Image.network(
-                      track.thumbnail,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          ColoredBox(color: track.coverColor),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: AspectRatio(
+                key: ValueKey('video-thumbnail-${track.id}'),
+                aspectRatio: 16 / 9,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(
+                      color: track.thumbnail.isEmpty
+                          ? track.coverColor
+                          : Colors.black,
                     ),
-                  if (track.duration.isNotEmpty)
-                    Positioned(
-                      bottom: 8,
-                      right: 8,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: Colors.black87,
-                          borderRadius: BorderRadius.circular(5),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
+                    if (track.thumbnail.isNotEmpty)
+                      Image.network(
+                        track.thumbnail,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            ColoredBox(color: track.coverColor),
+                      ),
+                    if (track.duration.isNotEmpty)
+                      Positioned(
+                        bottom: 8,
+                        right: 8,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Colors.black87,
+                            borderRadius: BorderRadius.circular(5),
                           ),
-                          child: Text(
-                            track.duration,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 3,
+                            ),
+                            child: Text(
+                              track.duration,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  if (progress != null && progress > 0)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: LinearProgressIndicator(
-                        value: (progress / 100).clamp(0, 1),
-                        color: theme.colorScheme.primary,
-                        backgroundColor: Colors.white24,
-                        minHeight: 3,
+                    if (progress != null && progress > 0)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: LinearProgressIndicator(
+                          value: (progress / 100).clamp(0, 1),
+                          color: theme.colorScheme.primary,
+                          backgroundColor: Colors.white24,
+                          minHeight: 3,
+                        ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
             Padding(

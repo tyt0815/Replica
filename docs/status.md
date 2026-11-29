@@ -1,5 +1,11 @@
 # 개발 상태
 
+## Android 0.9.2 수정
+
+- 홈 피드, 검색과 추천 영상 카드의 풀블리드 썸네일에 `12dp` 라운드 코너(`BorderRadius.circular(12)`)를 적용했다.
+- `./scripts/check-android.ps1`에서 포맷, 정적 분석, Flutter 테스트 18개(라운드 코너 반경 검증 포함)와 서명된 Release APK `0.9.2+20`을 확인했다.
+- Android 15 에뮬레이터(`emulator-5554`)에 Release APK를 설치하고 실제 검색 화면에서 풀블리드 썸네일의 12dp 라운드 코너를 확인했다. Fold8 실기기 확인은 남아 있다.
+
 ## 0.9.1 배포 결과
 
 - [GitHub Release](https://github.com/tyt0815/Replica/releases/tag/v0.9.1)를 게시했다. 태그의 커밋은 `f72dc7e`이다. [릴리스 노트](releases/0.9.1.md)
