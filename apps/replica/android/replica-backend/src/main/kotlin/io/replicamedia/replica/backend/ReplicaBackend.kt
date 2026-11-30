@@ -180,6 +180,13 @@ class ReplicaBackend(
                 refresh = req["refresh"]?.jsonPrimitive?.boolean == true,
             ),
         )
+        "watch_history" -> {
+            require(cookieProvider().isNotBlank()) { "YouTube 로그인이 필요합니다." }
+            videoFeedJson(engineManager.extractChannelDetail(
+                url = "/feed/history",
+                continuation = req["continuation"]?.jsonPrimitive?.content,
+            ))
+        }
         "video_details" -> videoDetails(req.getValue("video_id").jsonPrimitive.content)
         "related_videos" -> relatedVideos(req.getValue("video_id").jsonPrimitive.content)
         "video_comments" -> videoComments(req.getValue("continuation").jsonPrimitive.content)

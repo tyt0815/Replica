@@ -265,6 +265,96 @@ class _FakeUpdateCore implements ReplicaMusicCoreBridge {
 
 void main() {
   testWidgets(
+    'Account history streams videos and never uses music history when signed out or failed',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      final core = _FakeWatchableMusicCore();
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          core: core,
+          adapters: _FakeMediaAdapters(),
+          audioEngine: _FakeAudioEngine(),
+          fileExistsOverride: (_) => true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      expect(core.watchHistoryRequests, isEmpty);
+      expect(find.text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'), findsOneWidget);
+      expect(find.text('Music Clip'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      core.failHistory = true;
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          core: core,
+          adapters: _FakeLoggedInAdapters(),
+          audioEngine: _FakeAudioEngine(),
+          fileExistsOverride: (_) => true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('시청 기록을 불러오지 못했습니다. 다시 시도'), findsOneWidget);
+      expect(find.text('Music Clip'), findsNothing);
+      core.failHistory = false;
+      await tester.tap(find.text('시청 기록을 불러오지 못했습니다. 다시 시도'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Account watched video'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<VideoWatchPane>(find.byType(VideoWatchPane))
+            .session
+            .track
+            .id,
+        'watch123456',
+      );
+      expect(core.downloadRequests, isEmpty);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      final requestsBeforeRefresh = core.watchHistoryRequests.length;
+      core.pendingHistory = Completer<Map<String, dynamic>>();
+      final refresh = tester.state<RefreshIndicatorState>(
+        find
+            .ancestor(
+              of: find.byKey(const Key('my-page')),
+              matching: find.byType(RefreshIndicator),
+            )
+            .first,
+      );
+      unawaited(refresh.show());
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        core.watchHistoryRequests.length,
+        greaterThan(requestsBeforeRefresh),
+      );
+      await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('로그아웃'));
+      await tester.pumpAndSettle();
+      core.pendingHistory!.complete({
+        'tracks': [
+          {
+            'video_id': 'private1234',
+            'title': 'Private previous account video',
+          },
+        ],
+      });
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Private previous account video'), findsNothing);
+      expect(find.text('Account watched video'), findsNothing);
+      expect(find.text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'My page shows profile and history, stacks settings and applies thumbnail radius',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -296,9 +386,16 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('my-page')),
-          matching: find.text('Music Clip'),
+          matching: find.text('Account watched video'),
         ),
         findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('my-page')),
+          matching: find.text('Music Clip'),
+        ),
+        findsNothing,
       );
       await tester.tap(find.byKey(const Key('my-page-settings-button')));
       await tester.pumpAndSettle();
@@ -331,7 +428,19 @@ void main() {
       expect(find.byKey(const Key('my-page-settings-button')), findsOneWidget);
       await tester.tap(find.byKey(const Key('my-history-more')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('detail-playlist-title')), findsOneWidget);
+      expect(find.byKey(const Key('watch-history-feed')), findsOneWidget);
+      expect(
+        core.watchHistoryRequests.any(
+          (request) => request['continuation'] == 'history-next',
+        ),
+        isTrue,
+      );
+      expect(
+        core.watchHistoryRequests.every(
+          (request) => request['session'] != null,
+        ),
+        isTrue,
+      );
     },
   );
 
@@ -2305,8 +2414,29 @@ class _FakeVideoFeedCore extends _FakeMediaCore {
 }
 
 class _FakeWatchableMusicCore extends _FakeSearchVideoCore {
+  final List<Map<String, dynamic>> watchHistoryRequests = [];
+  bool failHistory = false;
+  Completer<Map<String, dynamic>>? pendingHistory;
   @override
   Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
+    if (request['op'] == 'watch_history') {
+      watchHistoryRequests.add(Map.of(request));
+      if (failHistory) throw StateError('history unavailable');
+      if (pendingHistory != null) return pendingHistory!.future;
+      final older = request['continuation'] != null;
+      return {
+        if (!older) 'continuation': 'history-next',
+        'tracks': [
+          {
+            'video_id': older ? 'older123456' : 'watch123456',
+            'title': older ? 'Older watched video' : 'Account watched video',
+            'artist': 'YouTube channel',
+            'duration': '2:00',
+            'thumbnail': '',
+          },
+        ],
+      };
+    }
     if (request['op'] == 'account_profile') {
       return {
         'profile': {'name': 'geun', 'handle': '@sample-user'},

@@ -58,6 +58,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _showAllPlaylists = false;
   bool _showAdvancedSettings = false;
   bool _showSettings = false;
+  bool _showWatchHistory = false;
   int _thumbnailRadius = 10;
   int _mediaTurn = 0;
   double _mediaTurnDirection = 1;
@@ -100,6 +101,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   List<TrackItem> _downloadedTracks = const [];
   final _searchFeed = _VideoFeed();
   final _homeFeed = _VideoFeed();
+  final _watchHistoryFeed = _VideoFeed();
   final Map<String, String> _channelAvatars = {};
   final Set<String> _pendingChannelAvatars = {};
   String? _searchQuery;
@@ -185,6 +187,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     WidgetsBinding.instance.addObserver(this);
     _searchFeed.scroll.addListener(() => _maybeLoadMoreVideos(_searchFeed));
     _homeFeed.scroll.addListener(() => _maybeLoadMoreVideos(_homeFeed));
+    _watchHistoryFeed.scroll.addListener(
+      () => _maybeLoadMoreVideos(_watchHistoryFeed),
+    );
     _nowPlayingSheetController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 280),
@@ -330,6 +335,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (index == 3 && !_homeFeed.requested) {
       unawaited(_loadVideoFeed(_homeFeed, reset: true));
     }
+    if (index == 0 && _webSession != null && !_watchHistoryFeed.requested) {
+      unawaited(_loadVideoFeed(_watchHistoryFeed, reset: true));
+    }
   }
 
   void _onDockTabPressed(int index) {
@@ -342,6 +350,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _showSettings = false;
         _showAdvancedSettings = false;
       });
+      return;
+    }
+    if (index == 0 && _showWatchHistory) {
+      setState(() => _showWatchHistory = false);
       return;
     }
     if (index == 1 && (_showAllPlaylists || _selectedPlaylistId != null)) {
@@ -398,6 +410,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _detailScrollController.dispose();
     _searchFeed.scroll.dispose();
     _homeFeed.scroll.dispose();
+    _watchHistoryFeed.scroll.dispose();
     _settingsScrollController.dispose();
     _myPageScrollController.dispose();
     super.dispose();
@@ -1047,6 +1060,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _refreshDownloadedTracks().then((_) => _runStorageCleanup()),
       if (session != null) _refreshAccountProfile(),
       if (session != null) _syncRemotePlaylists(silent: true),
+      if (session != null) _loadVideoFeed(_watchHistoryFeed, reset: true),
     ];
     await Future.wait(startupTasks);
   }
@@ -1376,6 +1390,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       setState(() {
         _webSession = null;
         _homeFeed.reset();
+        _watchHistoryFeed.reset();
+        _showWatchHistory = false;
         _accountName = null;
         _accountHandle = null;
         _accountAvatarUrl = null;
@@ -1400,7 +1416,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       setState(() {
         _webSession = session;
         _homeFeed.reset();
+        _watchHistoryFeed.reset();
       });
+      unawaited(_loadVideoFeed(_watchHistoryFeed, reset: true));
       _showSnack('Google 계정이 연결되었습니다.');
       await _refreshAccountProfile();
       await _syncRemotePlaylists(silent: false);
@@ -1424,7 +1442,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   void _maybeLoadMoreVideos(_VideoFeed feed) {
-    if (_tabIndex != (identical(feed, _homeFeed) ? 3 : 2) ||
+    if (_tabIndex !=
+            (identical(feed, _watchHistoryFeed)
+                ? 0
+                : identical(feed, _homeFeed)
+                ? 3
+                : 2) ||
         !feed.scroll.hasClients ||
         !feed.scroll.position.hasContentDimensions ||
         feed.scroll.position.extentAfter > 180 ||
@@ -1468,8 +1491,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     bool refresh = false,
   }) async {
     final home = identical(feed, _homeFeed);
+    final history = identical(feed, _watchHistoryFeed);
     final query = _searchQuery;
-    if (!home && query == null) return;
+    if (history && _webSession == null) return;
+    if (!home && !history && query == null) return;
     if (!reset && (feed.loading || feed.continuation == null)) return;
     setState(() {
       if (reset) feed.reset();
@@ -1482,8 +1507,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final cursor = feed.continuation;
     try {
       final data = await widget.core.invoke({
-        'op': home ? 'home_feed' : 'search',
-        if (!home) 'query': query,
+        'op': history
+            ? 'watch_history'
+            : home
+            ? 'home_feed'
+            : 'search',
+        if (!home && !history) 'query': query,
         'continuation': ?cursor,
         if (refresh) 'refresh': true,
         if (_webSession != null) 'session': _webSession,
@@ -4038,6 +4067,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 setState(() => _showAdvancedSettings = false);
               } else if (_tabIndex == 0 && _showSettings) {
                 setState(() => _showSettings = false);
+              } else if (_tabIndex == 0 && _showWatchHistory) {
+                setState(() => _showWatchHistory = false);
               } else if (_tabIndex != 1) {
                 _selectTab(1);
               } else if (_isEditingPlaylist) {
@@ -4859,6 +4890,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           key: const ValueKey('settings-home'),
           child: _buildSettingsWindow(context, _buildSettingsPane(context)),
         ),
+      if (_showWatchHistory)
+        MaterialPage<void>(
+          key: const ValueKey('watch-history-page'),
+          child: _buildSettingsWindow(context, _buildWatchHistoryPage(context)),
+        ),
       if (_showAdvancedSettings)
         MaterialPage<void>(
           key: const ValueKey('settings-advanced'),
@@ -4897,157 +4933,215 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Widget _buildMyPage(BuildContext context) {
     final theme = Theme.of(context);
-    final history = _historyPlaylist.tracks;
+    final history = _watchHistoryFeed.results;
     final name = _accountName ?? (_webSession?['name'] as String?) ?? '로그인';
     final handle = _accountHandle ?? (_webSession?['handle'] as String?) ?? '';
-    return ListView(
-      key: const Key('my-page'),
-      controller: _myPageScrollController,
-      padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-      children: [
-        _buildTabHeader(
-          context,
-          theme,
-          '내 페이지',
-          actions: [
-            _DockCircleButton(
-              key: const Key('my-page-settings-button'),
-              tooltip: '설정',
-              icon: Icons.settings_outlined,
-              iconColor: replicaAccentColor,
-              onPressed: () => setState(() => _showSettings = true),
-            ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-          child: InkWell(
-            onTap: _webSession == null ? _handleAccountAction : null,
-            borderRadius: BorderRadius.circular(16),
-            child: Row(
-              children: [
-                SizedBox.square(
-                  dimension: 64,
-                  key: const Key('my-page-avatar'),
-                  child: FittedBox(child: _buildAccountAvatar(theme)),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        handle.isEmpty
-                            ? (_webSession == null ? '계정을 연결하세요' : '')
-                            : (handle.startsWith('@') ? handle : '@$handle'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+    return RefreshIndicator(
+      onRefresh: () => _loadVideoFeed(_watchHistoryFeed, reset: true),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        key: const Key('my-page'),
+        controller: _myPageScrollController,
+        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+        children: [
+          _buildTabHeader(
+            context,
+            theme,
+            '내 페이지',
+            actions: [
+              _DockCircleButton(
+                key: const Key('my-page-settings-button'),
+                tooltip: '설정',
+                icon: Icons.settings_outlined,
+                iconColor: replicaAccentColor,
+                onPressed: () => setState(() => _showSettings = true),
+              ),
+            ],
           ),
-        ),
-        _buildShelfHeading(
-          context,
-          '기록',
-          moreKey: const Key('my-history-more'),
-          onMore: () {
-            _selectTab(1);
-            _openPlaylistDetail(_historyPlaylist);
-          },
-        ),
-        if (history.isEmpty)
-          const Padding(
-            padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
-            child: Text('재생 기록이 없습니다.'),
-          )
-        else
-          SizedBox(
-            height: 144,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              itemCount: history.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                final track = history[index];
-                return SizedBox(
-                  width: 128,
-                  child: InkWell(
-                    onTap: () => _onTrackRowTap(track, queue: history),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+            child: InkWell(
+              onTap: _webSession == null ? _handleAccountAction : null,
+              borderRadius: BorderRadius.circular(16),
+              child: Row(
+                children: [
+                  SizedBox.square(
+                    dimension: 64,
+                    key: const Key('my-page-avatar'),
+                    child: FittedBox(child: _buildAccountAvatar(theme)),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(
-                            _thumbnailRadius.toDouble(),
-                          ),
-                          child: AspectRatio(
-                            aspectRatio: 16 / 9,
-                            child: CachedCoverImage(
-                              imageUrl: track.thumbnail,
-                              fallback: ColoredBox(color: track.coverColor),
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
                         Text(
-                          track.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          track.artist,
+                          name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          handle.isEmpty
+                              ? (_webSession == null ? '계정을 연결하세요' : '')
+                              : (handle.startsWith('@') ? handle : '@$handle'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ],
                     ),
                   ),
-                );
-              },
+                ],
+              ),
             ),
           ),
-        const SizedBox(height: 20),
-        _buildShelfHeading(context, '재생목록'),
-        for (final playlist in [_allSongsPlaylist, ..._visiblePlaylists])
-          _buildMediaListRow(
+          _buildShelfHeading(
             context,
-            coverColor: playlist.coverColor,
-            imageUrl: _playlistCoverUrl(playlist),
-            title: _displayTitleForPlaylist(playlist),
-            subtitle: '${playlist.tracks.length}곡',
-            onTap: () {
-              _selectTab(1);
-              _openPlaylistDetail(playlist);
+            '기록',
+            moreKey: const Key('my-history-more'),
+            onMore: () {
+              setState(() => _showWatchHistory = true);
+              if (!_watchHistoryFeed.requested && _webSession != null) {
+                unawaited(_loadVideoFeed(_watchHistoryFeed, reset: true));
+              }
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _maybeLoadMoreVideos(_watchHistoryFeed);
+              });
             },
           ),
-      ],
+          if (_webSession == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              child: TextButton(
+                onPressed: _handleAccountAction,
+                child: const Text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'),
+              ),
+            )
+          else if (_watchHistoryFeed.error != null)
+            TextButton(
+              onPressed: () => _loadVideoFeed(_watchHistoryFeed, reset: true),
+              child: const Text('시청 기록을 불러오지 못했습니다. 다시 시도'),
+            )
+          else if (_watchHistoryFeed.loading && history.isEmpty)
+            const SizedBox(
+              height: 144,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (history.isEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              child: Text(_watchHistoryFeed.emptyMessage ?? '시청 기록이 없습니다.'),
+            )
+          else
+            SizedBox(
+              height: 144,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                itemCount: history.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, index) {
+                  final track = history[index];
+                  return SizedBox(
+                    width: 128,
+                    child: InkWell(
+                      onTap: () => _openSearchVideo(track),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(
+                              _thumbnailRadius.toDouble(),
+                            ),
+                            child: AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: CachedCoverImage(
+                                imageUrl: track.thumbnail,
+                                fallback: ColoredBox(color: track.coverColor),
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            track.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            track.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          const SizedBox(height: 20),
+          _buildShelfHeading(context, '재생목록'),
+          for (final playlist in [_allSongsPlaylist, ..._visiblePlaylists])
+            _buildMediaListRow(
+              context,
+              coverColor: playlist.coverColor,
+              imageUrl: _playlistCoverUrl(playlist),
+              title: _displayTitleForPlaylist(playlist),
+              subtitle: '${playlist.tracks.length}곡',
+              onTap: () {
+                _selectTab(1);
+                _openPlaylistDetail(playlist);
+              },
+            ),
+        ],
+      ),
     );
   }
+
+  Widget _buildWatchHistoryPage(BuildContext context) => RefreshIndicator(
+    onRefresh: () => _loadVideoFeed(_watchHistoryFeed, reset: true),
+    child: _webSession == null
+        ? ListView(
+            children: [
+              _watchHistoryHeader(context),
+              TextButton(
+                onPressed: _handleAccountAction,
+                child: const Text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'),
+              ),
+            ],
+          )
+        : _buildVideoFeed(
+            context,
+            _watchHistoryFeed,
+            bottomPadding: _dockBottomPadding(context),
+            header: _watchHistoryHeader(context),
+          ),
+  );
+
+  Widget _watchHistoryHeader(BuildContext context) => _buildTabHeader(
+    context,
+    Theme.of(context),
+    '시청 기록',
+    leading: IconButton(
+      tooltip: '뒤로',
+      onPressed: () => setState(() => _showWatchHistory = false),
+      icon: const Icon(Icons.arrow_back_rounded),
+    ),
+  );
 
   Widget _buildSettingsWindow(BuildContext context, Widget child) => Material(
     color: Theme.of(context).scaffoldBackgroundColor,
@@ -5796,6 +5890,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     required Widget header,
   }) {
     final home = identical(feed, _homeFeed);
+    final history = identical(feed, _watchHistoryFeed);
     Future<void> retry() => _loadVideoFeed(
       feed,
       reset: feed.results.isEmpty,
@@ -5823,9 +5918,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           )
         : null;
     return ListView.builder(
-      key: Key(home ? 'home-video-feed' : 'search-video-feed'),
+      key: Key(
+        history
+            ? 'watch-history-feed'
+            : home
+            ? 'home-video-feed'
+            : 'search-video-feed',
+      ),
       controller: feed.scroll,
-      physics: home ? const AlwaysScrollableScrollPhysics() : null,
+      physics: home || history ? const AlwaysScrollableScrollPhysics() : null,
       padding: EdgeInsets.fromLTRB(0, 0, 0, bottomPadding),
       itemCount: 1 + feed.results.length + (footer == null ? 0 : 1),
       itemBuilder: (context, itemIndex) {
