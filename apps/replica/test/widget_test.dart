@@ -384,8 +384,8 @@ void main() {
       final size = tester.getSize(thumbnail);
       expect(size.width / size.height, closeTo(16 / 9, 0.001));
       expect(size.width, closeTo(159.6, 1));
-      expect(find.text('Account Music'), findsOneWidget);
-      expect(find.text('Account Music.rm'), findsNothing);
+      expect(find.text('Account Music'), findsNothing);
+      expect(find.text('Account Music.rm'), findsOneWidget);
       await tester.drag(
         find.byKey(const Key('my-page')),
         const Offset(0, -320),
@@ -701,9 +701,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.12.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.12.1 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.12.0');
+    expect(core.coreVersion, '0.12.1');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');

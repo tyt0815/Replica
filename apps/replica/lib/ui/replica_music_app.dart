@@ -5005,11 +5005,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
-  String _accountPlaylistTitle(AccountPlaylist playlist) =>
-      widget.core.isReplicaPlaylist(playlist.title)
-      ? widget.core.toDisplayPlaylistTitle(playlist.title)
-      : playlist.title;
-
   void _openAccountPlaylist(AccountPlaylist playlist) {
     setState(() => _selectedAccountPlaylist = playlist);
     unawaited(_loadVideoFeed(_accountPlaylistVideos, reset: true));
@@ -5034,7 +5029,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       header: _buildTabHeader(
         context,
         Theme.of(context),
-        _accountPlaylistTitle(playlist),
+        playlist.title,
         leading: IconButton(
           tooltip: '뒤로',
           onPressed: _closeAccountPlaylist,
@@ -5048,7 +5043,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       AccountPlaylistCard(
         key: ValueKey('account-playlist-card-${playlist.id}'),
         playlist: playlist,
-        title: _accountPlaylistTitle(playlist),
+        title: playlist.title,
         radius: _thumbnailRadius.toDouble(),
         onTap: () => _openAccountPlaylist(playlist),
         trailing: Builder(
