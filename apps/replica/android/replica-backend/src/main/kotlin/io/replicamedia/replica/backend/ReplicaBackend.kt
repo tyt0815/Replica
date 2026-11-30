@@ -15,6 +15,7 @@ import io.ymusic.dynamicengine.yt.extractChannelDetail
 import io.ymusic.dynamicengine.yt.extractComments
 import io.ymusic.dynamicengine.yt.extractHomeFeed
 import io.ymusic.dynamicengine.yt.extractPlaylistDetail
+import io.ymusic.dynamicengine.yt.extractTrendingMusicFeed
 import io.ymusic.dynamicengine.yt.extractVideoDetails
 import io.ymusic.dynamicengine.yt.rateVideo
 import io.ymusic.dynamicengine.yt.removeFromPlaylist
@@ -174,6 +175,14 @@ class ReplicaBackend(
 
     private suspend fun dispatch(op: String, req: JsonObject): JsonObject = when (op) {
         "search" -> handleSearch(req)
+        "popular_music" -> musicFeedJson(engineManager.extractTrendingMusicFeed(
+            refresh = req["refresh"]?.jsonPrimitive?.boolean == true,
+        ))
+        "music_playlist_tracks" -> {
+            val url = req.getValue("url").jsonPrimitive.content
+            require(url.startsWith("/playlist?")) { "올바른 재생목록 주소가 필요합니다." }
+            videoFeedJson(engineManager.extractPlaylistDetail(url, continuation = req["continuation"]?.jsonPrimitive?.content))
+        }
         "home_feed" -> videoFeedJson(
             engineManager.extractHomeFeed(
                 continuation = req["continuation"]?.jsonPrimitive?.content,
@@ -263,6 +272,34 @@ class ReplicaBackend(
             query = query.takeIf { continuation == null },
             continuation = continuation,
         ))
+    }
+
+    private fun musicFeedJson(page: YtFeedPage): JsonObject = buildJsonObject {
+        put("sections", buildJsonArray {
+            for (section in page.sections) {
+                val items = section.items.filter { it.kind == YtFeedItem.KIND_VIDEO || it.kind == YtFeedItem.KIND_PLAYLIST }
+                if (items.isEmpty()) continue
+                add(buildJsonObject {
+                    put("title", section.header?.title.orEmpty())
+                    put("items", buildJsonArray {
+                        for (item in items) add(buildJsonObject {
+                            put("kind", item.kind)
+                            if (item.kind == YtFeedItem.KIND_VIDEO) {
+                                for ((key, value) in trackJson(item)) put(key, value)
+                            } else {
+                                put("id", item.id)
+                                put("title", item.title)
+                                item.url?.let { put("url", it) }
+                                put("thumbnail", item.thumbs.lastOrNull()?.url.orEmpty())
+                                put("subtitle", listOfNotNull(item.subtitleLine1, item.subtitleLine2).distinct().joinToString(" · "))
+                            }
+                        })
+                    })
+                })
+            }
+        })
+        page.emptyMessage?.let { put("empty_message", it) }
+        page.partialErrorCode?.let { put("partial_error", it) }
     }
 
     private fun videoFeedJson(page: YtFeedPage): JsonObject = buildJsonObject {

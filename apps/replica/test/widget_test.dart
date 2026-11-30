@@ -362,6 +362,89 @@ void main() {
   );
 
   testWidgets(
+    'Popular music retries, opens public playlists and uses music playback',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      final core = _FakePopularMusicCore()..failPopular = true;
+      final engine = _FakeAudioEngine();
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          core: core,
+          adapters: _FakeMediaAdapters(),
+          audioEngine: engine,
+          fileExistsOverride: (_) => true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('playlist-tile-all-songs')), findsOneWidget);
+      expect(find.byKey(const Key('popular-music-retry')), findsOneWidget);
+      core.failPopular = false;
+      await tester.tap(find.byKey(const Key('popular-music-retry')));
+      await tester.pumpAndSettle();
+      expect(core.popularRequests.last['refresh'], isTrue);
+      expect(
+        tester.getTopLeft(find.text('음악 재생목록')).dy,
+        lessThan(tester.getTopLeft(find.text('인기 음악')).dy),
+      );
+      expect(find.text('Top playlists'), findsOneWidget);
+      final playlist = find.byKey(const Key('popular-music-playlist-PLchart'));
+      await tester.ensureVisible(playlist);
+      await tester.tap(playlist);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('popular-music-playlist-tracks')),
+        findsOneWidget,
+      );
+      expect(
+        core.playlistRequests.first['url'],
+        '/playlist?list=PLchart&start_radio=1',
+      );
+      expect(
+        core.playlistRequests.every((request) => request['session'] == null),
+        isTrue,
+      );
+      expect(
+        core.playlistRequests.any(
+          (request) => request['continuation'] == 'chart-next',
+        ),
+        isTrue,
+      );
+      expect(find.text('Chart second song'), findsOneWidget);
+      await tester.tap(find.text('Chart cached song'));
+      await tester.pumpAndSettle();
+      expect(engine.loadedPaths.last, 'C:\\temp\\storage\\track-1.m4a');
+      expect(core.downloadRequests, isEmpty);
+      expect(find.byType(VideoWatchPane), findsNothing);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      final song = find.byKey(const Key('popular-music-song-new-track-1'));
+      await tester.ensureVisible(song);
+      await tester.tap(song);
+      await tester.pumpAndSettle();
+      expect(
+        core.downloadRequests.any(
+          (request) =>
+              (request['track'] as Map<String, dynamic>)['video_id'] ==
+              'new-track-1',
+        ),
+        isTrue,
+      );
+      expect(engine.loadedPaths.last, contains('new-track-1'));
+      for (final size in [
+        const Size(840, 360),
+        const Size(710, 840),
+        const Size(840, 710),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
+  testWidgets(
     'Account playlists include ordinary lists and stream their videos',
     (tester) async {
       tester.view.devicePixelRatio = 1;
@@ -701,9 +784,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.12.1 and enforces .rm rules', () {
+  test('Backend bridge returns 0.13.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.12.1');
+    expect(core.coreVersion, '0.13.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -2659,6 +2742,63 @@ class _FakeSearchVideoCore extends _FakeHistoryCore {
         return {};
       case 'download_track':
         downloadRequests.add(request);
+    }
+    return super.invoke(request);
+  }
+}
+
+class _FakePopularMusicCore extends _FakeDownloadFlowCore {
+  bool failPopular = false;
+  final List<Map<String, dynamic>> popularRequests = [];
+  final List<Map<String, dynamic>> playlistRequests = [];
+
+  @override
+  Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
+    if (request['op'] == 'popular_music') {
+      popularRequests.add(Map.of(request));
+      if (failPopular) throw StateError('unavailable');
+      return {
+        'sections': [
+          {
+            'title': 'Top playlists',
+            'items': [
+              {
+                'kind': 'playlist',
+                'id': 'PLchart',
+                'title': 'Chart playlist',
+                'url': '/playlist?list=PLchart&start_radio=1',
+                'subtitle': 'Top music',
+              },
+            ],
+          },
+          {
+            'title': 'Top songs',
+            'items': [
+              {
+                'kind': 'video',
+                'video_id': 'new-track-1',
+                'title': 'Chart new song',
+                'artist': 'Chart artist',
+              },
+              {'kind': 'unknown', 'title': 'Unsupported entry'},
+            ],
+          },
+        ],
+      };
+    }
+    if (request['op'] == 'music_playlist_tracks') {
+      playlistRequests.add(Map.of(request));
+      final more = request['continuation'] != null;
+      return {
+        'continuation': 'chart-next',
+        'tracks': [
+          {
+            'video_id': more ? 'track-2' : 'track-1',
+            'title': more ? 'Chart second song' : 'Chart cached song',
+            'artist': 'Chart artist',
+          },
+        ],
+      };
     }
     return super.invoke(request);
   }

@@ -11,6 +11,7 @@ import '../core/replica_music_core.dart';
 import '../core/thumbnail_cache.dart';
 import '../models/library_models.dart';
 import '../models/account_playlist.dart';
+import '../models/music_feed.dart';
 import '../playback/download_manager.dart';
 import '../playback/playback_persistence.dart';
 import '../playback/replica_audio_handler.dart';
@@ -19,6 +20,7 @@ import 'coss_components.dart';
 import 'now_playing_sheet.dart';
 import 'video_watch_pane.dart';
 import 'account_playlist_card.dart';
+import 'music_discovery_shelf.dart';
 
 enum _SettingsSection { appInfo, display, storage, advanced }
 
@@ -66,6 +68,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   AccountPlaylist? _selectedAccountPlaylist;
   final _accountPlaylists = _AccountPlaylistFeed();
   final _accountPlaylistVideos = _VideoFeed();
+  List<MusicFeedSection> _popularMusic = const [];
+  bool _popularMusicLoading = false;
+  String? _popularMusicError;
+  String? _popularMusicNotice;
+  int _popularMusicGeneration = 0;
+  MusicFeedPlaylist? _selectedMusicPlaylist;
+  final _musicPlaylistFeed = _VideoFeed();
   int _thumbnailRadius = 10;
   int _mediaTurn = 0;
   double _mediaTurnDirection = 1;
@@ -198,6 +207,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       () => _maybeLoadMoreVideos(_watchHistoryFeed),
     );
     _myPageScrollController.addListener(_maybeLoadMoreAccountPlaylists);
+    _musicPlaylistFeed.scroll.addListener(_maybeLoadMoreMusicPlaylist);
     _accountPlaylistVideos.scroll.addListener(
       () => _maybeLoadMoreVideos(_accountPlaylistVideos),
     );
@@ -379,6 +389,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _closeAccountPlaylist();
       return;
     }
+    if (index == 1 && _selectedMusicPlaylist != null) {
+      _closeMusicPlaylist();
+      return;
+    }
     if (index == 1 && (_showAllPlaylists || _selectedPlaylistId != null)) {
       if (_isSavingPlaylistEdit) return;
       setState(() {
@@ -435,6 +449,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _homeFeed.scroll.dispose();
     _watchHistoryFeed.scroll.dispose();
     _accountPlaylistVideos.scroll.dispose();
+    _musicPlaylistFeed.scroll.dispose();
     _settingsScrollController.dispose();
     _myPageScrollController.dispose();
     super.dispose();
@@ -1081,6 +1096,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
 
     final startupTasks = <Future<void>>[
+      _loadPopularMusic(),
       _refreshDownloadedTracks().then((_) => _runStorageCleanup()),
       if (session != null) _refreshAccountProfile(),
       if (session != null) _syncRemotePlaylists(silent: true),
@@ -1151,7 +1167,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   Future<void> _refreshLibrary() async {
-    await _refreshDownloadedTracks();
+    await Future.wait([
+      _refreshDownloadedTracks(),
+      _loadPopularMusic(refresh: true),
+    ]);
     if (_webSession != null) {
       await _syncRemotePlaylists(silent: false);
     }
@@ -4061,6 +4080,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               (isSplitMode || (!_isNowPlayingOpen && !showVideoWindow)) &&
               !_isEditingPlaylist &&
               _selectedPlaylistId == null &&
+              _selectedMusicPlaylist == null &&
               !_showAllPlaylists &&
               _tabIndex == 1;
 
@@ -4111,6 +4131,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 _closeAccountPlaylist();
               } else if (_tabIndex != 1) {
                 _selectTab(1);
+              } else if (_selectedMusicPlaylist != null) {
+                _closeMusicPlaylist();
               } else if (_isEditingPlaylist) {
                 _cancelPlaylistEditMode();
               } else if (_selectedPlaylistId != null) {
@@ -6074,6 +6096,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               child: _buildPlaylistDetailPane(context, detail),
             ),
           ),
+        if (_selectedMusicPlaylist case final playlist?)
+          MaterialPage<void>(
+            key: ValueKey('music-discovery-playlist-${playlist.id}'),
+            child: _buildSettingsWindow(
+              context,
+              _buildMusicPlaylistPage(context, playlist),
+            ),
+          ),
       ],
     );
   }
@@ -6236,6 +6266,206 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
+  Future<void> _loadPopularMusic({bool refresh = false}) async {
+    if (!mounted) return;
+    if (_popularMusicLoading && !refresh) return;
+    final generation = ++_popularMusicGeneration;
+    setState(() {
+      _popularMusicLoading = true;
+      _popularMusicError = null;
+      _popularMusicNotice = null;
+    });
+    try {
+      final data = await widget.core.invoke({
+        'op': 'popular_music',
+        if (refresh) 'refresh': true,
+        if (_webSession != null) 'session': _webSession,
+      });
+      if (!mounted || generation != _popularMusicGeneration) return;
+      final sections = (data['sections'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(MusicFeedSection.fromJson)
+          .where((section) => section.entries.isNotEmpty)
+          .toList(growable: false);
+      setState(() {
+        _popularMusic = sections;
+        _popularMusicNotice = data['partial_error'] != null
+            ? '최신 인기 음악을 불러오지 못해 저장된 목록을 표시합니다.'
+            : sections.isEmpty
+            ? (data['empty_message'] as String? ?? '표시할 인기 음악이 없습니다.')
+            : null;
+      });
+    } catch (_) {
+      if (mounted && generation == _popularMusicGeneration) {
+        setState(() => _popularMusicError = '인기 음악을 불러오지 못했습니다.');
+      }
+    } finally {
+      if (mounted && generation == _popularMusicGeneration) {
+        setState(() => _popularMusicLoading = false);
+      }
+    }
+  }
+
+  void _openMusicPlaylist(MusicFeedPlaylist playlist) {
+    setState(() => _selectedMusicPlaylist = playlist);
+    unawaited(_loadMusicPlaylist(reset: true));
+  }
+
+  void _closeMusicPlaylist() {
+    setState(() {
+      _selectedMusicPlaylist = null;
+      _musicPlaylistFeed.reset();
+    });
+  }
+
+  void _maybeLoadMoreMusicPlaylist() {
+    final feed = _musicPlaylistFeed;
+    if (_tabIndex != 1 ||
+        _selectedMusicPlaylist == null ||
+        !feed.scroll.hasClients ||
+        !feed.scroll.position.hasContentDimensions ||
+        feed.scroll.position.extentAfter > 240 ||
+        feed.loading ||
+        feed.error != null ||
+        feed.continuation == null) {
+      return;
+    }
+    unawaited(_loadMusicPlaylist());
+  }
+
+  Future<void> _loadMusicPlaylist({bool reset = false}) async {
+    final playlist = _selectedMusicPlaylist;
+    final feed = _musicPlaylistFeed;
+    if (playlist == null || !mounted) return;
+    if (!reset && (feed.loading || feed.continuation == null)) return;
+    setState(() {
+      if (reset) feed.reset();
+      feed.requested = true;
+      feed.loading = true;
+      feed.error = null;
+    });
+    final generation = feed.generation;
+    try {
+      final data = await widget.core.invoke({
+        'op': 'music_playlist_tracks',
+        'url': playlist.url,
+        'continuation': ?feed.continuation,
+        if (_webSession != null) 'session': _webSession,
+      });
+      if (!mounted || generation != feed.generation) return;
+      final merged = {for (final track in feed.results) track.id: track};
+      for (final raw
+          in (data['tracks'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()) {
+        final track = TrackItem.fromCoreJson(raw);
+        if (track.id.isNotEmpty) merged.putIfAbsent(track.id, () => track);
+      }
+      setState(() {
+        feed.results = merged.values.toList(growable: false);
+        final next = data['continuation'] as String?;
+        feed.continuation =
+            next != null && next.isNotEmpty && feed.seenCursors.add(next)
+            ? next
+            : null;
+        feed.emptyMessage = data['empty_message'] as String?;
+      });
+    } catch (_) {
+      if (mounted && generation == feed.generation) {
+        setState(() => feed.error = '음악을 불러오지 못했습니다.');
+      }
+    } finally {
+      if (mounted && generation == feed.generation) {
+        setState(() => feed.loading = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _maybeLoadMoreMusicPlaylist();
+        });
+      }
+    }
+  }
+
+  Widget _buildPopularMusicSection(
+    BuildContext context,
+    MusicFeedSection section,
+    int index,
+  ) => MusicDiscoveryShelf(
+    key: ValueKey('popular-music-section-$index'),
+    section: section,
+    onPlaylist: _openMusicPlaylist,
+    onSong: (track, queue) => _onTrackRowTap(track, queue: queue),
+  );
+
+  Widget _buildMusicPlaylistPage(
+    BuildContext context,
+    MusicFeedPlaylist playlist,
+  ) {
+    final feed = _musicPlaylistFeed;
+    return RefreshIndicator(
+      onRefresh: () => _loadMusicPlaylist(reset: true),
+      child: ListView.builder(
+        key: const Key('popular-music-playlist-tracks'),
+        controller: feed.scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+        itemCount: feed.results.length + 2,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return _buildTabHeader(
+              context,
+              Theme.of(context),
+              playlist.title,
+              leading: IconButton(
+                tooltip: '뒤로',
+                onPressed: _closeMusicPlaylist,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+            );
+          }
+          if (index == feed.results.length + 1) {
+            if (feed.loading) {
+              return const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (feed.error != null) {
+              return TextButton(
+                onPressed: () =>
+                    _loadMusicPlaylist(reset: feed.results.isEmpty),
+                child: const Text('음악을 불러오지 못했습니다. 다시 시도'),
+              );
+            }
+            if (feed.results.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(feed.emptyMessage ?? '표시할 음악이 없습니다.'),
+              );
+            }
+            return const SizedBox.shrink();
+          }
+          final track = feed.results[index - 1];
+          return _buildMediaListRow(
+            context,
+            key: Key('popular-music-track-${track.id}'),
+            coverColor: track.coverColor,
+            imageUrl: track.thumbnail,
+            title: track.title,
+            subtitle: '${track.artist} • ${track.duration}',
+            isDownloaded: _downloadedTracks.any((item) => item.id == track.id),
+            highlighted: _activeTrack?.id == track.id,
+            trailing: _isTrackDownloading(track.id)
+                ? _buildTrackDownloadProgressIndicator(track.id)
+                : _buildTrackContextMenuButton(
+                    context,
+                    track,
+                    queue: feed.results,
+                  ),
+            onTap: () => _onTrackRowTap(track, queue: feed.results),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildLibraryPane(
     BuildContext context,
     List<PlaylistItem> musicPlaylists,
@@ -6259,6 +6489,25 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 actions: [const SizedBox(width: 42, height: 42)],
               ),
               _buildPlaylistShelf(context, musicPlaylists),
+              _buildShelfHeading(context, '인기 음악'),
+              if (_popularMusicLoading && _popularMusic.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              if (_popularMusicError != null)
+                TextButton(
+                  key: const Key('popular-music-retry'),
+                  onPressed: () => _loadPopularMusic(refresh: true),
+                  child: const Text('인기 음악을 불러오지 못했습니다. 다시 시도'),
+                ),
+              if (_popularMusicNotice != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                  child: Text(_popularMusicNotice!),
+                ),
+              for (var index = 0; index < _popularMusic.length; index++)
+                _buildPopularMusicSection(context, _popularMusic[index], index),
             ],
           ),
         ),
