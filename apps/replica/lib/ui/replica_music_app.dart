@@ -4596,7 +4596,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 inactiveColor: inactiveColor,
                 icon: Icons.library_music_outlined,
                 selectedIcon: Icons.library_music_rounded,
-                label: '보관함',
+                label: '음악',
               ),
               _buildNavIconItem(
                 index: 2,
@@ -6255,7 +6255,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               _buildTabHeader(
                 context,
                 theme,
-                '보관함',
+                '음악',
                 actions: [const SizedBox(width: 42, height: 42)],
               ),
               _buildPlaylistShelf(context, musicPlaylists),

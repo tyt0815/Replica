@@ -805,7 +805,7 @@ void main() {
       await tester.pumpWidget(ReplicaMusicApp(core: core));
       await tester.pumpAndSettle();
 
-      expect(find.text('보관함'), findsWidgets);
+      expect(find.text('음악'), findsWidgets);
       expect(find.byKey(const Key('playlist-tile-all-songs')), findsOneWidget);
       expect(find.byKey(const Key('playlist-more-all-songs')), findsOneWidget);
       expect(find.text('저장된 곡'), findsOneWidget);
@@ -893,7 +893,7 @@ void main() {
       await tester.drag(library, const Offset(0, -240));
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('tab-header-보관함')).hitTestable(),
+        find.byKey(const ValueKey('tab-header-음악')).hitTestable(),
         findsNothing,
       );
       expect(tester.getTopLeft(add), original);
@@ -951,7 +951,7 @@ void main() {
           )
           .dx;
       final libX = tester
-          .getCenter(find.descendant(of: navBar, matching: find.text('보관함')))
+          .getCenter(find.descendant(of: navBar, matching: find.text('음악')))
           .dx;
       final searchX = tester
           .getCenter(find.descendant(of: navBar, matching: find.text('검색')))
@@ -2139,7 +2139,7 @@ void main() {
       );
       expect(midIndicator.value, closeTo(0.6, 0.01));
 
-      await tester.tap(find.text('보관함'));
+      await tester.tap(find.text('음악'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('playlist-tile-all-songs')));
       await tester.pumpAndSettle();
