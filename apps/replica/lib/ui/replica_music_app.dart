@@ -4557,6 +4557,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     List<Widget> actions = const [],
   }) {
     return Padding(
+      key: ValueKey('tab-header-$title'),
       padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
       child: Row(
         children: [
@@ -4878,19 +4879,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Widget _buildSettingsPane(BuildContext context) {
     final theme = Theme.of(context);
-    return Column(
+    return CustomScrollView(
       key: const Key('settings-pane'),
-      children: [
-        _buildTabHeader(context, theme, '설정'),
-        Expanded(
-          child: ListView(
-            controller: _settingsScrollController,
-            padding: EdgeInsets.fromLTRB(
-              16,
-              4,
-              16,
-              _dockBottomPadding(context),
-            ),
+      controller: _settingsScrollController,
+      slivers: [
+        SliverToBoxAdapter(child: _buildTabHeader(context, theme, '설정')),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(16, 4, 16, _dockBottomPadding(context)),
+          sliver: SliverList.list(
             children: [
               _buildAppleSettingsGroup(
                 theme,
@@ -5399,110 +5395,101 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.08)
         : Colors.black.withValues(alpha: 0.08);
-    return Column(
-      children: [
-        _buildTabHeader(context, theme, '검색'),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: Container(
-            height: 48,
-            decoration: BoxDecoration(
-              color: boxColor,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: borderColor, width: 0.8),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.search_rounded,
-                  size: 21,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextField(
-                    key: const Key('search-input'),
-                    controller: _searchController,
-                    cursorColor: replicaAccentColor,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: _runSearch,
-                    style: theme.textTheme.bodyLarge?.copyWith(fontSize: 16),
-                    decoration: InputDecoration(
-                      hintText: '영상, 아티스트, 노래 검색',
-                      hintStyle: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        vertical: 12,
-                        horizontal: 2,
+    return _buildVideoFeed(
+      context,
+      _searchFeed,
+      bottomPadding: listBottomPadding,
+      header: Column(
+        children: [
+          _buildTabHeader(context, theme, '검색'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Container(
+              height: 48,
+              decoration: BoxDecoration(
+                color: boxColor,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: borderColor, width: 0.8),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.search_rounded,
+                    size: 21,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      key: const Key('search-input'),
+                      controller: _searchController,
+                      cursorColor: replicaAccentColor,
+                      textInputAction: TextInputAction.search,
+                      onSubmitted: _runSearch,
+                      style: theme.textTheme.bodyLarge?.copyWith(fontSize: 16),
+                      decoration: InputDecoration(
+                        hintText: '영상, 아티스트, 노래 검색',
+                        hintStyle: TextStyle(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 12,
+                          horizontal: 2,
+                        ),
                       ),
                     ),
                   ),
-                ),
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: _searchController,
-                  builder: (_, value, _) {
-                    if (value.text.isEmpty) {
-                      return const SizedBox.shrink();
-                    }
-                    return Tooltip(
-                      message: '검색어 지우기',
-                      child: InkWell(
-                        key: const Key('search-clear-button'),
-                        customBorder: const CircleBorder(),
-                        onTap: _clearSearch,
-                        child: SizedBox(
-                          width: 32,
-                          height: 32,
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 19,
-                            color: theme.colorScheme.onSurfaceVariant,
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: _searchController,
+                    builder: (_, value, _) {
+                      if (value.text.isEmpty) {
+                        return const SizedBox.shrink();
+                      }
+                      return Tooltip(
+                        message: '검색어 지우기',
+                        child: InkWell(
+                          key: const Key('search-clear-button'),
+                          customBorder: const CircleBorder(),
+                          onTap: _clearSearch,
+                          child: SizedBox(
+                            width: 32,
+                            height: 32,
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 19,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                ),
-              ],
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-        Expanded(
-          child: _buildVideoFeed(
-            context,
-            _searchFeed,
-            bottomPadding: listBottomPadding,
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildHomePane(BuildContext context) => Column(
-    children: [
-      _buildTabHeader(context, Theme.of(context), '홈'),
-      Expanded(
-        child: RefreshIndicator(
-          onRefresh: () =>
-              _loadVideoFeed(_homeFeed, reset: true, refresh: true),
-          child: _buildVideoFeed(
-            context,
-            _homeFeed,
-            bottomPadding: _dockBottomPadding(context),
-          ),
-        ),
-      ),
-    ],
+  Widget _buildHomePane(BuildContext context) => RefreshIndicator(
+    onRefresh: () => _loadVideoFeed(_homeFeed, reset: true, refresh: true),
+    child: _buildVideoFeed(
+      context,
+      _homeFeed,
+      bottomPadding: _dockBottomPadding(context),
+      header: _buildTabHeader(context, Theme.of(context), '홈'),
+    ),
   );
-
   Widget _buildVideoFeed(
     BuildContext context,
     _VideoFeed feed, {
     required double bottomPadding,
+    required Widget header,
   }) {
     final home = identical(feed, _homeFeed);
     Future<void> retry() => _loadVideoFeed(
@@ -5536,8 +5523,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       controller: feed.scroll,
       physics: home ? const AlwaysScrollableScrollPhysics() : null,
       padding: EdgeInsets.fromLTRB(0, 0, 0, bottomPadding),
-      itemCount: feed.results.length + (footer == null ? 0 : 1),
-      itemBuilder: (context, index) {
+      itemCount: 1 + feed.results.length + (footer == null ? 0 : 1),
+      itemBuilder: (context, itemIndex) {
+        if (itemIndex == 0) return header;
+        final index = itemIndex - 1;
         if (index == feed.results.length) return footer!;
         final track = feed.results[index];
         final channelAvatar =
@@ -5808,35 +5797,38 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     List<PlaylistItem> musicPlaylists,
   ) {
     final theme = Theme.of(context);
-    return Column(
+    return Stack(
       children: [
-        _buildTabHeader(
-          context,
-          theme,
-          '보관함',
-          actions: [
-            _DockCircleButton(
-              key: const Key('create-playlist-button'),
-              tooltip: '새 음악 재생목록',
-              icon: Icons.add,
-              iconColor: replicaAccentColor,
-              size: 42,
-              iconSize: 24,
-              onPressed: () => _showCreatePlaylistDialog(context),
-            ),
-          ],
+        RefreshIndicator(
+          key: const Key('library-refresh-indicator'),
+          color: replicaAccentColor,
+          onRefresh: _refreshLibrary,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            controller: _libraryScrollController,
+            padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+            children: [
+              _buildTabHeader(
+                context,
+                theme,
+                '보관함',
+                actions: [const SizedBox(width: 42, height: 42)],
+              ),
+              _buildPlaylistShelf(context, musicPlaylists),
+            ],
+          ),
         ),
-        Expanded(
-          child: RefreshIndicator(
-            key: const Key('library-refresh-indicator'),
-            color: replicaAccentColor,
-            onRefresh: _refreshLibrary,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              controller: _libraryScrollController,
-              padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-              children: [_buildPlaylistShelf(context, musicPlaylists)],
-            ),
+        Positioned(
+          top: 14,
+          right: 16,
+          child: _DockCircleButton(
+            key: const Key('create-playlist-button'),
+            tooltip: '새 음악 재생목록',
+            icon: Icons.add,
+            iconColor: replicaAccentColor,
+            size: 42,
+            iconSize: 24,
+            onPressed: () => _showCreatePlaylistDialog(context),
           ),
         ),
       ],

@@ -317,9 +317,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.10.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.10.1 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.10.0');
+    expect(core.coreVersion, '0.10.1');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -466,6 +466,53 @@ void main() {
       expect(
         find.byKey(const Key('library-refresh-indicator')),
         findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'Tab titles scroll away while the library add button stays reachable',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 360);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ReplicaMusicApp(core: NativeReplicaMusicCore.openOrFallback()),
+      );
+      await tester.pumpAndSettle();
+      final add = find.byKey(const Key('create-playlist-button'));
+      final original = tester.getTopLeft(add);
+      final library = find
+          .descendant(
+            of: find.byKey(const Key('library-refresh-indicator')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.drag(library, const Offset(0, -240));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('tab-header-보관함')).hitTestable(),
+        findsNothing,
+      );
+      expect(tester.getTopLeft(add), original);
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('create-playlist-input')), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.pumpAndSettle();
+      final settings = find
+          .descendant(
+            of: find.byKey(const Key('settings-pane')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.drag(settings, const Offset(0, -240));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('tab-header-설정')).hitTestable(),
+        findsNothing,
       );
     },
   );
@@ -1306,6 +1353,10 @@ void main() {
         core.requests.where((request) => request == ('home_feed', 'home-next')),
         hasLength(1),
       );
+      expect(
+        find.byKey(const ValueKey('tab-header-홈')).hitTestable(),
+        findsNothing,
+      );
       await tester.tap(find.byIcon(Icons.home_rounded));
       await tester.pumpAndSettle();
       expect(tester.state<ScrollableState>(homeScroll).position.pixels, 0);
@@ -1319,10 +1370,9 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
       final searchList = find.byKey(const Key('search-video-feed'));
-      final searchScroll = find.descendant(
-        of: searchList,
-        matching: find.byType(Scrollable),
-      );
+      final searchScroll = find
+          .descendant(of: searchList, matching: find.byType(Scrollable))
+          .first;
       await tester.scrollUntilVisible(
         find.text('검색 다음 영상'),
         500,
@@ -1332,6 +1382,10 @@ void main() {
       expect(
         core.requests.where((request) => request == ('search', 'search-next')),
         hasLength(1),
+      );
+      expect(
+        find.byKey(const ValueKey('tab-header-검색')).hitTestable(),
+        findsNothing,
       );
       await tester.tap(
         find.descendant(
