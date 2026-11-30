@@ -12,6 +12,24 @@ import 'package:replica/playback/replica_audio_handler.dart';
 import 'package:replica/ui/replica_music_app.dart';
 import 'package:replica/ui/video_watch_pane.dart';
 
+class _DelayedStartupAdapters extends _FakeMediaAdapters {
+  _DelayedStartupAdapters({super.dataDir});
+
+  final environmentReady = Completer<void>();
+  final sessionReady = Completer<Map<String, dynamic>?>();
+
+  @override
+  Future<AppEnvironmentInfo> loadEnvironment({
+    String fallbackVersion = '0.1.0',
+  }) async {
+    await environmentReady.future;
+    return super.loadEnvironment(fallbackVersion: fallbackVersion);
+  }
+
+  @override
+  Future<Map<String, dynamic>?> readWebSession() => sessionReady.future;
+}
+
 class _FakeMediaAdapters extends PlatformAdapters {
   _FakeMediaAdapters({this.dataDir = '', this.isFoldable = false});
 
@@ -246,6 +264,64 @@ class _FakeUpdateCore implements ReplicaMusicCoreBridge {
 }
 
 void main() {
+  for (final validSettings in [true, false]) {
+    testWidgets(
+      'Initial UI applies local settings before showing without waiting for session ($validSettings)',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(840, 710);
+        addTearDown(tester.view.reset);
+        final dir = await tester.runAsync(() async {
+          final dir = await Directory.systemTemp.createTemp('replica-startup-');
+          await File('${dir.path}/app_settings.json').writeAsString(
+            validSettings
+                ? jsonEncode({
+                    'theme_mode': 'dark',
+                    'now_playing_on_right': true,
+                    'split_center_gap': 24,
+                  })
+                : '{broken',
+          );
+          return dir;
+        });
+        addTearDown(() => dir!.delete(recursive: true));
+        final adapters = _DelayedStartupAdapters(dataDir: dir!.path);
+        await tester.pumpWidget(
+          ReplicaMusicApp(
+            core: _FakeMediaCore(),
+            adapters: adapters,
+            audioEngine: _FakeAudioEngine(),
+          ),
+        );
+        expect(find.byType(MaterialApp), findsNothing);
+        adapters.environmentReady.complete();
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(MaterialApp), findsOneWidget);
+        expect(adapters.sessionReady.isCompleted, isFalse);
+        expect(
+          tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode,
+          validSettings ? ThemeMode.dark : ThemeMode.system,
+        );
+        final media = tester.getRect(
+          find.byKey(const Key('unfolded-now-playing-pane')),
+        );
+        final navigation = tester.getRect(
+          find.byKey(const Key('bottom-nav-bar')),
+        );
+        expect(media.left > navigation.left, validSettings);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(
+          tester.getRect(find.byKey(const Key('unfolded-now-playing-pane'))),
+          media,
+        );
+        adapters.sessionReady.complete(null);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   test(
     'formatTotalTracksDuration computes hh:mm:ss across m:ss and h:mm:ss',
     () {
@@ -317,9 +393,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.10.3 and enforces .rm rules', () {
+  test('Backend bridge returns 0.10.4 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.10.3');
+    expect(core.coreVersion, '0.10.4');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');

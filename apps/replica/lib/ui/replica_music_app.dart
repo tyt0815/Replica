@@ -65,6 +65,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   static const String _historyTitle = '기록';
 
   ThemeMode _themeMode = ThemeMode.system;
+  bool _initialUiReady = false;
+  bool _firstFrameDeferred = false;
   String _audioFormat = 'opus';
   int _autoDeleteUnusedDays = 0;
   int _maxStorageGb = 0;
@@ -173,6 +175,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.deferFirstFrame();
+    _firstFrameDeferred = true;
     WidgetsBinding.instance.addObserver(this);
     _searchFeed.scroll.addListener(() => _maybeLoadMoreVideos(_searchFeed));
     _homeFeed.scroll.addListener(() => _maybeLoadMoreVideos(_homeFeed));
@@ -373,6 +377,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   @override
   void dispose() {
+    _releaseFirstFrame();
     WidgetsBinding.instance.removeObserver(this);
     _nowPlayingSheetController.dispose();
     _video?.dispose();
@@ -976,10 +981,27 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     } catch (_) {}
   }
 
+  void _releaseFirstFrame() {
+    if (!_firstFrameDeferred) return;
+    _firstFrameDeferred = false;
+    WidgetsBinding.instance.allowFirstFrame();
+  }
+
   Future<void> _bootstrap() async {
-    final env = await _adapters.loadEnvironment(
-      fallbackVersion: widget.core.coreVersion,
-    );
+    try {
+      final env = await _adapters.loadEnvironment(
+        fallbackVersion: widget.core.coreVersion,
+      );
+      if (!mounted) return;
+      _env = env;
+      _loadAppSettings();
+    } catch (_) {
+    } finally {
+      if (mounted) setState(() => _initialUiReady = true);
+      _releaseFirstFrame();
+    }
+    if (!mounted) return;
+    final env = _env;
     final session = await _adapters.readWebSession();
     if (!mounted) {
       return;
@@ -999,7 +1021,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (mounted) {
       setState(() => _errorLogCount = _errorReporter.logCount);
     }
-    _loadAppSettings();
     _loadPlayHistoryTimes();
     _loadCachedPlaylists();
     _playback.restorePersistedState();
@@ -3861,6 +3882,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   @override
   Widget build(BuildContext context) {
+    if (!_initialUiReady) return const SizedBox.shrink();
     return MaterialApp(
       title: 'Replica',
       navigatorKey: _navigatorKey,
