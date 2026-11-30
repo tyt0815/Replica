@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
@@ -16,16 +18,11 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
-import io.ymusic.dynamicengine.CacheStore
-import io.ymusic.dynamicengine.DynamicEngineManager
 import io.ymusic.mse.MseVideoSurface
 import io.ymusic.player.PlayableItem
 import io.ymusic.player.PlaybackConfig
 import io.ymusic.player.PlaybackState
 import io.ymusic.player.isPlaying
-import io.ymusic.player.mse.MsePlayer
-import kmphttp.CookieJar
-import kmphttp.KmpHttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,10 +36,7 @@ internal class InlineVideoView(
     messenger: BinaryMessenger,
     viewId: Int,
     videoId: String,
-    httpClient: KmpHttpClient,
-    cacheStore: CacheStore,
-    cookieJar: CookieJar,
-    engineManager: DynamicEngineManager,
+    private val players: VideoPlayerStore,
 ) : PlatformView {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -52,6 +46,9 @@ internal class InlineVideoView(
     private var videoAspect = 16f / 9f
     private var surfaceTexture: SurfaceTexture? = null
     private var surface: Surface? = null
+    private val openedAt = SystemClock.elapsedRealtime()
+    private var framesAtLoad = Int.MAX_VALUE
+    private var firstFrameReported = false
 
     private val textureView = TextureView(context).apply {
         isOpaque = true
@@ -76,20 +73,13 @@ internal class InlineVideoView(
         }
     }
 
-    private val msePlayer = MsePlayer.create(
-        client = httpClient,
-        appVersion = BuildConfig.VERSION_CODE,
-        cacheStore = cacheStore,
-        cookieJar = cookieJar,
-        videoSurface = MseVideoSurface(),
-        main = engineManager,
-    )
+    private val msePlayer = players.acquire(this)
 
     init {
         require(VIDEO_ID.matches(videoId))
         textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
             override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                if (disposed) return
+                if (disposed || !players.owns(this@InlineVideoView)) return
                 reportViewport(width, height)
                 if (surfaceTexture == null) {
                     surfaceTexture = st
@@ -104,17 +94,22 @@ internal class InlineVideoView(
             }
 
             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-                if (!disposed) reportViewport(width, height)
+                if (!disposed && players.owns(this@InlineVideoView)) reportViewport(width, height)
             }
 
             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = disposed
 
-            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                if (!disposed && players.owns(this@InlineVideoView) && !firstFrameReported && msePlayer.presentedFrames() > framesAtLoad) {
+                    firstFrameReported = true
+                    Log.i("ReplicaVideoTiming", "first_frame_ms=${SystemClock.elapsedRealtime() - openedAt}")
+                }
+            }
         }
 
         channel.setMethodCallHandler { call, result ->
             main.post {
-                if (disposed) {
+                if (disposed || !players.owns(this@InlineVideoView)) {
                     result.success(null)
                     return@post
                 }
@@ -139,7 +134,7 @@ internal class InlineVideoView(
 
         scope.launch {
             msePlayer.status.collect { status ->
-                if (disposed) return@collect
+                if (disposed || !players.owns(this@InlineVideoView)) return@collect
                 val error = (status.state as? PlaybackState.Error)?.error
                 if (error != null) android.util.Log.e("ReplicaVideo", "${error.code}: ${error.message}", error.cause)
                 val next = status.state.isPlaying()
@@ -158,9 +153,11 @@ internal class InlineVideoView(
             }
         }
 
-        msePlayer.init()
         scope.launch {
             msePlayer.status.first { it.state.readyToLoad }
+            if (disposed || !players.owns(this@InlineVideoView)) return@launch
+            Log.i("ReplicaVideoTiming", "engine_ready_ms=${SystemClock.elapsedRealtime() - openedAt}")
+            framesAtLoad = msePlayer.presentedFrames()
             msePlayer.load(
                 source = PlayableItem.YtMedia(videoId = videoId),
                 startPositionMs = 0L,
@@ -171,6 +168,7 @@ internal class InlineVideoView(
     }
 
     private fun reportViewport(width: Int, height: Int) {
+        if (disposed || !players.owns(this)) return
         val density = textureView.resources.displayMetrics.density
         if (width <= 0 || height <= 0 || density <= 0f) return
         msePlayer.setViewport((width / density).roundToInt(), (height / density).roundToInt())
@@ -203,8 +201,7 @@ internal class InlineVideoView(
         scope.cancel()
         channel.setMethodCallHandler(null)
         textureView.surfaceTextureListener = null
-        msePlayer.setVideoSurface(null)
-        msePlayer.release()
+        players.release(this)
         surface?.release()
         surface = null
         surfaceTexture?.release()
@@ -214,26 +211,14 @@ internal class InlineVideoView(
 
     class Factory(
         private val messenger: BinaryMessenger,
-        private val httpClient: KmpHttpClient,
-        private val cacheStore: CacheStore,
-        private val cookieJar: CookieJar,
-        private val engineManager: DynamicEngineManager,
+        private val players: VideoPlayerStore,
     ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
         override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
             val videoId = (args as? Map<*, *>)?.get("video_id") as? String ?: ""
-            return InlineVideoView(
-                context = context,
-                messenger = messenger,
-                viewId = viewId,
-                videoId = videoId,
-                httpClient = httpClient,
-                cacheStore = cacheStore,
-                cookieJar = cookieJar,
-                engineManager = engineManager,
-            )
+            require(VIDEO_ID.matches(videoId))
+            return InlineVideoView(context, messenger, viewId, videoId, players)
         }
     }
-
     companion object {
         const val TYPE = "io.replicamedia.replica/inline-video"
         private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")

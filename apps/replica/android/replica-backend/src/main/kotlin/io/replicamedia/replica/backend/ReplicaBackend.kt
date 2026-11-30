@@ -90,6 +90,19 @@ class ReplicaBackend(
         trackProgress.remove(key)
     }
 
+    suspend fun preparePlayback() {
+        playerMutex.withLock { ensurePlayerEngine() }
+    }
+
+    suspend fun closePlayback() {
+        playerMutex.withLock {
+            val player = cachedPlayerEngine
+            cachedPlayerEngine = null
+            playerInitialized = false
+            player?.close()
+        }
+    }
+
     private suspend fun ensurePlayerEngine(): DynamicEnginePlayer {
         val existing = cachedPlayerEngine
         if (existing != null && playerInitialized) return existing

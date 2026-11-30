@@ -26,11 +26,14 @@ import io.ymusic.dynamicengine.embeddedEngineJsSource
 import io.ymusic.dynamicengine.player.DynamicEnginePlayer
 import io.ymusic.dynamicengine.yt.ytRefreshSession
 import io.ymusic.mse.MseDecoderCaps
+import io.ymusic.mse.MseVideoSurface
+import io.ymusic.player.mse.MsePlayer
 import kmphttp.KmpHttpClient
 import kmphttp.create
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -49,6 +52,7 @@ class MainActivity : AudioServiceActivity() {
 
     private var backendChannel: MethodChannel? = null
     private var playerBridge: YMusicPlayerBridge? = null
+    private var videoPlayers: VideoPlayerStore? = null
     private var updatePlugin: AppUpdatePlugin? = null
     private var accountChannel: MethodChannel? = null
     private var videoChannel: MethodChannel? = null
@@ -91,6 +95,7 @@ class MainActivity : AudioServiceActivity() {
             cookieProvider = { cookieJar.youtubeCookieHeader() },
             engineManager = engineManager,
             playerEngineFactory = {
+                android.util.Log.i("ReplicaMusicTiming", "engine_created")
                 DynamicEnginePlayer.create(
                     client = httpClient,
                     appVersion = BuildConfig.VERSION_CODE,
@@ -105,6 +110,24 @@ class MainActivity : AudioServiceActivity() {
                 .takeIf { it.isFile }?.absolutePath,
             coreVersion = BuildConfig.VERSION_NAME,
         )
+        backendScope.launch {
+            val startedAt = android.os.SystemClock.elapsedRealtime()
+            runCatching { backend.preparePlayback() }
+                .onSuccess { android.util.Log.i("ReplicaMusicTiming", "engine_ready_ms=${android.os.SystemClock.elapsedRealtime() - startedAt}") }
+                .onFailure { android.util.Log.w("ReplicaMusicTiming", "warm_up_failed", it) }
+        }
+        val players = VideoPlayerStore {
+            MsePlayer.create(
+                client = httpClient,
+                appVersion = BuildConfig.VERSION_CODE,
+                cacheStore = cacheStore,
+                cookieJar = cookieJar,
+                videoSurface = MseVideoSurface(),
+                main = engineManager,
+            )
+        }
+        videoPlayers = players
+        players.warmUp()
 
         backendChannel = MethodChannel(messenger, "io.replicamedia.replica/backend").also { ch ->
             ch.setMethodCallHandler { call, result ->
@@ -159,10 +182,7 @@ class MainActivity : AudioServiceActivity() {
             InlineVideoView.TYPE,
             InlineVideoView.Factory(
                 messenger = messenger,
-                httpClient = httpClient,
-                cacheStore = cacheStore,
-                cookieJar = cookieJar,
-                engineManager = engineManager,
+                players = players,
             ),
         )
         videoChannel = MethodChannel(messenger, "io.replicamedia.replica/video").also { channel ->
@@ -349,6 +369,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        videoPlayers?.close()
+        videoPlayers = null
         volumeReceiver?.let {
             try {
                 unregisterReceiver(it)
@@ -374,7 +396,13 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onDestroy() {
         backendScope.cancel()
-        playerJsExecutor.shutdown()
+        backendScope.launch(NonCancellable) {
+            try {
+                if (::backend.isInitialized) backend.closePlayback()
+            } finally {
+                playerJsExecutor.shutdown()
+            }
+        }
         super.onDestroy()
     }
 
