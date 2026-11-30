@@ -318,6 +318,7 @@ void main() {
       await tester.pumpAndSettle();
       final requestsBeforeRefresh = core.watchHistoryRequests.length;
       core.pendingHistory = Completer<Map<String, dynamic>>();
+      core.pendingPlaylists = Completer<Map<String, dynamic>>();
       final refresh = tester.state<RefreshIndicatorState>(
         find
             .ancestor(
@@ -333,10 +334,8 @@ void main() {
         core.watchHistoryRequests.length,
         greaterThan(requestsBeforeRefresh),
       );
-      await tester.tap(find.byKey(const Key('my-page-settings-button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('로그아웃'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('my-page-logout')));
+      await tester.pump();
       core.pendingHistory!.complete({
         'tracks': [
           {
@@ -345,12 +344,83 @@ void main() {
           },
         ],
       });
-      await tester.pumpAndSettle();
-      await tester.binding.handlePopRoute();
+      core.pendingPlaylists!.complete({
+        'playlists': [
+          {
+            'id': 'PLprivate',
+            'title': 'Private previous account playlist',
+            'url': '/playlist?list=PLprivate',
+          },
+        ],
+      });
       await tester.pumpAndSettle();
       expect(find.text('Private previous account video'), findsNothing);
+      expect(find.text('Private previous account playlist'), findsNothing);
       expect(find.text('Account watched video'), findsNothing);
       expect(find.text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Account playlists include ordinary lists and stream their videos',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(416, 850);
+      addTearDown(tester.view.reset);
+      final core = _FakeWatchableMusicCore();
+      await tester.pumpWidget(
+        ReplicaMusicApp(core: core, adapters: _FakeLoggedInAdapters()),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('my-page-logout')), findsOneWidget);
+      final card = find.byKey(const Key('account-playlist-card-PLordinary'));
+      await tester.ensureVisible(card);
+      await tester.pumpAndSettle();
+      final thumbnail = find.byKey(
+        const Key('account-playlist-thumbnail-PLordinary'),
+      );
+      final size = tester.getSize(thumbnail);
+      expect(size.width / size.height, closeTo(16 / 9, 0.001));
+      expect(size.width, closeTo(159.6, 1));
+      expect(find.text('Account Music'), findsOneWidget);
+      expect(find.text('Account Music.rm'), findsNothing);
+      await tester.drag(
+        find.byKey(const Key('my-page')),
+        const Offset(0, -320),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        core.accountPlaylistRequests.any(
+          (request) => request['continuation'] == 'playlists-next',
+        ),
+        isTrue,
+      );
+      expect(
+        find.byKey(const Key('account-playlist-card-PLmusic')),
+        findsOneWidget,
+      );
+      expect(find.text('좋아요 표시한 동영상'), findsOneWidget);
+      await tester.ensureVisible(card);
+      await tester.tap(find.text('Ordinary YouTube playlist'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('account-playlist-videos')), findsOneWidget);
+      expect(
+        core.accountPlaylistVideoRequests.single['url'],
+        '/playlist?list=PLordinary',
+      );
+      await tester.tap(find.text('Account playlist video'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<VideoWatchPane>(find.byType(VideoWatchPane))
+            .session
+            .track
+            .id,
+        'playlist123',
+      );
+      expect(core.downloadRequests, isEmpty);
     },
   );
 
@@ -397,7 +467,25 @@ void main() {
         ),
         findsNothing,
       );
+      tester.view.physicalSize = const Size(360, 360);
+      await tester.pumpAndSettle();
+      final settingsButton = find.byKey(const Key('my-page-settings-button'));
+      final pinnedPosition = tester.getTopLeft(settingsButton);
+      await tester.drag(
+        find.byKey(const Key('my-page')),
+        const Offset(0, -240),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('tab-header-내 페이지')).hitTestable(),
+        findsNothing,
+      );
+      expect(tester.getTopLeft(settingsButton), pinnedPosition);
+      expect(settingsButton.hitTestable(), findsOneWidget);
       await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-pane')), findsOneWidget);
+      tester.view.physicalSize = const Size(360, 840);
       await tester.pumpAndSettle();
       final settings = find
           .descendant(
@@ -426,6 +514,8 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('my-page-settings-button')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('my-history-more')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('watch-history-feed')), findsOneWidget);
@@ -611,9 +701,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.11.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.12.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.11.0');
+    expect(core.coreVersion, '0.12.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -638,6 +728,8 @@ void main() {
           .isNotEmpty) {
         await tester.tap(find.byKey(const Key('my-page-settings-button')));
       }
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings-app-category')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('업데이트 확인'));
       await tester.pumpAndSettle();
@@ -672,6 +764,8 @@ void main() {
           .isNotEmpty) {
         await tester.tap(find.byKey(const Key('my-page-settings-button')));
       }
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings-app-category')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('업데이트 확인'));
       await tester.pumpAndSettle();
@@ -823,6 +917,8 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
+      tester.view.physicalSize = const Size(360, 280);
+      await tester.pumpAndSettle();
       await tester.drag(settings, const Offset(0, -240));
       await tester.pumpAndSettle();
       expect(
@@ -912,22 +1008,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('settings-pane')), findsOneWidget);
-      expect(find.byKey(const Key('settings-account-tile')), findsOneWidget);
-      expect(find.byKey(const Key('settings-update-tile')), findsOneWidget);
-      expect(find.byKey(const Key('settings-error-log-tile')), findsOneWidget);
-      expect(find.byKey(const Key('settings-theme-selector')), findsOneWidget);
-      final accountY = tester
-          .getTopLeft(find.byKey(const Key('settings-account-tile')))
-          .dy;
-      final appInfoY = tester
-          .getTopLeft(find.byKey(const Key('settings-update-tile')))
-          .dy;
-      final themeY = tester
-          .getTopLeft(find.byKey(const Key('settings-theme-selector')))
-          .dy;
-      expect(accountY, lessThan(appInfoY));
-      expect(appInfoY, lessThan(themeY));
-
+      expect(find.byKey(const Key('settings-account-tile')), findsNothing);
+      expect(find.text('동기화'), findsNothing);
+      expect(find.text('로그아웃'), findsNothing);
+      expect(find.byKey(const Key('settings-app-category')), findsOneWidget);
+      expect(
+        find.byKey(const Key('settings-storage-category')),
+        findsOneWidget,
+      );
+      expect(find.byType(Divider), findsNothing);
+      await tester.tap(find.byKey(const Key('settings-display-category')));
+      await tester.pumpAndSettle();
       MaterialApp readApp() =>
           tester.widget<MaterialApp>(find.byType(MaterialApp));
       expect(readApp().themeMode, ThemeMode.system);
@@ -953,6 +1044,10 @@ void main() {
       expect(find.byKey(const Key('settings-history-max-row')), findsNothing);
       expect(find.byKey(const Key('settings-sync-policy-row')), findsNothing);
 
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings-storage-category')));
+      await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const Key('settings-unused-days-row')),
       );
@@ -1023,6 +1118,13 @@ void main() {
         await tester.tap(find.byKey(const Key('my-page-settings-button')));
       }
       await tester.pumpAndSettle();
+      if (find
+          .byKey(const Key('settings-storage-page'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      }
       final settingsScroll = find.descendant(
         of: find.byKey(const Key('settings-pane')),
         matching: find.byType(Scrollable),
@@ -1064,6 +1166,8 @@ void main() {
       await setLayoutValue('dialog_horizontal_padding', '34');
 
       await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings-storage-category')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(
         find.byKey(const Key('settings-unused-days-row')),
@@ -1458,6 +1562,8 @@ void main() {
       }
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const Key('settings-app-category')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('settings-error-log-tile')), findsOneWidget);
       expect(find.text('오류 로그 다운로드'), findsOneWidget);
       expect(find.text('오류 로그 GitHub 보고'), findsNothing);
@@ -2307,13 +2413,15 @@ void main() {
       }
       await tester.pumpAndSettle();
 
+      await tester.tap(find.byKey(const Key('settings-storage-category')));
+      await tester.pumpAndSettle();
       for (final (_, size) in foldStates) {
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         final settingsScrollable = find
             .descendant(
-              of: find.byKey(const Key('settings-pane')),
+              of: find.byKey(const Key('settings-storage-page')),
               matching: find.byType(Scrollable),
             )
             .first;
@@ -2335,7 +2443,7 @@ void main() {
       await tester.pumpAndSettle();
       final landscapeScrollable = find
           .descendant(
-            of: find.byKey(const Key('settings-pane')),
+            of: find.byKey(const Key('settings-storage-page')),
             matching: find.byType(Scrollable),
           )
           .first;
@@ -2414,11 +2522,47 @@ class _FakeVideoFeedCore extends _FakeMediaCore {
 }
 
 class _FakeWatchableMusicCore extends _FakeSearchVideoCore {
+  final List<Map<String, dynamic>> accountPlaylistRequests = [];
+  final List<Map<String, dynamic>> accountPlaylistVideoRequests = [];
+  Completer<Map<String, dynamic>>? pendingPlaylists;
   final List<Map<String, dynamic>> watchHistoryRequests = [];
   bool failHistory = false;
   Completer<Map<String, dynamic>>? pendingHistory;
   @override
   Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
+    if (request['op'] == 'account_playlists') {
+      accountPlaylistRequests.add(Map.of(request));
+      if (pendingPlaylists != null) return pendingPlaylists!.future;
+      final more = request['continuation'] != null;
+      return {
+        if (!more) 'continuation': 'playlists-next',
+        'playlists': [
+          if (!more)
+            {
+              'id': 'PLordinary',
+              'title': 'Ordinary YouTube playlist',
+              'url': '/playlist?list=PLordinary',
+              'subtitle': '비공개',
+              'item_count': '12',
+            },
+          {
+            'id': 'PLmusic',
+            'title': 'Account Music.rm',
+            'url': '/playlist?list=PLmusic',
+          },
+          if (more)
+            {'id': 'LL', 'title': '좋아요 표시한 동영상', 'url': '/playlist?list=LL'},
+        ],
+      };
+    }
+    if (request['op'] == 'account_playlist_videos') {
+      accountPlaylistVideoRequests.add(Map.of(request));
+      return {
+        'tracks': [
+          {'video_id': 'playlist123', 'title': 'Account playlist video'},
+        ],
+      };
+    }
     if (request['op'] == 'watch_history') {
       watchHistoryRequests.add(Map.of(request));
       if (failHistory) throw StateError('history unavailable');

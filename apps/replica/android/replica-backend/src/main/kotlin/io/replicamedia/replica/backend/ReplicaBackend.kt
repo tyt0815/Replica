@@ -187,6 +187,32 @@ class ReplicaBackend(
                 continuation = req["continuation"]?.jsonPrimitive?.content,
             ))
         }
+        "account_playlists" -> {
+            require(cookieProvider().isNotBlank()) { "YouTube 로그인이 필요합니다." }
+            val page = engineManager.extractChannelDetail("/feed/playlists", continuation = req["continuation"]?.jsonPrimitive?.content)
+            buildJsonObject {
+                put("playlists", buildJsonArray {
+                    for (item in page.sections.flatMap { it.items }.filter { it.kind == YtFeedItem.KIND_PLAYLIST }.distinctBy { it.id }) {
+                        add(buildJsonObject {
+                            put("id", item.id)
+                            put("title", item.title)
+                            put("url", item.url ?: "/playlist?list=${item.id}")
+                            put("subtitle", listOfNotNull(item.subtitleLine1, item.subtitleLine2).distinct().joinToString(" · "))
+                            put("thumbnail", item.thumbs.lastOrNull()?.url.orEmpty())
+                            put("item_count", item.itemCount.orEmpty())
+                        })
+                    }
+                })
+                page.continuation?.let { put("continuation", it) }
+                page.emptyMessage?.let { put("empty_message", it) }
+            }
+        }
+        "account_playlist_videos" -> {
+            require(cookieProvider().isNotBlank()) { "YouTube 로그인이 필요합니다." }
+            val url = req.getValue("url").jsonPrimitive.content
+            require(url.startsWith("/playlist?")) { "올바른 재생목록 주소가 필요합니다." }
+            videoFeedJson(engineManager.extractPlaylistDetail(url, continuation = req["continuation"]?.jsonPrimitive?.content))
+        }
         "video_details" -> videoDetails(req.getValue("video_id").jsonPrimitive.content)
         "related_videos" -> relatedVideos(req.getValue("video_id").jsonPrimitive.content)
         "video_comments" -> videoComments(req.getValue("continuation").jsonPrimitive.content)

@@ -10,6 +10,7 @@ import '../core/platform_adapters.dart';
 import '../core/replica_music_core.dart';
 import '../core/thumbnail_cache.dart';
 import '../models/library_models.dart';
+import '../models/account_playlist.dart';
 import '../playback/download_manager.dart';
 import '../playback/playback_persistence.dart';
 import '../playback/replica_audio_handler.dart';
@@ -17,6 +18,9 @@ import '../theme/replica_music_theme.dart';
 import 'coss_components.dart';
 import 'now_playing_sheet.dart';
 import 'video_watch_pane.dart';
+import 'account_playlist_card.dart';
+
+enum _SettingsSection { appInfo, display, storage, advanced }
 
 enum _MediaWindow { music, video }
 
@@ -56,9 +60,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final GlobalKey _workspaceKey = GlobalKey();
   bool _showAllPlaylists = false;
-  bool _showAdvancedSettings = false;
+  _SettingsSection? _settingsSection;
   bool _showSettings = false;
   bool _showWatchHistory = false;
+  AccountPlaylist? _selectedAccountPlaylist;
+  final _accountPlaylists = _AccountPlaylistFeed();
+  final _accountPlaylistVideos = _VideoFeed();
   int _thumbnailRadius = 10;
   int _mediaTurn = 0;
   double _mediaTurnDirection = 1;
@@ -189,6 +196,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _homeFeed.scroll.addListener(() => _maybeLoadMoreVideos(_homeFeed));
     _watchHistoryFeed.scroll.addListener(
       () => _maybeLoadMoreVideos(_watchHistoryFeed),
+    );
+    _myPageScrollController.addListener(_maybeLoadMoreAccountPlaylists);
+    _accountPlaylistVideos.scroll.addListener(
+      () => _maybeLoadMoreVideos(_accountPlaylistVideos),
     );
     _nowPlayingSheetController = AnimationController(
       vsync: this,
@@ -338,6 +349,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (index == 0 && _webSession != null && !_watchHistoryFeed.requested) {
       unawaited(_loadVideoFeed(_watchHistoryFeed, reset: true));
     }
+    if (index == 0 && _webSession != null && !_accountPlaylists.requested) {
+      unawaited(_loadAccountPlaylists(reset: true));
+    }
+    if (index == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _maybeLoadMoreAccountPlaylists();
+      });
+    }
   }
 
   void _onDockTabPressed(int index) {
@@ -348,12 +367,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (index == 0 && _showSettings) {
       setState(() {
         _showSettings = false;
-        _showAdvancedSettings = false;
+        _settingsSection = null;
       });
       return;
     }
     if (index == 0 && _showWatchHistory) {
       setState(() => _showWatchHistory = false);
+      return;
+    }
+    if (index == 0 && _selectedAccountPlaylist != null) {
+      _closeAccountPlaylist();
       return;
     }
     if (index == 1 && (_showAllPlaylists || _selectedPlaylistId != null)) {
@@ -411,6 +434,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _searchFeed.scroll.dispose();
     _homeFeed.scroll.dispose();
     _watchHistoryFeed.scroll.dispose();
+    _accountPlaylistVideos.scroll.dispose();
     _settingsScrollController.dispose();
     _myPageScrollController.dispose();
     super.dispose();
@@ -1061,6 +1085,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (session != null) _refreshAccountProfile(),
       if (session != null) _syncRemotePlaylists(silent: true),
       if (session != null) _loadVideoFeed(_watchHistoryFeed, reset: true),
+      if (session != null) _loadAccountPlaylists(reset: true),
     ];
     await Future.wait(startupTasks);
   }
@@ -1391,6 +1416,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _webSession = null;
         _homeFeed.reset();
         _watchHistoryFeed.reset();
+        _accountPlaylists.reset();
+        _accountPlaylistVideos.reset();
+        _selectedAccountPlaylist = null;
         _showWatchHistory = false;
         _accountName = null;
         _accountHandle = null;
@@ -1417,8 +1445,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _webSession = session;
         _homeFeed.reset();
         _watchHistoryFeed.reset();
+        _accountPlaylists.reset();
+        _accountPlaylistVideos.reset();
+        _selectedAccountPlaylist = null;
       });
       unawaited(_loadVideoFeed(_watchHistoryFeed, reset: true));
+      unawaited(_loadAccountPlaylists(reset: true));
       _showSnack('Google 계정이 연결되었습니다.');
       await _refreshAccountProfile();
       await _syncRemotePlaylists(silent: false);
@@ -1443,7 +1475,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   void _maybeLoadMoreVideos(_VideoFeed feed) {
     if (_tabIndex !=
-            (identical(feed, _watchHistoryFeed)
+            (identical(feed, _watchHistoryFeed) ||
+                    identical(feed, _accountPlaylistVideos)
                 ? 0
                 : identical(feed, _homeFeed)
                 ? 3
@@ -1492,9 +1525,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }) async {
     final home = identical(feed, _homeFeed);
     final history = identical(feed, _watchHistoryFeed);
+    final accountPlaylist = identical(feed, _accountPlaylistVideos);
     final query = _searchQuery;
-    if (history && _webSession == null) return;
-    if (!home && !history && query == null) return;
+    if ((history || accountPlaylist) && _webSession == null) return;
+    if (accountPlaylist && _selectedAccountPlaylist == null) return;
+    if (!home && !history && !accountPlaylist && query == null) return;
     if (!reset && (feed.loading || feed.continuation == null)) return;
     setState(() {
       if (reset) feed.reset();
@@ -1507,12 +1542,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final cursor = feed.continuation;
     try {
       final data = await widget.core.invoke({
-        'op': history
+        'op': accountPlaylist
+            ? 'account_playlist_videos'
+            : history
             ? 'watch_history'
             : home
             ? 'home_feed'
             : 'search',
-        if (!home && !history) 'query': query,
+        if (accountPlaylist) 'url': _selectedAccountPlaylist!.url,
+        if (!home && !history && !accountPlaylist) 'query': query,
         'continuation': ?cursor,
         if (refresh) 'refresh': true,
         if (_webSession != null) 'session': _webSession,
@@ -4063,12 +4101,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 _minimizeVideoWindow();
               } else if (!isSplitMode && _isNowPlayingOpen) {
                 _closeNowPlayingSheet();
-              } else if (_tabIndex == 0 && _showAdvancedSettings) {
-                setState(() => _showAdvancedSettings = false);
+              } else if (_tabIndex == 0 && _settingsSection != null) {
+                setState(() => _settingsSection = null);
               } else if (_tabIndex == 0 && _showSettings) {
                 setState(() => _showSettings = false);
               } else if (_tabIndex == 0 && _showWatchHistory) {
                 setState(() => _showWatchHistory = false);
+              } else if (_tabIndex == 0 && _selectedAccountPlaylist != null) {
+                _closeAccountPlaylist();
               } else if (_tabIndex != 1) {
                 _selectTab(1);
               } else if (_isEditingPlaylist) {
@@ -4828,56 +4868,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  Widget _buildAppleSettingsGroup(
-    ThemeData theme, {
-    Key? key,
-    required List<Widget> children,
-  }) {
-    final isDark = theme.brightness == Brightness.dark;
-    final groupColor = isDark
-        ? const Color(0xFF1C1C1E)
-        : const Color(0xFFF2F2F7);
-    final dividerColor = isDark
-        ? Colors.white.withValues(alpha: 0.08)
-        : Colors.black.withValues(alpha: 0.08);
-    return Material(
-      key: key,
-      color: groupColor,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0)
-              Divider(
-                height: 1,
-                thickness: 0.6,
-                indent: 18,
-                endIndent: 18,
-                color: dividerColor,
-              ),
-            children[i],
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAppleSettingsSectionLabel(ThemeData theme, String label) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-      child: Text(
-        label,
-        style: theme.textTheme.bodySmall?.copyWith(
-          fontSize: 13.5,
-          fontWeight: FontWeight.w500,
-          color: theme.colorScheme.onSurfaceVariant,
-        ),
-      ),
-    );
-  }
-
   Widget _buildMyPageNavigator(BuildContext context) => Navigator(
     onDidRemovePage: (_) {},
     pages: [
@@ -4895,12 +4885,22 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           key: const ValueKey('watch-history-page'),
           child: _buildSettingsWindow(context, _buildWatchHistoryPage(context)),
         ),
-      if (_showAdvancedSettings)
+      if (_selectedAccountPlaylist case final playlist?)
         MaterialPage<void>(
-          key: const ValueKey('settings-advanced'),
+          key: ValueKey('account-playlist-${playlist.id}'),
           child: _buildSettingsWindow(
             context,
-            _buildAdvancedSettingsPane(context),
+            _buildAccountPlaylistPage(context, playlist),
+          ),
+        ),
+      if (_settingsSection case final section?)
+        MaterialPage<void>(
+          key: ValueKey('settings-${section.name}'),
+          child: _buildSettingsWindow(
+            context,
+            section == _SettingsSection.advanced
+                ? _buildAdvancedSettingsPane(context)
+                : _buildSettingsDetailPane(context, section),
           ),
         ),
     ],
@@ -4931,184 +4931,364 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ),
   );
 
+  Future<void> _refreshMyPage() async {
+    await Future.wait([
+      _loadVideoFeed(_watchHistoryFeed, reset: true),
+      _loadAccountPlaylists(reset: true),
+    ]);
+  }
+
+  void _maybeLoadMoreAccountPlaylists() {
+    if (!mounted ||
+        _tabIndex != 0 ||
+        _showSettings ||
+        _showWatchHistory ||
+        _selectedAccountPlaylist != null ||
+        !_myPageScrollController.hasClients ||
+        !_myPageScrollController.position.hasContentDimensions ||
+        _myPageScrollController.position.extentAfter > 240 ||
+        _accountPlaylists.loading ||
+        _accountPlaylists.error != null ||
+        _accountPlaylists.continuation == null) {
+      return;
+    }
+    unawaited(_loadAccountPlaylists());
+  }
+
+  Future<void> _loadAccountPlaylists({bool reset = false}) async {
+    if (_webSession == null || !mounted) return;
+    final feed = _accountPlaylists;
+    if (!reset && (feed.loading || feed.continuation == null)) return;
+    setState(() {
+      if (reset) feed.reset();
+      feed.requested = true;
+      feed.loading = true;
+      feed.error = null;
+    });
+    final generation = feed.generation;
+    try {
+      final data = await widget.core.invoke({
+        'op': 'account_playlists',
+        'continuation': ?feed.continuation,
+        'session': _webSession,
+      });
+      if (!mounted || feed.generation != generation) return;
+      final merged = {for (final item in feed.items) item.id: item};
+      for (final raw
+          in (data['playlists'] as List<dynamic>? ?? const [])
+              .whereType<Map<String, dynamic>>()) {
+        final item = AccountPlaylist.fromJson(raw);
+        if (item.id.isNotEmpty && item.url.isNotEmpty) {
+          merged.putIfAbsent(item.id, () => item);
+        }
+      }
+      setState(() {
+        feed.items = merged.values.toList(growable: false);
+        final next = data['continuation'] as String?;
+        feed.continuation =
+            next != null && next.isNotEmpty && feed.seenCursors.add(next)
+            ? next
+            : null;
+        feed.emptyMessage = data['empty_message'] as String?;
+      });
+    } catch (_) {
+      if (mounted && feed.generation == generation) {
+        setState(() => feed.error = '재생목록을 불러오지 못했습니다.');
+      }
+    } finally {
+      if (mounted && feed.generation == generation) {
+        setState(() => feed.loading = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _maybeLoadMoreAccountPlaylists();
+        });
+      }
+    }
+  }
+
+  String _accountPlaylistTitle(AccountPlaylist playlist) =>
+      widget.core.isReplicaPlaylist(playlist.title)
+      ? widget.core.toDisplayPlaylistTitle(playlist.title)
+      : playlist.title;
+
+  void _openAccountPlaylist(AccountPlaylist playlist) {
+    setState(() => _selectedAccountPlaylist = playlist);
+    unawaited(_loadVideoFeed(_accountPlaylistVideos, reset: true));
+  }
+
+  void _closeAccountPlaylist() {
+    setState(() {
+      _selectedAccountPlaylist = null;
+      _accountPlaylistVideos.reset();
+    });
+  }
+
+  Widget _buildAccountPlaylistPage(
+    BuildContext context,
+    AccountPlaylist playlist,
+  ) => RefreshIndicator(
+    onRefresh: () => _loadVideoFeed(_accountPlaylistVideos, reset: true),
+    child: _buildVideoFeed(
+      context,
+      _accountPlaylistVideos,
+      bottomPadding: _dockBottomPadding(context),
+      header: _buildTabHeader(
+        context,
+        Theme.of(context),
+        _accountPlaylistTitle(playlist),
+        leading: IconButton(
+          tooltip: '뒤로',
+          onPressed: _closeAccountPlaylist,
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
+      ),
+    ),
+  );
+
+  Widget _buildAccountPlaylistCard(AccountPlaylist playlist) =>
+      AccountPlaylistCard(
+        key: ValueKey('account-playlist-card-${playlist.id}'),
+        playlist: playlist,
+        title: _accountPlaylistTitle(playlist),
+        radius: _thumbnailRadius.toDouble(),
+        onTap: () => _openAccountPlaylist(playlist),
+        trailing: Builder(
+          builder: (context) => IconButton(
+            tooltip: '재생목록 메뉴',
+            icon: const Icon(Icons.more_horiz_rounded),
+            onPressed: () async {
+              final action = await _showContextMenu(context, [
+                (value: 'open', label: '열기', enabled: true),
+                (value: 'youtube', label: 'YouTube에서 보기', enabled: true),
+              ]);
+              if (!mounted) return;
+              if (action == 'open') _openAccountPlaylist(playlist);
+              if (action == 'youtube') {
+                await _videoAction(
+                  () => _adapters.openExternalUrl(
+                    'https://www.youtube.com${playlist.url}',
+                  ),
+                );
+              }
+            },
+          ),
+        ),
+      );
+
   Widget _buildMyPage(BuildContext context) {
     final theme = Theme.of(context);
     final history = _watchHistoryFeed.results;
     final name = _accountName ?? (_webSession?['name'] as String?) ?? '로그인';
     final handle = _accountHandle ?? (_webSession?['handle'] as String?) ?? '';
-    return RefreshIndicator(
-      onRefresh: () => _loadVideoFeed(_watchHistoryFeed, reset: true),
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        key: const Key('my-page'),
-        controller: _myPageScrollController,
-        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-        children: [
-          _buildTabHeader(
-            context,
-            theme,
-            '내 페이지',
-            actions: [
-              _DockCircleButton(
-                key: const Key('my-page-settings-button'),
-                tooltip: '설정',
-                icon: Icons.settings_outlined,
-                iconColor: replicaAccentColor,
-                onPressed: () => setState(() => _showSettings = true),
+    return Stack(
+      children: [
+        RefreshIndicator(
+          onRefresh: _refreshMyPage,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            key: const Key('my-page'),
+            controller: _myPageScrollController,
+            padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+            children: [
+              _buildTabHeader(
+                context,
+                theme,
+                '내 페이지',
+                actions: [const SizedBox.square(dimension: 42)],
               ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-            child: InkWell(
-              onTap: _webSession == null ? _handleAccountAction : null,
-              borderRadius: BorderRadius.circular(16),
-              child: Row(
-                children: [
-                  SizedBox.square(
-                    dimension: 64,
-                    key: const Key('my-page-avatar'),
-                    child: FittedBox(child: _buildAccountAvatar(theme)),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontSize: 26,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          handle.isEmpty
-                              ? (_webSession == null ? '계정을 연결하세요' : '')
-                              : (handle.startsWith('@') ? handle : '@$handle'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          _buildShelfHeading(
-            context,
-            '기록',
-            moreKey: const Key('my-history-more'),
-            onMore: () {
-              setState(() => _showWatchHistory = true);
-              if (!_watchHistoryFeed.requested && _webSession != null) {
-                unawaited(_loadVideoFeed(_watchHistoryFeed, reset: true));
-              }
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (mounted) _maybeLoadMoreVideos(_watchHistoryFeed);
-              });
-            },
-          ),
-          if (_webSession == null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-              child: TextButton(
-                onPressed: _handleAccountAction,
-                child: const Text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'),
-              ),
-            )
-          else if (_watchHistoryFeed.error != null)
-            TextButton(
-              onPressed: () => _loadVideoFeed(_watchHistoryFeed, reset: true),
-              child: const Text('시청 기록을 불러오지 못했습니다. 다시 시도'),
-            )
-          else if (_watchHistoryFeed.loading && history.isEmpty)
-            const SizedBox(
-              height: 144,
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (history.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-              child: Text(_watchHistoryFeed.emptyMessage ?? '시청 기록이 없습니다.'),
-            )
-          else
-            SizedBox(
-              height: 144,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                itemCount: history.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (context, index) {
-                  final track = history[index];
-                  return SizedBox(
-                    width: 128,
-                    child: InkWell(
-                      onTap: () => _openSearchVideo(track),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(
-                              _thumbnailRadius.toDouble(),
-                            ),
-                            child: AspectRatio(
-                              aspectRatio: 16 / 9,
-                              child: CachedCoverImage(
-                                imageUrl: track.thumbnail,
-                                fallback: ColoredBox(color: track.coverColor),
-                                fit: BoxFit.cover,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                child: InkWell(
+                  onTap: _webSession == null ? _handleAccountAction : null,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Row(
+                    children: [
+                      SizedBox.square(
+                        dimension: 64,
+                        key: const Key('my-page-avatar'),
+                        child: FittedBox(child: _buildAccountAvatar(theme)),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            track.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
+                            const SizedBox(height: 4),
+                            Text(
+                              handle.isEmpty
+                                  ? (_webSession == null ? '계정을 연결하세요' : '')
+                                  : (handle.startsWith('@')
+                                        ? handle
+                                        : '@$handle'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                          Text(
-                            track.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                  );
+                      if (_webSession != null)
+                        TextButton(
+                          key: const Key('my-page-logout'),
+                          onPressed: _handleAccountAction,
+                          child: const Text('로그아웃'),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              _buildShelfHeading(
+                context,
+                '기록',
+                moreKey: const Key('my-history-more'),
+                onMore: () {
+                  setState(() => _showWatchHistory = true);
+                  if (!_watchHistoryFeed.requested && _webSession != null) {
+                    unawaited(_loadVideoFeed(_watchHistoryFeed, reset: true));
+                  }
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) _maybeLoadMoreVideos(_watchHistoryFeed);
+                  });
                 },
               ),
-            ),
-          const SizedBox(height: 20),
-          _buildShelfHeading(context, '재생목록'),
-          for (final playlist in [_allSongsPlaylist, ..._visiblePlaylists])
-            _buildMediaListRow(
-              context,
-              coverColor: playlist.coverColor,
-              imageUrl: _playlistCoverUrl(playlist),
-              title: _displayTitleForPlaylist(playlist),
-              subtitle: '${playlist.tracks.length}곡',
-              onTap: () {
-                _selectTab(1);
-                _openPlaylistDetail(playlist);
-              },
-            ),
-        ],
-      ),
+              if (_webSession == null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  child: TextButton(
+                    onPressed: _handleAccountAction,
+                    child: const Text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'),
+                  ),
+                )
+              else if (_watchHistoryFeed.error != null)
+                TextButton(
+                  onPressed: () =>
+                      _loadVideoFeed(_watchHistoryFeed, reset: true),
+                  child: const Text('시청 기록을 불러오지 못했습니다. 다시 시도'),
+                )
+              else if (_watchHistoryFeed.loading && history.isEmpty)
+                const SizedBox(
+                  height: 144,
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (history.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  child: Text(_watchHistoryFeed.emptyMessage ?? '시청 기록이 없습니다.'),
+                )
+              else
+                SizedBox(
+                  height: 144,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    itemCount: history.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 12),
+                    itemBuilder: (context, index) {
+                      final track = history[index];
+                      return SizedBox(
+                        width: 128,
+                        child: InkWell(
+                          onTap: () => _openSearchVideo(track),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(
+                                  _thumbnailRadius.toDouble(),
+                                ),
+                                child: AspectRatio(
+                                  aspectRatio: 16 / 9,
+                                  child: CachedCoverImage(
+                                    imageUrl: track.thumbnail,
+                                    fallback: ColoredBox(
+                                      color: track.coverColor,
+                                    ),
+                                    fit: BoxFit.cover,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                track.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                track.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              const SizedBox(height: 20),
+              _buildShelfHeading(context, '재생목록'),
+              if (_webSession == null)
+                const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('로그인 후 YouTube 재생목록을 확인할 수 있습니다.'),
+                )
+              else ...[
+                for (final playlist in _accountPlaylists.items)
+                  _buildAccountPlaylistCard(playlist),
+                if (_accountPlaylists.loading)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                if (_accountPlaylists.error != null)
+                  TextButton(
+                    onPressed: () => _loadAccountPlaylists(
+                      reset: _accountPlaylists.items.isEmpty,
+                    ),
+                    child: const Text('재생목록을 불러오지 못했습니다. 다시 시도'),
+                  ),
+                if (_accountPlaylists.requested &&
+                    !_accountPlaylists.loading &&
+                    _accountPlaylists.error == null &&
+                    _accountPlaylists.items.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text(
+                      _accountPlaylists.emptyMessage ?? '재생목록이 없습니다.',
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        Positioned(
+          top: 14,
+          right: 16,
+          child: _DockCircleButton(
+            key: const Key('my-page-settings-button'),
+            tooltip: '설정',
+            icon: Icons.settings_outlined,
+            iconColor: replicaAccentColor,
+            onPressed: () => setState(() => _showSettings = true),
+          ),
+        ),
+      ],
     );
   }
 
@@ -5206,21 +5386,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           '고급',
           leading: IconButton(
             tooltip: '뒤로',
-            onPressed: () => setState(() => _showAdvancedSettings = false),
+            onPressed: () => setState(() => _settingsSection = null),
             icon: const Icon(Icons.arrow_back_rounded),
           ),
         ),
         Expanded(
           child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              4,
-              16,
-              _dockBottomPadding(context),
-            ),
+            padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
             children: [
-              _buildAppleSettingsGroup(
-                theme,
+              Column(
                 children: [
                   for (final row in rows)
                     _buildSettingsNavigationRow(
@@ -5266,249 +5440,148 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Widget _buildSettingsPane(BuildContext context) {
     final theme = Theme.of(context);
-    return CustomScrollView(
+    final categories = [
+      (
+        _SettingsSection.appInfo,
+        '앱 정보',
+        Icons.info_outline_rounded,
+        'settings-app-category',
+      ),
+      (
+        _SettingsSection.display,
+        '디스플레이',
+        Icons.palette_outlined,
+        'settings-display-category',
+      ),
+      (
+        _SettingsSection.storage,
+        '저장소 관리',
+        Icons.storage_rounded,
+        'settings-storage-category',
+      ),
+      (
+        _SettingsSection.advanced,
+        '고급',
+        Icons.tune_rounded,
+        'settings-advanced-row',
+      ),
+    ];
+    return ListView(
       key: const Key('settings-pane'),
       controller: _settingsScrollController,
-      slivers: [
-        SliverToBoxAdapter(
-          child: _buildTabHeader(
-            context,
+      padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+      children: [
+        _buildTabHeader(
+          context,
+          theme,
+          '설정',
+          leading: IconButton(
+            tooltip: '뒤로',
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () => setState(() => _showSettings = false),
+          ),
+        ),
+        for (final (section, title, icon, key) in categories)
+          _buildSettingsNavigationRow(
             theme,
-            '설정',
-            leading: IconButton(
-              tooltip: '뒤로',
-              icon: const Icon(Icons.arrow_back_rounded),
-              onPressed: () => setState(() => _showSettings = false),
-            ),
+            key: Key(key),
+            title: title,
+            icon: icon,
+            onTap: () => setState(() => _settingsSection = section),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildSettingsDetailPane(
+    BuildContext context,
+    _SettingsSection section,
+  ) {
+    final theme = Theme.of(context);
+    final title = switch (section) {
+      _SettingsSection.appInfo => '앱 정보',
+      _SettingsSection.display => '디스플레이',
+      _SettingsSection.storage => '저장소 관리',
+      _SettingsSection.advanced => '고급',
+    };
+    return ListView(
+      key: Key('settings-${section.name}-page'),
+      padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+      children: [
+        _buildTabHeader(
+          context,
+          theme,
+          title,
+          leading: IconButton(
+            tooltip: '뒤로',
+            icon: const Icon(Icons.arrow_back_rounded),
+            onPressed: () => setState(() => _settingsSection = null),
           ),
         ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(16, 4, 16, _dockBottomPadding(context)),
-          sliver: SliverList.list(
-            children: [
-              _buildAppleSettingsGroup(
-                theme,
-                key: const Key('settings-account-tile'),
-                children: [
-                  InkWell(
-                    onTap: _webSession == null ? _handleAccountAction : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 16,
-                      ),
-                      child: Row(
-                        children: [
-                          if (_webSession != null) ...[
-                            _buildAccountAvatar(theme),
-                            const SizedBox(width: 12),
-                          ],
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  _webSession != null
-                                      ? (_accountName ?? 'Google 계정')
-                                      : '로그인',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    fontSize: 16.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                if (_webSession != null) ...[
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    _accountHandle ??
-                                        'YouTube .rm 음악 재생목록과 동기화 중',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      fontSize: 13.5,
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                          if (_webSession != null) ...[
-                            TextButton(
-                              onPressed: _isSyncingPlaylists
-                                  ? null
-                                  : () => _syncRemotePlaylists(silent: false),
-                              child: const Text('동기화'),
-                            ),
-                            TextButton(
-                              onPressed: _handleAccountAction,
-                              child: const Text('로그아웃'),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              _buildAppleSettingsSectionLabel(theme, '앱 정보'),
-              _buildAppleSettingsGroup(
-                theme,
-                key: const Key('settings-update-tile'),
-                children: [
-                  InkWell(
-                    onTap: _isCheckingUpdate
-                        ? null
-                        : () => _checkForUpdates(silentIfUpToDate: false),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 16,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '업데이트 확인',
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    fontSize: 16.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  '현재 버전 v${_env.version}',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontSize: 13.5,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (_isCheckingUpdate)
-                            const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: replicaAccentColor,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  InkWell(
-                    key: const Key('settings-error-log-tile'),
-                    onTap: _openErrorLogSheet,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 16,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '오류 로그 다운로드',
-                                  style: theme.textTheme.bodyLarge?.copyWith(
-                                    fontSize: 16.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  _errorLogCount > 0
-                                      ? '저장된 오류 로그 $_errorLogCount건'
-                                      : '저장된 오류 로그 없음',
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    fontSize: 13.5,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 22,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              _buildAppleSettingsSectionLabel(theme, '디스플레이'),
-              _buildAppleSettingsGroup(
-                theme,
-                key: const Key('settings-theme-selector'),
-                children: [
-                  _buildSettingsNavigationRow(
-                    theme,
-                    key: const Key('settings-theme-row'),
-                    title: '테마',
-                    subtitle: _themeModeLabel(_themeMode),
-                    onTap: _openThemePickerDialog,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              _buildAppleSettingsSectionLabel(theme, '저장소 관리'),
-              _buildAppleSettingsGroup(
-                theme,
-                key: const Key('settings-storage-group'),
-                children: [
-                  _buildSettingsNavigationRow(
-                    theme,
-                    key: const Key('settings-audio-format-row'),
-                    title: '다운로드 오디오 형식',
-                    subtitle: _audioFormatLabel(_audioFormat),
-                    onTap: _openAudioFormatPickerDialog,
-                  ),
-                  _buildSettingsNavigationRow(
-                    theme,
-                    key: const Key('settings-unused-days-row'),
-                    title: '오래된 곡 자동 삭제',
-                    subtitle: _unusedDaysLabel(_autoDeleteUnusedDays),
-                    onTap: _openUnusedDaysPickerDialog,
-                  ),
-                  _buildSettingsNavigationRow(
-                    theme,
-                    key: const Key('settings-max-storage-row'),
-                    title: '저장 용량 제한',
-                    subtitle:
-                        '${_maxStorageLabel(_maxStorageGb)} · 현재 ${_formatBytesLabel(_totalDownloadedBytes())}',
-                    onTap: _openMaxStoragePickerDialog,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              _buildAppleSettingsGroup(
-                theme,
-                children: [
-                  _buildSettingsNavigationRow(
-                    theme,
-                    key: const Key('settings-advanced-row'),
-                    title: '고급',
-                    onTap: () => setState(() => _showAdvancedSettings = true),
-                  ),
-                ],
-              ),
-            ],
+        if (section == _SettingsSection.appInfo) ...[
+          _buildSettingsNavigationRow(
+            theme,
+            key: const Key('settings-update-tile'),
+            title: '업데이트 확인',
+            subtitle: '현재 버전 v${_env.version}',
+            icon: Icons.system_update_rounded,
+            onTap: _isCheckingUpdate
+                ? null
+                : () => _checkForUpdates(silentIfUpToDate: false),
+            trailing: _isCheckingUpdate
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : null,
           ),
-        ),
+          _buildSettingsNavigationRow(
+            theme,
+            key: const Key('settings-error-log-tile'),
+            title: '오류 로그 다운로드',
+            subtitle: _errorLogCount > 0
+                ? '저장된 오류 로그 $_errorLogCount건'
+                : '저장된 오류 로그 없음',
+            icon: Icons.article_outlined,
+            onTap: _openErrorLogSheet,
+          ),
+        ],
+        if (section == _SettingsSection.display)
+          _buildSettingsNavigationRow(
+            theme,
+            key: const Key('settings-theme-row'),
+            title: '테마',
+            subtitle: _themeModeLabel(_themeMode),
+            icon: Icons.brightness_6_outlined,
+            onTap: _openThemePickerDialog,
+          ),
+        if (section == _SettingsSection.storage) ...[
+          _buildSettingsNavigationRow(
+            theme,
+            key: const Key('settings-audio-format-row'),
+            title: '다운로드 오디오 형식',
+            subtitle: _audioFormatLabel(_audioFormat),
+            icon: Icons.audio_file_outlined,
+            onTap: _openAudioFormatPickerDialog,
+          ),
+          _buildSettingsNavigationRow(
+            theme,
+            key: const Key('settings-unused-days-row'),
+            title: '오래된 곡 자동 삭제',
+            subtitle: _unusedDaysLabel(_autoDeleteUnusedDays),
+            icon: Icons.auto_delete_outlined,
+            onTap: _openUnusedDaysPickerDialog,
+          ),
+          _buildSettingsNavigationRow(
+            theme,
+            key: const Key('settings-max-storage-row'),
+            title: '저장 용량 제한',
+            subtitle:
+                '${_maxStorageLabel(_maxStorageGb)} · 현재 ${_formatBytesLabel(_totalDownloadedBytes())}',
+            icon: Icons.storage_rounded,
+            onTap: _openMaxStoragePickerDialog,
+          ),
+        ],
       ],
     );
   }
@@ -5565,50 +5638,33 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     Key? key,
     required String title,
     String? subtitle,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      key: key,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 13.5,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 22,
+    IconData icon = Icons.tune_rounded,
+    Widget? trailing,
+    required VoidCallback? onTap,
+  }) => ListTile(
+    key: key,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+    minVerticalPadding: 12,
+    leading: Icon(icon, size: 28, color: theme.colorScheme.onSurface),
+    title: Text(
+      title,
+      style: theme.textTheme.bodyLarge?.copyWith(
+        fontSize: 16.5,
+        fontWeight: FontWeight.w500,
+      ),
+    ),
+    subtitle: subtitle == null
+        ? null
+        : Text(
+            subtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 13.5,
               color: theme.colorScheme.onSurfaceVariant,
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
+          ),
+    trailing: trailing,
+    onTap: onTap,
+  );
   Future<T?> _showSingleChoiceDialog<T>({
     Key? dialogKey,
     required String title,
@@ -5891,6 +5947,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }) {
     final home = identical(feed, _homeFeed);
     final history = identical(feed, _watchHistoryFeed);
+    final accountPlaylist = identical(feed, _accountPlaylistVideos);
     Future<void> retry() => _loadVideoFeed(
       feed,
       reset: feed.results.isEmpty,
@@ -5919,14 +5976,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         : null;
     return ListView.builder(
       key: Key(
-        history
+        accountPlaylist
+            ? 'account-playlist-videos'
+            : history
             ? 'watch-history-feed'
             : home
             ? 'home-video-feed'
             : 'search-video-feed',
       ),
       controller: feed.scroll,
-      physics: home || history ? const AlwaysScrollableScrollPhysics() : null,
+      physics: home || history || accountPlaylist
+          ? const AlwaysScrollableScrollPhysics()
+          : null,
       padding: EdgeInsets.fromLTRB(0, 0, 0, bottomPadding),
       itemCount: 1 + feed.results.length + (footer == null ? 0 : 1),
       itemBuilder: (context, itemIndex) {
@@ -7405,6 +7466,28 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return onSwipe == null
         ? dock
         : _HorizontalSwipeArea(onSwipe: onSwipe, child: dock);
+  }
+}
+
+class _AccountPlaylistFeed {
+  List<AccountPlaylist> items = const [];
+  String? continuation;
+  String? emptyMessage;
+  String? error;
+  bool requested = false;
+  bool loading = false;
+  int generation = 0;
+  final Set<String> seenCursors = {};
+
+  void reset() {
+    generation++;
+    items = const [];
+    continuation = null;
+    emptyMessage = null;
+    error = null;
+    requested = false;
+    loading = false;
+    seenCursors.clear();
   }
 }
 
