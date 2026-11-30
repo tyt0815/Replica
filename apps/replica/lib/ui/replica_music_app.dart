@@ -57,6 +57,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final GlobalKey _workspaceKey = GlobalKey();
   bool _showAllPlaylists = false;
   bool _showAdvancedSettings = false;
+  bool _showSettings = false;
+  int _thumbnailRadius = 10;
+  int _mediaTurn = 0;
+  double _mediaTurnDirection = 1;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -164,6 +168,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final ScrollController _libraryScrollController = ScrollController();
   final ScrollController _detailScrollController = ScrollController();
   final _settingsScrollController = ScrollController();
+  final _myPageScrollController = ScrollController();
   late final AnimationController _nowPlayingSheetController;
 
   TrackItem? get _activeTrack => _playback.activeTrack;
@@ -332,8 +337,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _selectTab(index);
       return;
     }
-    if (index == 0 && _showAdvancedSettings) {
-      setState(() => _showAdvancedSettings = false);
+    if (index == 0 && _showSettings) {
+      setState(() {
+        _showSettings = false;
+        _showAdvancedSettings = false;
+      });
       return;
     }
     if (index == 1 && (_showAllPlaylists || _selectedPlaylistId != null)) {
@@ -348,7 +356,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return;
     }
     final controller = switch (index) {
-      0 => _settingsScrollController,
+      0 => _myPageScrollController,
       1 => _libraryScrollController,
       2 => _searchFeed.scroll,
       _ => _homeFeed.scroll,
@@ -391,6 +399,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _searchFeed.scroll.dispose();
     _homeFeed.scroll.dispose();
     _settingsScrollController.dispose();
+    _myPageScrollController.dispose();
     super.dispose();
   }
 
@@ -428,6 +437,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (mounted) {
         setState(() {
           _themeMode = parsedTheme;
+          _thumbnailRadius = _readIntSetting(
+            raw,
+            'thumbnail_radius',
+            10,
+          ).clamp(0, 24);
           _splitCenterGap = _readIntSetting(
             raw,
             'split_center_gap',
@@ -514,6 +528,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     await _writeJsonFileAtomic(file, {
       'theme_mode': _themeMode.name,
+      'thumbnail_radius': _thumbnailRadius,
       'audio_format': _audioFormat,
       'playlist_auto_download': _autoDownloadByPlaylist.map(
         (id, mode) => MapEntry(id, mode.name),
@@ -1556,6 +1571,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _video = video;
       unawaited(_playback.pauseForVideo());
       video.load();
+    } else {
+      unawaited(_playback.pauseForVideo());
+      if (!_video!.playing) unawaited(_video!.togglePlayback());
     }
     _openVideoWindow();
   }
@@ -1575,6 +1593,50 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _preferredMedia = _MediaWindow.music;
     });
   }
+
+  void _switchPlaybackWindow(double direction) {
+    if (_video == null) {
+      final track = _activeTrack;
+      if (track == null) return;
+      _openSearchVideo(track);
+    } else if (_preferredMedia == _MediaWindow.video) {
+      setState(() {
+        _preferredMedia = _MediaWindow.music;
+        _videoExpanded = false;
+        _isNowPlayingOpen = true;
+      });
+      _nowPlayingSheetController.value = 1;
+    } else {
+      _openVideoWindow();
+    }
+    setState(() {
+      _mediaTurn++;
+      _mediaTurnDirection = direction.sign;
+    });
+  }
+
+  Widget _playbackTurn(Widget child) => _HorizontalSwipeArea(
+    onSwipe: _switchPlaybackWindow,
+    child: TweenAnimationBuilder<double>(
+      key: ValueKey(_mediaTurn),
+      tween: Tween(
+        begin: _mediaTurn == 0 ? 0 : _mediaTurnDirection * 1.45,
+        end: 0,
+      ),
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      child: child,
+      builder: (_, angle, child) => Transform(
+        alignment: _mediaTurnDirection > 0
+            ? Alignment.centerLeft
+            : Alignment.centerRight,
+        transform: Matrix4.identity()
+          ..setEntry(3, 2, 0.001)
+          ..rotateY(angle),
+        child: child,
+      ),
+    ),
+  );
 
   void _closeVideo() {
     final video = _video;
@@ -1696,21 +1758,25 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
-  Widget _buildVideoWindow(VideoWatchSession video) => VideoWatchPane(
-    key: const Key('video-watch-pane'),
-    session: video,
-    surface: InlineVideoSurface(key: _videoSurfaceKey, session: video),
-    onMinimize: _minimizeVideoWindow,
-    onFullscreen: () => _setVideoFullscreen(true),
-    onShare: () =>
-        unawaited(_videoAction(() => _adapters.shareVideoUrl(video.url))),
-    onMenu: () => unawaited(_showVideoMenu(video)),
-    onDetails: () => unawaited(_showVideoDetails(video)),
-    onComments: () => unawaited(_showVideoComments(video)),
-    onSelectVideo: _openSearchVideo,
-    onRate: (status) => unawaited(_videoAction(() => video.rate(status))),
-    onSubscribe: () => unawaited(_videoAction(video.toggleSubscription)),
-  );
+  Widget _buildVideoWindow(BuildContext context, VideoWatchSession video) =>
+      _playbackTurn(
+        VideoWatchPane(
+          allowSwipeDown: !_isSplitLayout(MediaQuery.sizeOf(context)),
+          key: const Key('video-watch-pane'),
+          session: video,
+          surface: InlineVideoSurface(key: _videoSurfaceKey, session: video),
+          onMinimize: _minimizeVideoWindow,
+          onFullscreen: () => _setVideoFullscreen(true),
+          onShare: () =>
+              unawaited(_videoAction(() => _adapters.shareVideoUrl(video.url))),
+          onMenu: () => unawaited(_showVideoMenu(video)),
+          onDetails: () => unawaited(_showVideoDetails(video)),
+          onComments: () => unawaited(_showVideoComments(video)),
+          onSelectVideo: _openSearchVideo,
+          onRate: (status) => unawaited(_videoAction(() => video.rate(status))),
+          onSubscribe: () => unawaited(_videoAction(video.toggleSubscription)),
+        ),
+      );
 
   Future<void> _skipToNextTrack() async {
     await _playback.skipToNext();
@@ -1949,10 +2015,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Widget _buildMusicPlaybackPane(
     BuildContext context, {
     bool allowDismiss = true,
-  }) => Semantics(
-    container: true,
-    label: '음악 재생창',
-    child: _buildMusicPlaybackContent(context, allowDismiss: allowDismiss),
+  }) => _playbackTurn(
+    Semantics(
+      container: true,
+      label: '음악 재생창',
+      child: _buildMusicPlaybackContent(context, allowDismiss: allowDismiss),
+    ),
   );
 
   Widget _buildMusicPlaybackContent(
@@ -2015,11 +2083,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       allowDismiss: allowDismiss,
       onOpenTrackMenu: (anchorContext, track) async {
         final action = await _showContextMenu(anchorContext, [
+          (
+            value: 'watch_video',
+            label: '영상으로 보기',
+            enabled: _adapters.supportsInlineVideo,
+          ),
           (value: 'add_to_playlist', label: '음악 재생목록에 추가', enabled: true),
           (value: 'delete', label: '로컬 파일 삭제', enabled: track.isDownloaded),
         ]);
         if (action != null && mounted) {
-          if (action == 'delete') {
+          if (action == 'watch_video') {
+            _openSearchVideo(track);
+          } else if (action == 'delete') {
             await _deleteDownloadedTrack(track, removeFromQueue: true);
           } else {
             await _handleTrackMenuAction(
@@ -3891,8 +3966,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       theme: buildReplicaLightTheme(),
       darkTheme: buildReplicaDarkTheme(),
       themeMode: _themeMode,
-      builder: (_, child) =>
-          _DialogLayoutScope(layout: _dialogLayout, child: child!),
+      builder: (_, child) => VideoAppearance(
+        radius: _thumbnailRadius.toDouble(),
+        child: _DialogLayoutScope(layout: _dialogLayout, child: child!),
+      ),
       home: LayoutBuilder(
         builder: (context, constraints) {
           final isWideLandscape =
@@ -3935,7 +4012,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 child: IndexedStack(
                   index: _tabIndex,
                   children: [
-                    _buildSettingsNavigator(context),
+                    _buildMyPageNavigator(context),
                     _buildLibraryNavigator(context, visiblePlaylists),
                     SafeArea(bottom: false, child: _buildSearchPane(context)),
                     SafeArea(bottom: false, child: _buildHomePane(context)),
@@ -3959,6 +4036,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 _closeNowPlayingSheet();
               } else if (_tabIndex == 0 && _showAdvancedSettings) {
                 setState(() => _showAdvancedSettings = false);
+              } else if (_tabIndex == 0 && _showSettings) {
+                setState(() => _showSettings = false);
               } else if (_tabIndex != 1) {
                 _selectTab(1);
               } else if (_isEditingPlaylist) {
@@ -4061,7 +4140,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                             ),
                             child: RepaintBoundary(
                               child: showVideoWindow
-                                  ? _buildVideoWindow(video)
+                                  ? _buildVideoWindow(context, video)
                                   : _buildMusicPlaybackPane(
                                       context,
                                       allowDismiss: false,
@@ -4078,8 +4157,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                         final nowPlayingT = Curves.easeOutCubic.transform(
                           _nowPlayingSheetController.value,
                         );
-                        final isFullscreenNowPlaying =
-                            _activeTrack != null && nowPlayingT > 0.001;
+                        final isFullscreenNowPlaying = nowPlayingT > 0.001;
 
                         return Stack(
                           children: [
@@ -4168,7 +4246,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                             if (showVideoWindow)
                               Positioned.fill(
                                 child: BlockSemantics(
-                                  child: _buildVideoWindow(video),
+                                  child: _buildVideoWindow(context, video),
                                 ),
                               )
                             else if (isFullscreenNowPlaying)
@@ -4403,17 +4481,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.black.withValues(alpha: 0.07);
     final inactiveColor = _dockForeground(theme);
-    final settingsSelected = _tabIndex == 0;
+    final myPageSelected = _tabIndex == 0;
 
     final dock = _buildDockShell(
       key: const Key('bottom-nav-bar'),
-      circle: _buildSettingsCircleDock(
-        selected: settingsSelected,
-        iconColor: settingsSelected ? replicaAccentColor : inactiveColor,
+      circle: _buildMyPageCircleDock(
+        selected: myPageSelected,
+        iconColor: myPageSelected ? replicaAccentColor : inactiveColor,
       ),
       capsule: Stack(
         children: [
-          if (!settingsSelected)
+          if (!myPageSelected)
             Positioned.fill(
               child: Align(
                 alignment: Alignment(switch (_tabIndex) {
@@ -4466,7 +4544,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         : _HorizontalSwipeArea(onSwipe: onSwipe, child: dock);
   }
 
-  Widget _buildSettingsCircleDock({
+  Widget _buildMyPageCircleDock({
     required bool selected,
     required Color iconColor,
   }) {
@@ -4475,7 +4553,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final avatarDiameter = _dockHeight - 6;
 
     return Tooltip(
-      message: '설정',
+      message: '내 페이지',
       child: _DockCircleSurface(
         size: _dockHeight,
         accentActive: selected,
@@ -4483,7 +4561,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           color: Colors.transparent,
           shape: const CircleBorder(),
           child: InkWell(
-            key: const Key('dock-settings-button'),
+            key: const Key('dock-my-page-button'),
             customBorder: const CircleBorder(),
             onTap: () => _onDockTabPressed(0),
             child: Center(
@@ -4491,14 +4569,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   ? ClipOval(
                       child: Image.network(
                         avatarUrl,
-                        key: const Key('dock-settings-avatar'),
+                        key: const Key('dock-my-page-avatar'),
                         width: avatarDiameter,
                         height: avatarDiameter,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => Icon(
                           selected
-                              ? Icons.settings_rounded
-                              : Icons.settings_outlined,
+                              ? Icons.person_rounded
+                              : Icons.person_outline_rounded,
                           size: 28,
                           color: selected ? Colors.white : iconColor,
                         ),
@@ -4506,8 +4584,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     )
                   : Icon(
                       selected
-                          ? Icons.settings_rounded
-                          : Icons.settings_outlined,
+                          ? Icons.person_rounded
+                          : Icons.person_outline_rounded,
                       size: 28,
                       color: selected ? Colors.white : iconColor,
                     ),
@@ -4769,13 +4847,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  Widget _buildSettingsNavigator(BuildContext context) => Navigator(
+  Widget _buildMyPageNavigator(BuildContext context) => Navigator(
     onDidRemovePage: (_) {},
     pages: [
       MaterialPage<void>(
-        key: const ValueKey('settings-home'),
-        child: _buildSettingsWindow(context, _buildSettingsPane(context)),
+        key: const ValueKey('my-page-home'),
+        child: _buildSettingsWindow(context, _buildMyPage(context)),
       ),
+      if (_showSettings)
+        MaterialPage<void>(
+          key: const ValueKey('settings-home'),
+          child: _buildSettingsWindow(context, _buildSettingsPane(context)),
+        ),
       if (_showAdvancedSettings)
         MaterialPage<void>(
           key: const ValueKey('settings-advanced'),
@@ -4786,6 +4869,185 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         ),
     ],
   );
+
+  Widget _buildShelfHeading(
+    BuildContext context,
+    String title, {
+    VoidCallback? onMore,
+    Key? moreKey,
+  }) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 0, 16, 10),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+            ),
+          ),
+        ),
+        if (onMore != null)
+          TextButton(key: moreKey, onPressed: onMore, child: const Text('더보기')),
+      ],
+    ),
+  );
+
+  Widget _buildMyPage(BuildContext context) {
+    final theme = Theme.of(context);
+    final history = _historyPlaylist.tracks;
+    final name = _accountName ?? (_webSession?['name'] as String?) ?? '로그인';
+    final handle = _accountHandle ?? (_webSession?['handle'] as String?) ?? '';
+    return ListView(
+      key: const Key('my-page'),
+      controller: _myPageScrollController,
+      padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+      children: [
+        _buildTabHeader(
+          context,
+          theme,
+          '내 페이지',
+          actions: [
+            _DockCircleButton(
+              key: const Key('my-page-settings-button'),
+              tooltip: '설정',
+              icon: Icons.settings_outlined,
+              iconColor: replicaAccentColor,
+              onPressed: () => setState(() => _showSettings = true),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+          child: InkWell(
+            onTap: _webSession == null ? _handleAccountAction : null,
+            borderRadius: BorderRadius.circular(16),
+            child: Row(
+              children: [
+                SizedBox.square(
+                  dimension: 64,
+                  key: const Key('my-page-avatar'),
+                  child: FittedBox(child: _buildAccountAvatar(theme)),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        handle.isEmpty
+                            ? (_webSession == null ? '계정을 연결하세요' : '')
+                            : (handle.startsWith('@') ? handle : '@$handle'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        _buildShelfHeading(
+          context,
+          '기록',
+          moreKey: const Key('my-history-more'),
+          onMore: () {
+            _selectTab(1);
+            _openPlaylistDetail(_historyPlaylist);
+          },
+        ),
+        if (history.isEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
+            child: Text('재생 기록이 없습니다.'),
+          )
+        else
+          SizedBox(
+            height: 144,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              itemCount: history.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final track = history[index];
+                return SizedBox(
+                  width: 128,
+                  child: InkWell(
+                    onTap: () => _onTrackRowTap(track, queue: history),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            _thumbnailRadius.toDouble(),
+                          ),
+                          child: AspectRatio(
+                            aspectRatio: 16 / 9,
+                            child: CachedCoverImage(
+                              imageUrl: track.thumbnail,
+                              fallback: ColoredBox(color: track.coverColor),
+                              fit: BoxFit.cover,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          track.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          track.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        const SizedBox(height: 20),
+        _buildShelfHeading(context, '재생목록'),
+        for (final playlist in [_allSongsPlaylist, ..._visiblePlaylists])
+          _buildMediaListRow(
+            context,
+            coverColor: playlist.coverColor,
+            imageUrl: _playlistCoverUrl(playlist),
+            title: _displayTitleForPlaylist(playlist),
+            subtitle: '${playlist.tracks.length}곡',
+            onTap: () {
+              _selectTab(1);
+              _openPlaylistDetail(playlist);
+            },
+          ),
+      ],
+    );
+  }
 
   Widget _buildSettingsWindow(BuildContext context, Widget child) => Material(
     color: Theme.of(context).scaffoldBackgroundColor,
@@ -4803,6 +5065,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Widget _buildAdvancedSettingsPane(BuildContext context) {
     final theme = Theme.of(context);
     final rows = <({String id, String title, int value, int min, int max})>[
+      (
+        id: 'thumbnail_radius',
+        title: '영상 썸네일 모서리',
+        value: _thumbnailRadius,
+        min: 0,
+        max: 24,
+      ),
       if (_hasFoldableGapSetting(context))
         (
           id: 'split_center_gap',
@@ -4878,7 +5147,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           return;
                         }
                         setState(() {
-                          if (row.id == 'split_center_gap') {
+                          if (row.id == 'thumbnail_radius') {
+                            _thumbnailRadius = value;
+                          } else if (row.id == 'split_center_gap') {
                             _splitCenterGap = value;
                           } else {
                             _dialogLayout = _DialogLayout.fromJson({
@@ -4905,7 +5176,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       key: const Key('settings-pane'),
       controller: _settingsScrollController,
       slivers: [
-        SliverToBoxAdapter(child: _buildTabHeader(context, theme, '설정')),
+        SliverToBoxAdapter(
+          child: _buildTabHeader(
+            context,
+            theme,
+            '설정',
+            leading: IconButton(
+              tooltip: '뒤로',
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => setState(() => _showSettings = false),
+            ),
+          ),
+        ),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(16, 4, 16, _dockBottomPadding(context)),
           sliver: SliverList.list(
@@ -5721,30 +6003,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   ) {
     final theme = Theme.of(context);
     return Column(
-      key: const Key('library-playlists-shelf'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 14, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '음악 재생목록',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-              ),
-              TextButton(
-                key: const Key('playlists-shelf-more-button'),
-                onPressed: () => setState(() => _showAllPlaylists = true),
-                child: const Text('더보기'),
-              ),
-            ],
-          ),
+        _buildShelfHeading(
+          context,
+          '음악 재생목록',
+          onMore: () => setState(() => _showAllPlaylists = true),
+          moreKey: const Key('playlists-shelf-more-button'),
         ),
         SizedBox(
           height: 168,

@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 
 import '../core/thumbnail_cache.dart';
 import '../models/library_models.dart';
-import 'player_circle_button.dart';
 
 enum PlaybackRepeatMode { off, one, all }
 
@@ -807,13 +806,11 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
             ),
             const SizedBox(width: 12),
             Builder(
-              builder: (anchorContext) => PlayerCircleButton(
-                onMedia: true,
-                size: 38,
+              builder: (anchorContext) => IconButton(
                 key: const Key('now-playing-more-button'),
                 tooltip: '더보기',
-                icon: Icons.more_horiz_rounded,
-                onTap: () => widget.onOpenTrackMenu(anchorContext, track),
+                icon: const Icon(Icons.more_vert_rounded, color: Colors.white),
+                onPressed: () => widget.onOpenTrackMenu(anchorContext, track),
               ),
             ),
           ],

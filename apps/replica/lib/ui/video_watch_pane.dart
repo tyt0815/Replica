@@ -12,6 +12,21 @@ import 'player_circle_button.dart';
 typedef VideoComment = ({String text, String? author, String? avatar});
 typedef RelatedVideo = ({TrackItem track, String? line1, String? line2});
 
+class VideoAppearance extends InheritedWidget {
+  const VideoAppearance({
+    super.key,
+    required this.radius,
+    required super.child,
+  });
+  final double radius;
+  static double radiusOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<VideoAppearance>()?.radius ??
+      10;
+  @override
+  bool updateShouldNotify(VideoAppearance oldWidget) =>
+      radius != oldWidget.radius;
+}
+
 class VideoWatchSession extends ChangeNotifier {
   VideoWatchSession(this.core, this.track, {required this.onPlaying});
 
@@ -308,6 +323,7 @@ class VideoWatchPane extends StatelessWidget {
     required this.onSelectVideo,
     required this.onRate,
     required this.onSubscribe,
+    this.allowSwipeDown = true,
   });
 
   final VideoWatchSession session;
@@ -321,6 +337,7 @@ class VideoWatchPane extends StatelessWidget {
   final ValueChanged<TrackItem> onSelectVideo;
   final ValueChanged<String> onRate;
   final VoidCallback onSubscribe;
+  final bool allowSwipeDown;
 
   @override
   Widget build(BuildContext context) {
@@ -349,7 +366,7 @@ class VideoWatchPane extends StatelessWidget {
                           session: session,
                           surface: surface,
                           onFullscreen: onFullscreen,
-                          onSwipeDown: onMinimize,
+                          onSwipeDown: allowSwipeDown ? onMinimize : () {},
                         ),
                       ),
                     ),
@@ -493,10 +510,10 @@ class VideoWatchPane extends StatelessWidget {
                                     icon: Icons.ios_share_rounded,
                                     onTap: onShare,
                                   ),
-                                  _VideoAction(
-                                    label: '영상 메뉴',
-                                    icon: Icons.more_horiz_rounded,
-                                    onTap: onMenu,
+                                  IconButton(
+                                    tooltip: '영상 메뉴',
+                                    icon: const Icon(Icons.more_vert_rounded),
+                                    onPressed: onMenu,
                                   ),
                                 ],
                               ),
@@ -815,7 +832,9 @@ class VideoFeedCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(
+                VideoAppearance.radiusOf(context),
+              ),
               child: AspectRatio(
                 key: ValueKey('video-thumbnail-${track.id}'),
                 aspectRatio: 16 / 9,

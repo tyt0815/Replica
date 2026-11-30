@@ -264,6 +264,115 @@ class _FakeUpdateCore implements ReplicaMusicCoreBridge {
 }
 
 void main() {
+  testWidgets(
+    'My page shows profile and history, stacks settings and applies thumbnail radius',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      final core = _FakeWatchableMusicCore();
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          core: core,
+          adapters: _FakeLoggedInAdapters(),
+          audioEngine: _FakeAudioEngine(),
+          fileExistsOverride: (_) => true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('playlist-tile-all-songs')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Music Clip'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('my-page')), findsOneWidget);
+      expect(find.text('geun'), findsOneWidget);
+      expect(find.text('@sample-user'), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const Key('my-page-avatar'))),
+        const Size.square(64),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('my-page')),
+          matching: find.text('Music Clip'),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      await tester.pumpAndSettle();
+      final settings = find
+          .descendant(
+            of: find.byKey(const Key('settings-pane')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings-advanced-row')),
+        180,
+        scrollable: settings,
+      );
+      await tester.tap(find.byKey(const Key('settings-advanced-row')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('thumbnail_radius')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '6');
+      await tester.tap(find.text('확인'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<VideoAppearance>(find.byType(VideoAppearance)).radius,
+        6,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('my-page-settings-button')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('my-history-more')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('detail-playlist-title')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Music player uses a bare vertical menu and opens the matching stream',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          core: _FakeWatchableMusicCore(),
+          adapters: _FakeMediaAdapters(),
+          audioEngine: _FakeAudioEngine(),
+          fileExistsOverride: (_) => true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('playlist-tile-all-songs')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Music Clip'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mini-player-open-sheet')));
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const Key('now-playing-more-button'));
+      expect(tester.widget<IconButton>(menu).icon, isA<Icon>());
+      expect(
+        (tester.widget<IconButton>(menu).icon as Icon).icon,
+        Icons.more_vert_rounded,
+      );
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('영상으로 보기'));
+      await tester.pumpAndSettle();
+      final pane = tester.widget<VideoWatchPane>(find.byType(VideoWatchPane));
+      expect(pane.session.track.id, 'video123456');
+      expect(find.byType(InlineVideoSurface), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final validSettings in [true, false]) {
     testWidgets(
       'Initial UI applies local settings before showing without waiting for session ($validSettings)',
@@ -393,9 +502,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.10.4 and enforces .rm rules', () {
+  test('Backend bridge returns 0.11.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.10.4');
+    expect(core.coreVersion, '0.11.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -412,7 +521,14 @@ void main() {
 
       expect(find.byKey(const Key('update-available-dialog')), findsNothing);
 
-      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      if (find
+          .byKey(const Key('my-page-settings-button'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      }
       await tester.pumpAndSettle();
       await tester.tap(find.text('업데이트 확인'));
       await tester.pumpAndSettle();
@@ -439,7 +555,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      if (find
+          .byKey(const Key('my-page-settings-button'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      }
       await tester.pumpAndSettle();
       await tester.tap(find.text('업데이트 확인'));
       await tester.pumpAndSettle();
@@ -576,7 +699,14 @@ void main() {
       expect(find.byKey(const Key('create-playlist-input')), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      if (find
+          .byKey(const Key('my-page-settings-button'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      }
       await tester.pumpAndSettle();
       final settings = find
           .descendant(
@@ -611,7 +741,7 @@ void main() {
           .getCenter(
             find.descendant(
               of: navBar,
-              matching: find.byKey(const Key('dock-settings-button')),
+              matching: find.byKey(const Key('dock-my-page-button')),
             ),
           )
           .dx;
@@ -658,8 +788,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(searchInput), searchRect);
 
-      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
       await tester.pump();
+      expect(find.byKey(const Key('my-page')), findsOneWidget);
+      if (find
+          .byKey(const Key('my-page-settings-button'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      }
+      await tester.pumpAndSettle();
       final settingsPane = find.byKey(const Key('settings-pane'));
       expect(tester.getTopLeft(settingsPane).dx, 0);
       await tester.pumpAndSettle();
@@ -767,7 +905,14 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      if (find
+          .byKey(const Key('my-page-settings-button'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      }
       await tester.pumpAndSettle();
       final settingsScroll = find.descendant(
         of: find.byKey(const Key('settings-pane')),
@@ -913,7 +1058,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(pane), initialLeftPane);
 
-      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      if (find
+          .byKey(const Key('my-page-settings-button'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      }
       await tester.pumpAndSettle();
       final settingsScroll = find.descendant(
         of: find.byKey(const Key('settings-pane')),
@@ -1187,7 +1339,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      if (find
+          .byKey(const Key('my-page-settings-button'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      }
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('settings-error-log-tile')), findsOneWidget);
@@ -1404,7 +1563,7 @@ void main() {
       final clip = tester.widget<ClipRRect>(
         find.ancestor(of: first, matching: find.byType(ClipRRect)).first,
       );
-      expect(clip.borderRadius, BorderRadius.circular(12));
+      expect(clip.borderRadius, BorderRadius.circular(10));
       expect(tester.getSize(first).width, 360);
       expect(tester.getSize(first).aspectRatio, closeTo(16 / 9, 0.001));
       expect(
@@ -1528,6 +1687,40 @@ void main() {
       expect(find.textContaining('조회수 1.2만'), findsOneWidget);
       expect(find.textContaining('2일 전'), findsOneWidget);
       final zone = find.byKey(const Key('video-surface-tap'));
+      for (final size in [
+        const Size(360, 840),
+        const Size(840, 360),
+        const Size(710, 840),
+        const Size(840, 710),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        if (size == const Size(840, 710)) {
+          await tester.drag(zone, const Offset(0, 110));
+          await tester.pumpAndSettle();
+          expect(pane, findsOneWidget);
+        }
+        for (final dx in [-180.0, 180.0]) {
+          await tester.fling(zone, Offset(dx, 0), 900);
+          await tester.pumpAndSettle();
+          expect(pane, findsNothing);
+          expect(find.byKey(const Key('now-playing-title')), findsOneWidget);
+          await tester.fling(
+            find.byKey(const Key('now-playing-title')),
+            Offset(dx, 0),
+            900,
+          );
+          await tester.pumpAndSettle();
+          expect(pane, findsOneWidget);
+          expect(
+            tester.element(find.byType(InlineVideoSurface)),
+            same(surface),
+          );
+          expect(tester.takeException(), isNull);
+        }
+      }
+      tester.view.physicalSize = const Size(360, 840);
+      await tester.pumpAndSettle();
       expect(find.byTooltip('영상 재생'), findsNothing);
       await tester.tap(zone);
       await tester.pumpAndSettle();
@@ -1995,7 +2188,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const Key('dock-settings-button')));
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      if (find
+          .byKey(const Key('my-page-settings-button'))
+          .evaluate()
+          .isNotEmpty) {
+        await tester.tap(find.byKey(const Key('my-page-settings-button')));
+      }
       await tester.pumpAndSettle();
 
       for (final (_, size) in foldStates) {
@@ -2101,6 +2301,32 @@ class _FakeVideoFeedCore extends _FakeMediaCore {
           },
       ],
     };
+  }
+}
+
+class _FakeWatchableMusicCore extends _FakeSearchVideoCore {
+  @override
+  Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
+    if (request['op'] == 'account_profile') {
+      return {
+        'profile': {'name': 'geun', 'handle': '@sample-user'},
+      };
+    }
+    if (request['op'] == 'list_downloaded') {
+      return {
+        'tracks': [
+          {
+            'video_id': 'video123456',
+            'title': 'Music Clip',
+            'artist': 'Artist',
+            'duration': '3:20',
+            'thumbnail': '',
+            'file_path': 'C:\\temp\\storage\\clip.m4a',
+          },
+        ],
+      };
+    }
+    return super.invoke(request);
   }
 }
 
