@@ -317,9 +317,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.9.2 and enforces .rm rules', () {
+  test('Backend bridge returns 0.10.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.9.2');
+    expect(core.coreVersion, '0.10.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');

@@ -72,6 +72,7 @@ dependencies {
     implementation(project(":replica-backend"))
     implementation("io.ymusic:dynamic-engine")
     implementation("io.ymusic:player")
+    implementation("io.ymusic:mse")
     implementation("androidx.media3:media3-exoplayer:1.9.2")
     implementation("io.ymusic:quickjs")
     implementation("io.ymusic:kmp-http-core")

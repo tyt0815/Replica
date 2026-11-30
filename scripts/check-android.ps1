@@ -23,24 +23,49 @@ if (!(Get-Command cmake -ErrorAction SilentlyContinue)) {
 }
 $env:CMAKE_GENERATOR = 'Ninja'
 
-$ffmpegTargets = @(
-    @('arm64-v8a', 'ffmpeg-android-arm64-v8a.so', '6ebf95cf17e81da68a2afad1703712a3b84eb0a8d893ed7478145c9b0df09000'),
-    @('x86_64', 'ffmpeg-android-x86_64.so', 'd2e949b18cbf25c58f5739d9b5b55a33b0916e2f5b3954751e4b9cc9a10676d3')
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$ymusicTag = 'release-v4.0.27'
+$ymusicNativeLibs = @(
+    'libavcodec.so', 'libavdevice.so', 'libavfilter.so', 'libavformat.so', 'libavutil.so',
+    'libffmpeg.so', 'libmseffmpegjni.so', 'libswresample.so', 'libswscale.so'
 )
-foreach ($t in $ffmpegTargets) {
+$ymusicApks = @(
+    @('arm64-v8a', 'YMusic-4.0.27-android-arm64.apk', 'fd6889c8882c916a2def2660893f398f96bdbf08c20065ae8954a8bcc599f4a9'),
+    @('x86_64', 'YMusic-4.0.27-android-x86_64.apk', 'c2dada001bb7aa133f2d5e9d31dbbc49c01bae3d40614e11d51d55a2b0c9b9ab')
+)
+$nativeCacheDir = Join-Path $root '.tools/ymusic-native-cache'
+foreach ($t in $ymusicApks) {
     $abi = $t[0]; $asset = $t[1]; $expectedHash = $t[2]
     $destDir = Join-Path $root "apps/replica/android/app/src/main/jniLibs/$abi"
-    $destFile = Join-Path $destDir 'libffmpeg.so'
-    if (!(Test-Path -LiteralPath $destFile) -or
-        (Get-FileHash $destFile -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) {
-        New-Item -ItemType Directory -Path $destDir -Force | Out-Null
-        $url = "https://github.com/ymusic-io/ffmpeg-build/releases/download/n9.1-dev-18-g90cca8111b/$asset"
-        Invoke-WebRequest -Uri $url -OutFile $destFile
-        $actualHash = (Get-FileHash $destFile -Algorithm SHA256).Hash.ToLowerInvariant()
-        if ($actualHash -ne $expectedHash) {
-            Remove-Item -LiteralPath $destFile -Force
-            throw "SHA-256 mismatch for $asset ($actualHash)"
+    $stampFile = Join-Path $destDir '.ymusic-native.sha256'
+    $allPresent = (Test-Path -LiteralPath $stampFile) -and
+        ((Get-Content -LiteralPath $stampFile -Raw).Trim() -eq $expectedHash) -and
+        ($ymusicNativeLibs | ForEach-Object { Test-Path -LiteralPath (Join-Path $destDir $_) } | Where-Object { !$_ }).Count -eq 0
+    if (!$allPresent) {
+        New-Item -ItemType Directory -Path $nativeCacheDir -Force | Out-Null
+        $cachedApk = Join-Path $nativeCacheDir $asset
+        if (!(Test-Path -LiteralPath $cachedApk) -or
+            (Get-FileHash $cachedApk -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expectedHash) {
+            $url = "https://github.com/ymusic-io/YMusicV4/releases/download/$ymusicTag/$asset"
+            Invoke-WebRequest -Uri $url -OutFile $cachedApk
+            $actualHash = (Get-FileHash $cachedApk -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expectedHash) {
+                Remove-Item -LiteralPath $cachedApk -Force
+                throw "SHA-256 mismatch for $asset ($actualHash)"
+            }
         }
+        New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+        $zip = [IO.Compression.ZipFile]::OpenRead($cachedApk)
+        try {
+            foreach ($lib in $ymusicNativeLibs) {
+                $entry = $zip.GetEntry("lib/$abi/$lib")
+                if (!$entry) { throw "Missing lib/$abi/$lib in $asset" }
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $destDir $lib), $true)
+            }
+        } finally {
+            $zip.Dispose()
+        }
+        Set-Content -LiteralPath $stampFile -Value $expectedHash -Encoding Ascii
     }
 }
 

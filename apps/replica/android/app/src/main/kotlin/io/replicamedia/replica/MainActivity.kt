@@ -25,6 +25,7 @@ import io.ymusic.dynamicengine.androidEngineCacheStore
 import io.ymusic.dynamicengine.embeddedEngineJsSource
 import io.ymusic.dynamicengine.player.DynamicEnginePlayer
 import io.ymusic.dynamicengine.yt.ytRefreshSession
+import io.ymusic.mse.MseDecoderCaps
 import kmphttp.KmpHttpClient
 import kmphttp.create
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,7 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
+        MseDecoderCaps.start(null)
         cookieJar = WebViewCookieJar()
         val httpClient = KmpHttpClient.create {
             cookieJar = this@MainActivity.cookieJar
@@ -155,7 +157,13 @@ class MainActivity : AudioServiceActivity() {
 
         flutterEngine.platformViewsController.registry.registerViewFactory(
             InlineVideoView.TYPE,
-            InlineVideoView.Factory(messenger),
+            InlineVideoView.Factory(
+                messenger = messenger,
+                httpClient = httpClient,
+                cacheStore = cacheStore,
+                cookieJar = cookieJar,
+                engineManager = engineManager,
+            ),
         )
         videoChannel = MethodChannel(messenger, "io.replicamedia.replica/video").also { channel ->
             channel.setMethodCallHandler { call, result ->

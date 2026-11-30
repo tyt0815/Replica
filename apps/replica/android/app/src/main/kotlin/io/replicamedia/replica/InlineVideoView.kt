@@ -1,144 +1,236 @@
 package io.replicamedia.replica
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.SurfaceTexture
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
+import android.view.Surface
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
+import io.ymusic.dynamicengine.CacheStore
+import io.ymusic.dynamicengine.DynamicEngineManager
+import io.ymusic.mse.MseVideoSurface
+import io.ymusic.player.PlayableItem
+import io.ymusic.player.PlaybackConfig
+import io.ymusic.player.PlaybackState
+import io.ymusic.player.isPlaying
+import io.ymusic.player.mse.MsePlayer
+import kmphttp.CookieJar
+import kmphttp.KmpHttpClient
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlin.math.roundToInt
 
-@SuppressLint("SetJavaScriptEnabled")
 internal class InlineVideoView(
     context: Context,
     messenger: BinaryMessenger,
     viewId: Int,
     videoId: String,
+    httpClient: KmpHttpClient,
+    cacheStore: CacheStore,
+    cookieJar: CookieJar,
+    engineManager: DynamicEngineManager,
 ) : PlatformView {
     private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val channel = MethodChannel(messenger, "$TYPE/$viewId")
     private var disposed = false
     private var playing = false
-    private val web = WebView(context).apply {
+    private var videoAspect = 16f / 9f
+    private var surfaceTexture: SurfaceTexture? = null
+    private var surface: Surface? = null
+
+    private val textureView = TextureView(context).apply {
+        isOpaque = true
+    }
+
+    private val container = FrameLayout(context).apply {
         setBackgroundColor(Color.BLACK)
-        settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            mediaPlaybackRequiresUserGesture = false
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        }
-        webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame
+        addView(
+            textureView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER,
+            ),
+        )
+        addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val w = right - left
+            val h = bottom - top
+            if (w != oldRight - oldLeft || h != oldBottom - oldTop) {
+                updateTextureLayout(w, h)
+            }
         }
     }
 
-    private val observePlayback = object : Runnable {
-        override fun run() {
-            if (disposed) return
-            web.evaluateJavascript("typeof player === 'undefined' ? null : player.getPlayerState?.()") { value ->
-                if (disposed) return@evaluateJavascript
-                val next = when (value) {
-                    "1" -> true
-                    "0", "2", "-1", "5" -> false
-                    else -> playing
+    private val msePlayer = MsePlayer.create(
+        client = httpClient,
+        appVersion = BuildConfig.VERSION_CODE,
+        cacheStore = cacheStore,
+        cookieJar = cookieJar,
+        videoSurface = MseVideoSurface(),
+        main = engineManager,
+    )
+
+    init {
+        require(VIDEO_ID.matches(videoId))
+        textureView.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                if (disposed) return
+                reportViewport(width, height)
+                if (surfaceTexture == null) {
+                    surfaceTexture = st
+                    val created = Surface(st)
+                    surface = created
+                    msePlayer.setVideoSurface(MseVideoSurface(created))
+                } else if (st !== surfaceTexture) {
+                    surfaceTexture?.let { kept ->
+                        runCatching { textureView.setSurfaceTexture(kept) }
+                    }
                 }
+            }
+
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                if (!disposed) reportViewport(width, height)
+            }
+
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = disposed
+
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+        }
+
+        channel.setMethodCallHandler { call, result ->
+            main.post {
+                if (disposed) {
+                    result.success(null)
+                    return@post
+                }
+                when (call.method) {
+                    "play" -> {
+                        msePlayer.play()
+                        result.success(null)
+                    }
+                    "pause" -> {
+                        msePlayer.pause()
+                        result.success(null)
+                    }
+                    "seek" -> {
+                        val ms = (call.argument<Number>("positionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+                        msePlayer.seekTo(ms)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        scope.launch {
+            msePlayer.status.collect { status ->
+                if (disposed) return@collect
+                val error = (status.state as? PlaybackState.Error)?.error
+                if (error != null) android.util.Log.e("ReplicaVideo", "${error.code}: ${error.message}", error.cause)
+                val next = status.state.isPlaying()
                 if (next != playing) {
                     playing = next
                     channel.invokeMethod("playback", playing)
                 }
+                val size = status.videoSize
+                if (size != null && size.width > 0 && size.height > 0) {
+                    val ratio = size.width.toFloat() / size.height.toFloat()
+                    if (kotlin.math.abs(ratio - videoAspect) > 0.01f) {
+                        videoAspect = ratio
+                        updateTextureLayout(container.width, container.height)
+                    }
+                }
             }
-            main.postDelayed(this, 350)
+        }
+
+        msePlayer.init()
+        scope.launch {
+            msePlayer.status.first { it.state.readyToLoad }
+            msePlayer.load(
+                source = PlayableItem.YtMedia(videoId = videoId),
+                startPositionMs = 0L,
+                playWhenReady = true,
+                config = PlaybackConfig(audioOnly = false),
+            )
         }
     }
 
-    init {
-        require(VIDEO_ID.matches(videoId))
-        channel.setMethodCallHandler { call, result ->
-            if (call.method == "play" || call.method == "pause") {
-                web.evaluateJavascript("setPlayback(${call.method == "play"})", null)
-                result.success(null)
-            } else {
-                result.notImplemented()
-            }
-        }
-        val origin = "https://${context.packageName}"
-        web.loadDataWithBaseURL(
-            "$origin/",
-            """
-            <!doctype html>
-            <html lang="ko">
-            <meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta name="referrer" content="strict-origin-when-cross-origin">
-            <style>
-              html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: black; }
-              #screen { transform-origin: top left; }
-              iframe { width: 100%; height: 100%; display: block; border: 0; }
-            </style>
-            <div id="screen">
-              <iframe id="player" title="YouTube 영상" allow="autoplay; encrypted-media"
-                src="https://www.youtube.com/embed/$videoId?autoplay=1&amp;playsinline=1&amp;controls=0&amp;fs=0&amp;enablejsapi=1&amp;origin=$origin"></iframe>
-            </div>
-            <script>
-              let player;
-              let requestedPlayback;
-              function resize() {
-                const screen = document.getElementById('screen');
-                const width = Math.max(innerWidth, 360);
-                screen.style.width = width + 'px';
-                screen.style.height = (width * 9 / 16) + 'px';
-                screen.style.transform = 'scale(' + (innerWidth / width) + ')';
-              }
-              addEventListener('resize', resize);
-              resize();
-              function onYouTubeIframeAPIReady() {
-                player = new YT.Player('player', { events: {
-                  onReady: () => { if (requestedPlayback !== undefined) setPlayback(requestedPlayback); }
-                }});
-              }
-              function setPlayback(playing) {
-                requestedPlayback = playing;
-                if (playing) player?.playVideo?.();
-                else player?.pauseVideo?.();
-              }
-            </script>
-            <script src="https://www.youtube.com/iframe_api"></script>
-            </html>
-            """.trimIndent(),
-            "text/html",
-            "UTF-8",
-            null,
-        )
-        main.post(observePlayback)
+    private fun reportViewport(width: Int, height: Int) {
+        val density = textureView.resources.displayMetrics.density
+        if (width <= 0 || height <= 0 || density <= 0f) return
+        msePlayer.setViewport((width / density).roundToInt(), (height / density).roundToInt())
     }
 
-    override fun getView(): View = web
+    private fun updateTextureLayout(containerWidth: Int, containerHeight: Int) {
+        if (containerWidth <= 0 || containerHeight <= 0 || videoAspect <= 0f) return
+        val containerAspect = containerWidth.toFloat() / containerHeight.toFloat()
+        val targetWidth: Int
+        val targetHeight: Int
+        if (containerAspect > videoAspect) {
+            targetHeight = containerHeight
+            targetWidth = (containerHeight * videoAspect).roundToInt().coerceAtLeast(1)
+        } else {
+            targetWidth = containerWidth
+            targetHeight = (containerWidth / videoAspect).roundToInt().coerceAtLeast(1)
+        }
+        val lp = textureView.layoutParams as? FrameLayout.LayoutParams
+        if (lp == null || lp.width != targetWidth || lp.height != targetHeight) {
+            textureView.layoutParams = FrameLayout.LayoutParams(targetWidth, targetHeight, Gravity.CENTER)
+        }
+        reportViewport(targetWidth, targetHeight)
+    }
+
+    override fun getView(): View = container
 
     override fun dispose() {
+        if (disposed) return
         disposed = true
-        main.removeCallbacks(observePlayback)
+        scope.cancel()
         channel.setMethodCallHandler(null)
-        (web.parent as? ViewGroup)?.removeView(web)
-        web.stopLoading()
-        web.onPause()
-        web.destroy()
+        textureView.surfaceTextureListener = null
+        msePlayer.setVideoSurface(null)
+        msePlayer.release()
+        surface?.release()
+        surface = null
+        surfaceTexture?.release()
+        surfaceTexture = null
+        (container.parent as? ViewGroup)?.removeView(container)
     }
 
-    class Factory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+    class Factory(
+        private val messenger: BinaryMessenger,
+        private val httpClient: KmpHttpClient,
+        private val cacheStore: CacheStore,
+        private val cookieJar: CookieJar,
+        private val engineManager: DynamicEngineManager,
+    ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
         override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
             val videoId = (args as? Map<*, *>)?.get("video_id") as? String ?: ""
-            return InlineVideoView(context, messenger, viewId, videoId)
+            return InlineVideoView(
+                context = context,
+                messenger = messenger,
+                viewId = viewId,
+                videoId = videoId,
+                httpClient = httpClient,
+                cacheStore = cacheStore,
+                cookieJar = cookieJar,
+                engineManager = engineManager,
+            )
         }
     }
 

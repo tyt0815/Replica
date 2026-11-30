@@ -31,6 +31,7 @@ includeBuild("../../../vendor/YMusicV4") {
         substitute(module("io.ymusic:yt-media")).using(project(":yt-media"))
         substitute(module("io.ymusic:download")).using(project(":download"))
         substitute(module("io.ymusic:player")).using(project(":player"))
+        substitute(module("io.ymusic:mse")).using(project(":mse"))
         substitute(module("io.ymusic:kmp-http-core")).using(project(":kmpHttp:core"))
         substitute(module("io.ymusic:kmp-http-json")).using(project(":kmpHttp:json"))
         substitute(module("io.ymusic:kmp-common")).using(project(":kmpCommon"))
