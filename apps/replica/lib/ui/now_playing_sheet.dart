@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../core/thumbnail_cache.dart';
 import '../models/library_models.dart';
+import 'player_circle_button.dart';
 
 enum PlaybackRepeatMode { off, one, all }
 
@@ -806,7 +807,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
             ),
             const SizedBox(width: 12),
             Builder(
-              builder: (anchorContext) => _AcrylicGlassCircleButton(
+              builder: (anchorContext) => PlayerCircleButton(
+                onMedia: true,
+                size: 38,
                 key: const Key('now-playing-more-button'),
                 tooltip: '더보기',
                 icon: Icons.more_horiz_rounded,
@@ -1082,55 +1085,6 @@ class _NowPlayingSeekBarState extends State<_NowPlayingSeekBar> {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-class _AcrylicGlassCircleButton extends StatelessWidget {
-  const _AcrylicGlassCircleButton({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.white.withValues(alpha: 0.24),
-                  Colors.white.withValues(alpha: 0.12),
-                ],
-              ),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.26),
-                width: 0.8,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Icon(icon, size: 22, color: Colors.white),
-          ),
-        ),
       ),
     );
   }

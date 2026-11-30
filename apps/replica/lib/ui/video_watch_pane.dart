@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../core/replica_music_core.dart';
 import '../models/library_models.dart';
 import '../models/video_metadata.dart';
+import 'player_circle_button.dart';
 
 typedef VideoComment = ({String text, String? author, String? avatar});
 typedef RelatedVideo = ({TrackItem track, String? line1, String? line2});
@@ -375,18 +376,17 @@ class VideoWatchPane extends StatelessWidget {
                                       session.displayTitle,
                                       style: theme.textTheme.titleLarge
                                           ?.copyWith(
-                                            fontSize: 21,
-                                            fontWeight: FontWeight.w800,
-                                            height: 1.22,
+                                            fontSize: 22,
+                                            fontWeight: FontWeight.w700,
+                                            height: 1.25,
+                                            letterSpacing: -0.35,
                                           ),
                                     ),
                                   ),
-                                  IconButton(
+                                  PlayerCircleButton(
                                     tooltip: '영상 작게 보기',
-                                    onPressed: onMinimize,
-                                    icon: const Icon(
-                                      Icons.keyboard_arrow_down_rounded,
-                                    ),
+                                    onTap: onMinimize,
+                                    icon: Icons.keyboard_arrow_down_rounded,
                                   ),
                                 ],
                               ),
@@ -396,7 +396,6 @@ class VideoWatchPane extends StatelessWidget {
                                   Expanded(
                                     child: Text(
                                       [
-                                            session.displayChannel,
                                             if (session.facts.isEmpty &&
                                                 session.displayedLikes != null)
                                               '좋아요 ${session.displayedLikes}',
@@ -425,14 +424,27 @@ class VideoWatchPane extends StatelessWidget {
                                 ],
                               ),
                               const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 4,
-                                runSpacing: 4,
-                                crossAxisAlignment: WrapCrossAlignment.center,
+                              Row(
                                 children: [
-                                  _Avatar(url: session.avatar),
-                                  if (session.channelId != null)
+                                  _Avatar(url: session.avatar, size: 36),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      session.displayChannel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ),
+                                  if (session.channelId != null) ...[
+                                    const SizedBox(width: 12),
                                     FilledButton.tonal(
+                                      style: FilledButton.styleFrom(
+                                        shape: const StadiumBorder(),
+                                      ),
                                       onPressed:
                                           session.updatingSubscription ||
                                               session.subscribed == null
@@ -444,46 +456,47 @@ class VideoWatchPane extends StatelessWidget {
                                             : '구독',
                                       ),
                                     ),
-                                  IconButton(
-                                    tooltip: '좋아요',
-                                    onPressed:
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 18),
+                              Wrap(
+                                spacing: 16,
+                                runSpacing: 12,
+                                children: [
+                                  _VideoAction(
+                                    label: '좋아요',
+                                    icon: session.rating == 'LIKE'
+                                        ? Icons.thumb_up_rounded
+                                        : Icons.thumb_up_outlined,
+                                    selected: session.rating == 'LIKE',
+                                    onTap:
                                         session.updatingRating ||
                                             !session.canRate('LIKE')
                                         ? null
                                         : () => onRate('LIKE'),
-                                    icon: Icon(
-                                      session.rating == 'LIKE'
-                                          ? Icons.thumb_up
-                                          : Icons.thumb_up_outlined,
-                                      size: 21,
-                                    ),
                                   ),
-                                  IconButton(
-                                    tooltip: '싫어요',
-                                    onPressed:
+                                  _VideoAction(
+                                    label: '싫어요',
+                                    icon: session.rating == 'DISLIKE'
+                                        ? Icons.thumb_down_rounded
+                                        : Icons.thumb_down_outlined,
+                                    selected: session.rating == 'DISLIKE',
+                                    onTap:
                                         session.updatingRating ||
                                             !session.canRate('DISLIKE')
                                         ? null
                                         : () => onRate('DISLIKE'),
-                                    icon: Icon(
-                                      session.rating == 'DISLIKE'
-                                          ? Icons.thumb_down
-                                          : Icons.thumb_down_outlined,
-                                      size: 21,
-                                    ),
                                   ),
-                                  IconButton(
-                                    tooltip: '공유',
-                                    onPressed: onShare,
-                                    icon: const Icon(
-                                      Icons.share_outlined,
-                                      size: 21,
-                                    ),
+                                  _VideoAction(
+                                    label: '공유',
+                                    icon: Icons.ios_share_rounded,
+                                    onTap: onShare,
                                   ),
-                                  IconButton(
-                                    tooltip: '영상 메뉴',
-                                    onPressed: onMenu,
-                                    icon: const Icon(Icons.more_horiz_rounded),
+                                  _VideoAction(
+                                    label: '영상 메뉴',
+                                    icon: Icons.more_horiz_rounded,
+                                    onTap: onMenu,
                                   ),
                                 ],
                               ),
@@ -492,14 +505,13 @@ class VideoWatchPane extends StatelessWidget {
                                   session.comments.isNotEmpty) ...[
                                 const SizedBox(height: 12),
                                 Material(
-                                  color:
-                                      theme.colorScheme.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(14),
+                                  color: theme.colorScheme.surfaceContainer,
+                                  borderRadius: BorderRadius.circular(20),
                                   clipBehavior: Clip.antiAlias,
                                   child: InkWell(
                                     onTap: onComments,
                                     child: Padding(
-                                      padding: const EdgeInsets.all(13),
+                                      padding: const EdgeInsets.all(16),
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
@@ -573,6 +585,44 @@ class VideoWatchPane extends StatelessWidget {
   }
 }
 
+class _VideoAction extends StatelessWidget {
+  const _VideoAction({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.selected = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      PlayerCircleButton(
+        icon: icon,
+        tooltip: label,
+        onTap: onTap,
+        selected: selected,
+        size: 48,
+      ),
+      const SizedBox(height: 6),
+      Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: onTap == null
+              ? Theme.of(context).disabledColor
+              : Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    ],
+  );
+}
+
 class VideoPlayerViewport extends StatefulWidget {
   const VideoPlayerViewport({
     super.key,
@@ -621,18 +671,13 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
           Positioned(
             right: 8,
             bottom: 8,
-            child: IconButton.filledTonal(
+            child: PlayerCircleButton(
               tooltip: widget.fullscreen ? '전체화면 닫기' : '전체화면',
-              onPressed: widget.onFullscreen,
-              style: IconButton.styleFrom(
-                backgroundColor: Colors.black54,
-                foregroundColor: Colors.white,
-              ),
-              icon: Icon(
-                widget.fullscreen
-                    ? Icons.fullscreen_exit_rounded
-                    : Icons.fullscreen_rounded,
-              ),
+              onTap: widget.onFullscreen,
+              onMedia: true,
+              icon: widget.fullscreen
+                  ? Icons.fullscreen_exit_rounded
+                  : Icons.fullscreen_rounded,
             ),
           ),
         ],
@@ -656,20 +701,15 @@ class VideoPlaybackButton extends StatelessWidget {
     listenable: session,
     builder: (context, _) {
       final playing = session.playing;
-      return IconButton.filledTonal(
+      return PlayerCircleButton(
         tooltip: compact
             ? (playing ? 'PiP 일시정지' : 'PiP 재생')
             : (playing ? '영상 일시정지' : '영상 재생'),
-        onPressed: () => unawaited(session.togglePlayback()),
-        style: IconButton.styleFrom(
-          backgroundColor: Colors.black54,
-          foregroundColor: Colors.white,
-          minimumSize: compact ? const Size.square(32) : null,
-          padding: compact ? EdgeInsets.zero : null,
-          tapTargetSize: compact ? MaterialTapTargetSize.shrinkWrap : null,
-        ),
-        iconSize: compact ? 19 : 36,
-        icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+        onTap: () => unawaited(session.togglePlayback()),
+        onMedia: true,
+        size: compact ? 32 : 64,
+        iconSize: compact ? 19 : 42,
+        icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
       );
     },
   );
