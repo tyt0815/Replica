@@ -1,5 +1,13 @@
 # 개발 상태
 
+## 0.10.0 배포 결과
+
+- [GitHub Release](https://github.com/tyt0815/Replica/releases/tag/v0.10.0)를 게시했습니다. 태그 커밋은 `ee3597ae1a0685f3c8e86024494ca7c1346f19b6`입니다.
+- `scripts/release-android.ps1 -NotesFile docs/releases/0.10.0.md`가 최종 검사, 빌드, 태그 푸시, 게시와 게시 전후 첨부물 다운로드 검증을 완료했습니다.
+- 첨부물은 `Replica-0.10.0-release.apk`(27,113,371바이트)와 `Replica-0.10.0-release.apk.sha256`입니다. 내려받은 APK의 SHA-256은 `d12fe6cbbbce75582cb77a091ea99c72422ab528c24f55600ae80bd7d219bfa2`로 일치했습니다.
+- Android 15 에뮬레이터에서 최종 Release APK 덮어쓰기 설치와 설정 → 업데이트 확인의 `현재 최신 버전(v0.10.0)을 사용 중입니다.` 표시를 확인했습니다.
+- 이전 공개 버전에서의 앱 내 다운로드·취소·설치, Fold8·ARM64 실기기와 로그인 계정 제한 영상 검증은 남아 있습니다.
+
 ## Android 0.10.0 변경
 
 - 미커밋 상태였던 네이티브 MSE 영상 재생 연결을 완료했습니다. 플레이어 초기화 전 로드 요청이 무시되는 문제와 기본 오디오 전용 설정을 수정했습니다.
