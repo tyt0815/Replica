@@ -1,5 +1,19 @@
 # 개발 상태
 
+## 0.20.3 배포 결과
+
+- [v0.20.3](https://github.com/tyt0815/Replica/releases/tag/v0.20.3)을 최신 정식 릴리스로 게시했습니다. 태그 커밋은 `cca5ef87fbe5704d6e6352a09dd3d8825faf2a23`, 앱 버전은 `0.20.3+44`입니다.
+- `scripts/release-android.ps1 -NotesFile docs/releases/0.20.3.md`로 포맷·정적 분석·테스트 62개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 검증을 완료했습니다. 최종 스크립트 종료 코드는 0입니다.
+- 첨부물은 `Replica-0.20.3-release.apk`(27,744,687바이트)와 해당 `.sha256`입니다. 게시 후 내려받은 APK의 SHA-256은 `bc776be6fc47da7ae24b7581fc7518f8bb92f388c6c965c49b897d3f633b369d`로 일치했습니다.
+- 이번 버전에 포함된 주요 변경:
+  - `replica_theme.dart` 및 `ReplicaFontSize` 공통 폰트 토큰 적용과 `AGENTS.md` 규칙 기록.
+  - [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt)·[InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt): 영상 재생 중 `FLAG_KEEP_SCREEN_ON`·`keepScreenOn` 화면 꺼짐 방지 적용.
+  - [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt)·[video_watch_layout.dart](apps/replica/lib/ui/video_watch_layout.dart): Flutter `TextureRegistry.SurfaceTextureEntry` 기반 단일 GPU 텍스처 공유(`InlineVideoSurface` + `InlineVideoMirror`)로 영상창·PiP 전환 중 오디오는 단일 유지하면서 양쪽 모두 라이브 영상 동시 재생 구현.
+  - [video_watch_layout.dart](apps/replica/lib/ui/video_watch_layout.dart): 라이트 테마에서 영상창 하강 시 상태표시줄 흰 여백이 보이던 문제를 검은 배경으로 수정.
+  - [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 분할 화면 재생창(영상 ↔ 음악) 전환 시 기존 창 하강 + 새 창 덮어 상승 및 탐색창 하단 PiP/음악 독 동기 전환 애니메이션 추가.
+  - [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 영상창 위로 스와이프(전체화면 진입)·전체화면 아래로 스와이프(전체화면 해제) 실시간 제스처 애니메이션 추가.
+- Fold8·ARM64 실기기와 실제 로그인 계정의 단일 텍스처 동시 라이브 재생, 화면 꺼짐 방지, 분할 화면 전환, 전체화면 제스처 및 앱 내 업데이트 설치는 미검증입니다. 다음 시작점은 해당 실기기·계정 검증입니다.
+
 ## Android 0.20.2 테마 파일명 정리 및 공통 폰트 크기 토큰화
 
 - `apps/replica/lib/theme/replica_music_theme.dart`를 [replica_theme.dart](apps/replica/lib/theme/replica_theme.dart)로 변경하고, 앱 전체 공통 타이포그래피 토큰 `ReplicaFontSize` (`pageHeader` 34, `displayTitle` 21, `sheetTitle` 19, `videoTitle` 17.5, `sectionTitle` 16.5, `body` 14.5, `bodyCompact` 14, `action` 13.5, `meta` 13, `caption` 12.5, `badge` 12, `microBadge` 9.5)를 정의했습니다.
