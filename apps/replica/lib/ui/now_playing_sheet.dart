@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../core/thumbnail_cache.dart';
@@ -60,6 +61,8 @@ class NowPlayingSheet extends StatefulWidget {
     this.onSetVolume,
     this.volumeStream,
     this.onClose,
+    this.onDragDismissUpdate,
+    this.onDragDismissEnd,
     this.allowDismiss = true,
   });
 
@@ -77,6 +80,8 @@ class NowPlayingSheet extends StatefulWidget {
   final Future<void> Function(double)? onSetVolume;
   final Stream<double>? volumeStream;
   final VoidCallback? onClose;
+  final ValueChanged<double>? onDragDismissUpdate;
+  final ValueChanged<double>? onDragDismissEnd;
   final bool allowDismiss;
 
   @override
@@ -89,6 +94,10 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
   final ScrollController _scrollController = ScrollController();
   bool _dragStartedAtTop = false;
   double _topPullDistance = 0;
+  bool _canDragDismiss = false;
+  bool _draggingDismiss = false;
+  Offset? _dismissStartPos;
+  VelocityTracker? _dismissVelocity;
   _CoverPalette _palette = _buildPaletteFromBase(const Color(0xFF3A141A));
   String _lastColorSource = '';
   TrackItem? _currentTrack;
@@ -110,6 +119,61 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
     widget.stateListenable.removeListener(_onSnapshotChanged);
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onDismissPointerDown(PointerDownEvent event) {
+    _draggingDismiss = false;
+    _dismissStartPos = event.position;
+    final atTop =
+        !_scrollController.hasClients || _scrollController.offset <= 0.5;
+    _canDragDismiss =
+        widget.allowDismiss && widget.onDragDismissUpdate != null && atTop;
+    if (_canDragDismiss) {
+      _dismissVelocity = VelocityTracker.withKind(event.kind);
+      _dismissVelocity?.addPosition(event.timeStamp, event.position);
+    } else {
+      _dismissVelocity = null;
+    }
+  }
+
+  void _onDismissPointerMove(PointerMoveEvent event) {
+    if (!_canDragDismiss) return;
+    _dismissVelocity?.addPosition(event.timeStamp, event.position);
+    final start = _dismissStartPos;
+    if (start == null) return;
+    final totalDx = event.position.dx - start.dx;
+    final totalDy = event.position.dy - start.dy;
+    if (!_draggingDismiss) {
+      final atTop =
+          !_scrollController.hasClients || _scrollController.offset <= 0.5;
+      if (totalDy > 10 && totalDy.abs() > totalDx.abs() * 1.2 && atTop) {
+        _draggingDismiss = true;
+      } else if (totalDy < -8 || totalDx.abs() > 14) {
+        _canDragDismiss = false;
+        return;
+      } else {
+        return;
+      }
+    }
+    if (_scrollController.hasClients && _scrollController.offset > 0) {
+      _scrollController.jumpTo(0);
+    }
+    widget.onDragDismissUpdate?.call(totalDy.clamp(0.0, double.infinity));
+  }
+
+  void _onDismissPointerEnd() {
+    if (!_draggingDismiss) {
+      _canDragDismiss = false;
+      _dismissStartPos = null;
+      _dismissVelocity = null;
+      return;
+    }
+    final velocityY = _dismissVelocity?.getVelocity().pixelsPerSecond.dy ?? 0.0;
+    _draggingDismiss = false;
+    _canDragDismiss = false;
+    _dismissStartPos = null;
+    _dismissVelocity = null;
+    widget.onDragDismissEnd?.call(velocityY);
   }
 
   void _closeSheet() {
@@ -373,195 +437,203 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                   transitionStart: backdropTransitionStart,
                 ),
               ),
-              NotificationListener<ScrollNotification>(
-                onNotification: (notification) {
-                  if (notification is ScrollStartNotification) {
-                    _dragStartedAtTop =
-                        notification.dragDetails != null &&
-                        _scrollController.hasClients &&
-                        _scrollController.offset <= 0.5;
-                    _topPullDistance = 0;
-                    return false;
-                  }
-                  if (notification is ScrollUpdateNotification) {
-                    if (notification.metrics.pixels > 2.0) {
+              Listener(
+                onPointerDown: _onDismissPointerDown,
+                onPointerMove: _onDismissPointerMove,
+                onPointerUp: (_) => _onDismissPointerEnd(),
+                onPointerCancel: (_) => _onDismissPointerEnd(),
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (widget.onDragDismissUpdate != null) return false;
+                    if (notification is ScrollStartNotification) {
+                      _dragStartedAtTop =
+                          notification.dragDetails != null &&
+                          _scrollController.hasClients &&
+                          _scrollController.offset <= 0.5;
+                      _topPullDistance = 0;
+                      return false;
+                    }
+                    if (notification is ScrollUpdateNotification) {
+                      if (notification.metrics.pixels > 2.0) {
+                        _dragStartedAtTop = false;
+                        _topPullDistance = 0;
+                      }
+                      return false;
+                    }
+                    if (notification is OverscrollNotification) {
+                      if (_dragStartedAtTop &&
+                          notification.dragDetails != null &&
+                          notification.overscroll < 0) {
+                        _topPullDistance += -notification.overscroll;
+                        if (_topPullDistance >= 56) {
+                          _dragStartedAtTop = false;
+                          _topPullDistance = 0;
+                          _closeSheet();
+                          return true;
+                        }
+                      }
+                      return false;
+                    }
+                    if (notification is ScrollEndNotification) {
                       _dragStartedAtTop = false;
                       _topPullDistance = 0;
                     }
                     return false;
-                  }
-                  if (notification is OverscrollNotification) {
-                    if (_dragStartedAtTop &&
-                        notification.dragDetails != null &&
-                        notification.overscroll < 0) {
-                      _topPullDistance += -notification.overscroll;
-                      if (_topPullDistance >= 56) {
-                        _dragStartedAtTop = false;
-                        _topPullDistance = 0;
-                        _closeSheet();
-                        return true;
-                      }
-                    }
-                    return false;
-                  }
-                  if (notification is ScrollEndNotification) {
-                    _dragStartedAtTop = false;
-                    _topPullDistance = 0;
-                  }
-                  return false;
-                },
-                child: CustomScrollView(
-                  controller: _scrollController,
-                  physics: const ClampingScrollPhysics(),
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        height: playerHeight,
-                        child: isLandscape
-                            ? _buildLandscapePlayer(
-                                context,
-                                track,
-                                palette,
-                                paneWidth: paneWidth,
-                                paneHeight: playerHeight,
-                                squareSize: coverSize,
-                                hasQueueBelow: queue.isNotEmpty,
-                              )
-                            : _buildPortraitPlayer(
-                                context,
-                                track,
-                                palette,
-                                paneWidth: paneWidth,
-                                paneHeight: playerHeight,
-                                coverHeight: coverSize,
-                                hasQueueBelow: queue.isNotEmpty,
-                              ),
-                      ),
-                    ),
-                    if (queue.isNotEmpty) ...[
+                  },
+                  child: CustomScrollView(
+                    controller: _scrollController,
+                    physics: const ClampingScrollPhysics(),
+                    slivers: [
                       SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(24, 10, 24, 8),
-                          child: Row(
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  '음악 재생목록',
-                                  key: Key('now-playing-queue-header'),
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                        child: SizedBox(
+                          height: playerHeight,
+                          child: isLandscape
+                              ? _buildLandscapePlayer(
+                                  context,
+                                  track,
+                                  palette,
+                                  paneWidth: paneWidth,
+                                  paneHeight: playerHeight,
+                                  squareSize: coverSize,
+                                  hasQueueBelow: queue.isNotEmpty,
+                                )
+                              : _buildPortraitPlayer(
+                                  context,
+                                  track,
+                                  palette,
+                                  paneWidth: paneWidth,
+                                  paneHeight: playerHeight,
+                                  coverHeight: coverSize,
+                                  hasQueueBelow: queue.isNotEmpty,
                                 ),
-                              ),
-                              Text(
-                                '${queue.length}곡 · ${formatTotalTracksDuration(queue)}',
-                                key: const Key('now-playing-queue-summary'),
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.65),
-                                  fontSize: 13.5,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
                         ),
                       ),
-                      SliverFixedExtentList.builder(
-                        itemExtent: 64,
-                        itemCount: queue.length,
-                        itemBuilder: (context, index) {
-                          final item = queue[index];
-                          final isCurrent = item.id == track.id;
-                          return Padding(
-                            key: Key('now-playing-queue-item-$index'),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 2,
-                            ),
-                            child: Material(
-                              color: isCurrent
-                                  ? Colors.white.withValues(alpha: 0.14)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(14),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(14),
-                                onTap: () => widget.onSelectQueueTrack(item),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 10,
+                      if (queue.isNotEmpty) ...[
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(24, 10, 24, 8),
+                            child: Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    '음악 재생목록',
+                                    key: Key('now-playing-queue-header'),
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: SizedBox(
-                                          width: 44,
-                                          height: 44,
-                                          child: _buildArtworkImage(
-                                            item,
-                                            fit: BoxFit.cover,
-                                            highRes: false,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              item.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 15,
-                                                fontWeight: isCurrent
-                                                    ? FontWeight.w700
-                                                    : FontWeight.w500,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              item.artist,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: Colors.white.withValues(
-                                                  alpha: 0.68,
-                                                ),
-                                                fontSize: 12.5,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      if (isCurrent)
-                                        const Icon(
-                                          Icons.graphic_eq_rounded,
-                                          color: Colors.white,
-                                          size: 20,
-                                        ),
+                                ),
+                                Text(
+                                  '${queue.length}곡 · ${formatTotalTracksDuration(queue)}',
+                                  key: const Key('now-playing-queue-summary'),
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.65),
+                                    fontSize: 13.5,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
                                     ],
                                   ),
                                 ),
-                              ),
+                              ],
                             ),
-                          );
-                        },
-                      ),
-                      SliverToBoxAdapter(
-                        child: SizedBox(height: bottomInset + 28),
-                      ),
+                          ),
+                        ),
+                        SliverFixedExtentList.builder(
+                          itemExtent: 64,
+                          itemCount: queue.length,
+                          itemBuilder: (context, index) {
+                            final item = queue[index];
+                            final isCurrent = item.id == track.id;
+                            return Padding(
+                              key: Key('now-playing-queue-item-$index'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 2,
+                              ),
+                              child: Material(
+                                color: isCurrent
+                                    ? Colors.white.withValues(alpha: 0.14)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () => widget.onSelectQueueTrack(item),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            8,
+                                          ),
+                                          child: SizedBox(
+                                            width: 44,
+                                            height: 44,
+                                            child: _buildArtworkImage(
+                                              item,
+                                              fit: BoxFit.cover,
+                                              highRes: false,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                item.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 15,
+                                                  fontWeight: isCurrent
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                item.artist,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: Colors.white
+                                                      .withValues(alpha: 0.68),
+                                                  fontSize: 12.5,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        if (isCurrent)
+                                          const Icon(
+                                            Icons.graphic_eq_rounded,
+                                            color: Colors.white,
+                                            size: 20,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        SliverToBoxAdapter(
+                          child: SizedBox(height: bottomInset + 28),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ],

@@ -114,7 +114,7 @@ void main() {
       final badgeRect = tester.getRect(
         find.byKey(const ValueKey('video-live-badge-live1234567')),
       );
-      expect(badgeRect.left - thumbRect.left, closeTo(8, 2));
+      expect(thumbRect.right - badgeRect.right, closeTo(8, 2));
       expect(thumbRect.bottom - badgeRect.bottom, closeTo(8, 2));
     },
   );

@@ -22,6 +22,7 @@ import 'video_watch_pane.dart';
 import 'account_playlist_card.dart';
 import 'channel_page.dart';
 import 'music_discovery_shelf.dart';
+import 'replica_back_button.dart';
 
 enum _SettingsSection { appInfo, display, quality, storage, advanced }
 
@@ -102,7 +103,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _videoExpanded = false;
   bool _videoFullscreen = false;
   bool _inSystemPip = false;
-  bool _videoOnLeft = false;
+  bool _videoOnLeft = true;
+  bool _draggingFromPip = false;
+  bool _draggingFromMusicDock = false;
+  double? _pipWidthOverride;
+  double? _pipPinchStartWidth;
+  bool _pipPinching = false;
+  double? _mediaSwapStartValue;
+  double? _splitSwapStartValue;
+  static const double _musicDockMinWidth = 144.0;
   int _videoOpenGeneration = 0;
   StreamSubscription<bool>? _pipSubscription;
   _MediaWindow _preferredMedia = _MediaWindow.music;
@@ -137,6 +146,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final _watchHistoryFeed = _VideoFeed();
   final Map<String, String> _channelAvatars = {};
   final Set<String> _pendingChannelAvatars = {};
+  final Map<String, ({String url, String title, String? avatar})>
+  _resolvedTrackChannels = {};
+  String? _resolvingChannelVideoId;
   String? _searchQuery;
   Map<String, int> _lastPlayedMs = {};
   String? _selectedPlaylistId;
@@ -206,6 +218,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final _myPageScrollController = ScrollController();
   late final AnimationController _nowPlayingSheetController;
   late final AnimationController _videoSheetController;
+  late final AnimationController _mediaSwapController;
+  late final AnimationController _splitSwapController;
+  final ValueNotifier<bool> _videoOverlayMounted = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _musicOverlayMounted = ValueNotifier<bool>(false);
 
   static const List<({String id, String label})> _videoQualityOptions = [
     (id: 'auto', label: '자동'),
@@ -266,16 +282,27 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       vsync: this,
       duration: const Duration(milliseconds: 280),
       reverseDuration: const Duration(milliseconds: 240),
-    );
+    )..addListener(_syncOverlayMounts);
     _videoSheetController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 280),
       reverseDuration: const Duration(milliseconds: 240),
+    )..addListener(_syncOverlayMounts);
+    _mediaSwapController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+      value: 0.0,
+    );
+    _splitSwapController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+      value: _nowPlayingOnRight ? 1.0 : 0.0,
     );
     _adapters = widget.adapters ?? PlatformAdapters();
     _pipSubscription = _adapters.pipModeStream.listen((inPip) {
       if (!mounted) return;
       setState(() => _inSystemPip = inPip);
+      _syncOverlayMounts();
     });
     _errorReporter = ErrorReporter(core: widget.core);
     _downloadManager = DownloadManager(
@@ -516,8 +543,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _releaseFirstFrame();
     WidgetsBinding.instance.removeObserver(this);
     _pipSubscription?.cancel();
+    _nowPlayingSheetController.removeListener(_syncOverlayMounts);
+    _videoSheetController.removeListener(_syncOverlayMounts);
     _nowPlayingSheetController.dispose();
     _videoSheetController.dispose();
+    _mediaSwapController.dispose();
+    _splitSwapController.dispose();
+    _videoOverlayMounted.dispose();
+    _musicOverlayMounted.dispose();
     _video?.dispose();
     _playback.snapshot.removeListener(_onPlaybackSnapshotChanged);
     unawaited(_playback.dispose());
@@ -611,6 +644,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           }
           if (rawNowPlayingOnRight is bool) {
             _nowPlayingOnRight = rawNowPlayingOnRight;
+            _splitSwapController.value = rawNowPlayingOnRight ? 1.0 : 0.0;
           }
           if (rawUnusedDays != null && rawUnusedDays >= 0) {
             _autoDeleteUnusedDays = rawUnusedDays;
@@ -960,7 +994,39 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     unawaited(_saveCachedPlaylists());
   }
 
-  Future<void> _setNowPlayingOnRight(bool onRight) async {
+  void _syncOverlayMounts() {
+    final videoMounted =
+        _video != null &&
+        !_videoFullscreen &&
+        !_inSystemPip &&
+        (_videoExpanded || _videoSheetController.value > 0.001);
+    if (_videoOverlayMounted.value != videoMounted) {
+      _videoOverlayMounted.value = videoMounted;
+    }
+    final musicMounted =
+        !videoMounted &&
+        (_isNowPlayingOpen || _nowPlayingSheetController.value > 0.001);
+    if (_musicOverlayMounted.value != musicMounted) {
+      _musicOverlayMounted.value = musicMounted;
+    }
+  }
+
+  Future<void> _setNowPlayingOnRight(
+    bool onRight, {
+    bool animate = true,
+  }) async {
+    final target = onRight ? 1.0 : 0.0;
+    if (animate) {
+      unawaited(
+        _splitSwapController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    } else {
+      _splitSwapController.value = target;
+    }
     if (_nowPlayingOnRight == onRight) {
       return;
     }
@@ -1831,10 +1897,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   void _openVideoWindow() {
     _closeNowPlayingSheet();
+    _draggingFromPip = false;
     setState(() {
       _preferredMedia = _MediaWindow.video;
       _videoExpanded = true;
     });
+    _syncOverlayMounts();
     unawaited(
       _videoSheetController.animateTo(
         1.0,
@@ -1846,10 +1914,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   void _minimizeVideoWindow() {
     if (_videoFullscreen) _setVideoFullscreen(false);
+    _draggingFromPip = false;
     setState(() {
       _videoExpanded = false;
       _preferredMedia = _MediaWindow.music;
     });
+    _syncOverlayMounts();
     unawaited(
       _videoSheetController.animateTo(
         0.0,
@@ -1885,16 +1955,24 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (_videoFullscreen) _setVideoFullscreen(false);
     video.dispose();
     _videoSheetController.value = 0.0;
+    _mediaSwapController.value = 0.0;
+    _draggingFromPip = false;
     setState(() {
       _video = null;
       _videoExpanded = false;
       _preferredMedia = _MediaWindow.music;
+      _videoOnLeft = true;
+      _pipWidthOverride = null;
+      _pipPinchStartWidth = null;
+      _pipPinching = false;
     });
+    _syncOverlayMounts();
   }
 
   void _setVideoFullscreen(bool enabled) {
     if (_videoFullscreen == enabled) return;
     setState(() => _videoFullscreen = enabled);
+    _syncOverlayMounts();
     unawaited(_videoAction(() => _adapters.setVideoFullscreen(enabled)));
   }
 
@@ -2027,13 +2105,82 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     String? avatar, {
     int? tabIndex,
   }) {
-    if (!url.startsWith('/channel/')) return;
+    if (!url.startsWith('/')) return;
     FocusManager.instance.primaryFocus?.unfocus();
     final targetTab = tabIndex ?? _tabIndex;
     setState(() {
       final list = _channelStacks.putIfAbsent(targetTab, () => []);
       list.add((url: url, title: title, avatar: avatar));
     });
+  }
+
+  Future<void> _openChannelForTrack(
+    TrackItem track,
+    String? channelAvatar,
+  ) async {
+    final directUrl = track.channelUrl;
+    if (directUrl != null && directUrl.startsWith('/')) {
+      _openChannelPage(directUrl, track.artist, channelAvatar);
+      return;
+    }
+    final cached = _resolvedTrackChannels[track.id];
+    if (cached != null) {
+      _openChannelPage(
+        cached.url,
+        cached.title,
+        cached.avatar ?? channelAvatar,
+      );
+      return;
+    }
+    if (track.id.isEmpty || _resolvingChannelVideoId == track.id) return;
+    final targetTab = _tabIndex;
+    _resolvingChannelVideoId = track.id;
+    try {
+      final data = await widget.core.invoke({
+        'op': 'video_details',
+        'video_id': track.id,
+      });
+      if (!mounted) return;
+      final rawUrl = (data['channel_url'] as String?)?.trim() ?? '';
+      final rawId = (data['channel_id'] as String?)?.trim() ?? '';
+      final resolvedUrl = rawUrl.startsWith('/')
+          ? rawUrl
+          : rawId.isNotEmpty
+          ? '/channel/$rawId'
+          : '';
+      if (resolvedUrl.isEmpty) {
+        _showSnack('채널 정보를 찾을 수 없습니다.');
+        return;
+      }
+      final resolvedTitle =
+          (data['channel_title'] as String?)?.trim().isNotEmpty == true
+          ? (data['channel_title'] as String).trim()
+          : track.artist;
+      final rawAvatar = (data['avatar'] as String?)?.trim();
+      final resolvedAvatar = rawAvatar != null && rawAvatar.isNotEmpty
+          ? rawAvatar
+          : channelAvatar;
+      _resolvedTrackChannels[track.id] = (
+        url: resolvedUrl,
+        title: resolvedTitle,
+        avatar: resolvedAvatar,
+      );
+      if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
+        _channelAvatars[resolvedUrl] = resolvedAvatar;
+      }
+      _openChannelPage(
+        resolvedUrl,
+        resolvedTitle,
+        resolvedAvatar,
+        tabIndex: targetTab,
+      );
+    } catch (_) {
+      if (mounted) _showSnack('채널 정보를 불러오지 못했습니다.');
+    } finally {
+      if (_resolvingChannelVideoId == track.id) {
+        _resolvingChannelVideoId = null;
+      }
+    }
   }
 
   Future<void> _toggleSubscriptionForChannel(String channelId) async {
@@ -2382,21 +2529,51 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (_activeTrack == null) {
       return;
     }
+    _draggingFromMusicDock = false;
     setState(() {
       _preferredMedia = _MediaWindow.music;
       _videoExpanded = false;
       _isNowPlayingOpen = !split;
     });
+    _syncOverlayMounts();
     if (!split) unawaited(_nowPlayingSheetController.forward());
   }
 
   void _closeNowPlayingSheet() {
+    _draggingFromMusicDock = false;
     if ((!_isNowPlayingOpen && _nowPlayingSheetController.value == 0) ||
         !mounted) {
       return;
     }
     setState(() => _isNowPlayingOpen = false);
+    _syncOverlayMounts();
     unawaited(_nowPlayingSheetController.reverse());
+  }
+
+  void _dismissMusicDock() {
+    _closeNowPlayingSheet();
+    unawaited(_playback.pauseForVideo());
+    setState(() => _musicDockDismissed = true);
+  }
+
+  void _onNowPlayingDragDismissUpdate(double dragDy) {
+    final h = MediaQuery.sizeOf(context).height;
+    if (h <= 0) return;
+    _nowPlayingSheetController.value = (1.0 - dragDy / h).clamp(0.0, 1.0);
+  }
+
+  void _onNowPlayingDragDismissEnd(double velocity) {
+    if (_nowPlayingSheetController.value < 0.88 || velocity > 280) {
+      _closeNowPlayingSheet();
+    } else {
+      unawaited(
+        _nowPlayingSheetController.animateTo(
+          1.0,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
   }
 
   Widget _buildMusicPlaybackPane(
@@ -2465,6 +2642,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       onSetVolume: _adapters.setMediaVolume,
       volumeStream: _adapters.mediaVolumeStream,
       onClose: allowDismiss ? _closeNowPlayingSheet : null,
+      onDragDismissUpdate: allowDismiss ? _onNowPlayingDragDismissUpdate : null,
+      onDragDismissEnd: allowDismiss ? _onNowPlayingDragDismissEnd : null,
       allowDismiss: allowDismiss,
       onOpenTrackMenu: (anchorContext, track) async {
         final action = await _showContextMenu(anchorContext, [
@@ -4488,21 +4667,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 fit: StackFit.expand,
                 children: [
                   if (isSplitMode)
-                    Stack(
-                      children: [
-                        AnimatedPositioned(
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOutCubic,
-                          top: 0,
-                          bottom: 0,
-                          left: _nowPlayingOnRight
-                              ? 0.0
-                              : splitPlayerWidth + splitCenterGap,
-                          width: splitWorkspaceWidth,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(
-                              nowPlayingSplitRadius,
-                            ),
+                    Builder(
+                      builder: (context) {
+                        final splitTravel = (splitPlayerWidth + splitCenterGap)
+                            .clamp(120.0, double.infinity);
+                        final splitWorkspacePane = ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            nowPlayingSplitRadius,
+                          ),
+                          child: RepaintBoundary(
                             child: ColoredBox(
                               color: Theme.of(context).scaffoldBackgroundColor,
                               child: Stack(
@@ -4541,11 +4714,63 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                                     )
                                                   : _buildBottomNavStrip(
                                                       context,
-                                                      onSwipe: (_) => unawaited(
-                                                        _setNowPlayingOnRight(
-                                                          !_nowPlayingOnRight,
-                                                        ),
-                                                      ),
+                                                      onHorizontalDragStart: () {
+                                                        _splitSwapStartValue =
+                                                            _splitSwapController
+                                                                .value;
+                                                      },
+                                                      onHorizontalDragUpdate: (dx) {
+                                                        final start =
+                                                            _splitSwapStartValue ??
+                                                            (_nowPlayingOnRight
+                                                                ? 1.0
+                                                                : 0.0);
+                                                        _splitSwapController
+                                                                .value =
+                                                            (start -
+                                                                    dx /
+                                                                        splitTravel)
+                                                                .clamp(
+                                                                  0.0,
+                                                                  1.0,
+                                                                );
+                                                      },
+                                                      onHorizontalDragEnd: (distance, velocity) {
+                                                        final start =
+                                                            _splitSwapStartValue ??
+                                                            (_nowPlayingOnRight
+                                                                ? 1.0
+                                                                : 0.0);
+                                                        _splitSwapStartValue =
+                                                            null;
+                                                        final startRight =
+                                                            start >= 0.5;
+                                                        final movedEnough =
+                                                            (_splitSwapController
+                                                                        .value -
+                                                                    (startRight
+                                                                        ? 1.0
+                                                                        : 0.0))
+                                                                .abs() >
+                                                            0.22;
+                                                        final flickedRight =
+                                                            velocity >= 220 &&
+                                                            startRight;
+                                                        final flickedLeft =
+                                                            velocity <= -220 &&
+                                                            !startRight;
+                                                        final targetRight =
+                                                            (movedEnough ||
+                                                                flickedRight ||
+                                                                flickedLeft)
+                                                            ? !startRight
+                                                            : startRight;
+                                                        unawaited(
+                                                          _setNowPlayingOnRight(
+                                                            targetRight,
+                                                          ),
+                                                        );
+                                                      },
                                                     ),
                                             ),
                                           ],
@@ -4557,78 +4782,97 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                               ),
                             ),
                           ),
-                        ),
-                        AnimatedPositioned(
-                          key: const Key('unfolded-now-playing-pane'),
-                          duration: const Duration(milliseconds: 280),
-                          curve: Curves.easeOutCubic,
-                          top: 0,
-                          bottom: 0,
-                          left: _nowPlayingOnRight
-                              ? splitWorkspaceWidth + splitCenterGap
-                              : 0.0,
-                          width: splitPlayerWidth,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(
-                              nowPlayingSplitRadius,
-                            ),
-                            child: RepaintBoundary(
-                              child: showVideoWindow
-                                  ? _buildVideoWindow(context, video)
-                                  : _buildMusicPlaybackPane(
-                                      context,
-                                      allowDismiss: false,
-                                    ),
-                            ),
+                        );
+                        final splitPlayerPane = ClipRRect(
+                          borderRadius: BorderRadius.circular(
+                            nowPlayingSplitRadius,
                           ),
-                        ),
-                      ],
+                          child: RepaintBoundary(
+                            child: showVideoWindow
+                                ? _buildVideoWindow(context, video)
+                                : _buildMusicPlaybackPane(
+                                    context,
+                                    allowDismiss: false,
+                                  ),
+                          ),
+                        );
+                        return AnimatedBuilder(
+                          animation: _splitSwapController,
+                          builder: (context, _) {
+                            final t = _splitSwapController.value;
+                            final workspaceLeft = ui.lerpDouble(
+                              splitPlayerWidth + splitCenterGap,
+                              0.0,
+                              t,
+                            )!;
+                            final playerLeft = ui.lerpDouble(
+                              0.0,
+                              splitWorkspaceWidth + splitCenterGap,
+                              t,
+                            )!;
+                            return Stack(
+                              children: [
+                                Positioned(
+                                  top: 0,
+                                  bottom: 0,
+                                  left: workspaceLeft,
+                                  width: splitWorkspaceWidth,
+                                  child: splitWorkspacePane,
+                                ),
+                                Positioned(
+                                  key: const Key('unfolded-now-playing-pane'),
+                                  top: 0,
+                                  bottom: 0,
+                                  left: playerLeft,
+                                  width: splitPlayerWidth,
+                                  child: splitPlayerPane,
+                                ),
+                              ],
+                            );
+                          },
+                        );
+                      },
                     )
                   else
-                    AnimatedBuilder(
-                      animation: Listenable.merge([
-                        _nowPlayingSheetController,
-                        _videoSheetController,
-                      ]),
-                      builder: (context, _) {
-                        final nowPlayingT = Curves.easeOutCubic.transform(
-                          _nowPlayingSheetController.value,
-                        );
-                        final videoSheetT = video == null
-                            ? 0.0
-                            : _videoSheetController.value;
-                        final isVideoWindowVisible =
-                            video != null &&
-                            !_videoFullscreen &&
-                            !_inSystemPip &&
-                            (showVideoWindow || videoSheetT > 0.001);
-                        final isFullscreenNowPlaying =
-                            !isVideoWindowVisible && nowPlayingT > 0.001;
-                        final activeVideoT = isVideoWindowVisible
-                            ? videoSheetT
-                            : 0.0;
-                        final overlayT = nowPlayingT > activeVideoT
-                            ? nowPlayingT
-                            : activeVideoT;
-                        final dockOffsetY = overlayT * 1.15;
-                        final dockOpacity = (1.0 - overlayT * 1.25).clamp(
-                          0.0,
-                          1.0,
-                        );
-                        Widget wrapDock(Widget child) => IgnorePointer(
-                          ignoring: overlayT > 0.05,
-                          child: Opacity(
-                            opacity: dockOpacity,
-                            child: FractionalTranslation(
-                              translation: Offset(0, dockOffsetY),
-                              child: child,
-                            ),
-                          ),
+                    Builder(
+                      builder: (context) {
+                        final overlayListenable = Listenable.merge([
+                          _nowPlayingSheetController,
+                          _videoSheetController,
+                        ]);
+                        Widget wrapDock(Widget child) => AnimatedBuilder(
+                          animation: overlayListenable,
+                          child: RepaintBoundary(child: child),
+                          builder: (context, cachedChild) {
+                            final nowPlayingT =
+                                _nowPlayingSheetController.value;
+                            final videoSheetT = video == null
+                                ? 0.0
+                                : _videoSheetController.value;
+                            final overlayT = nowPlayingT > videoSheetT
+                                ? nowPlayingT
+                                : videoSheetT;
+                            final ignoring =
+                                overlayT > 0.05 &&
+                                !_draggingFromPip &&
+                                !_draggingFromMusicDock;
+                            return IgnorePointer(
+                              ignoring: ignoring,
+                              child: FractionalTranslation(
+                                translation: Offset(0, overlayT * 1.15),
+                                child: cachedChild,
+                              ),
+                            );
+                          },
                         );
 
                         return Stack(
                           children: [
-                            Positioned.fill(child: mainWorkspaceContent),
+                            Positioned.fill(
+                              child: RepaintBoundary(
+                                child: mainWorkspaceContent,
+                              ),
+                            ),
                             if (isWideLandscape) ...[
                               Positioned(
                                 left: 14,
@@ -4675,13 +4919,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                       padding: const EdgeInsets.only(
                                         bottom: 10,
                                       ),
-                                      child: _buildMediaDock(
-                                        context,
-                                        showVideoWindow: isVideoWindowVisible,
-                                        aboveTabs: false,
-                                        showEmptyMusic:
-                                            !_musicDockDismissed &&
-                                            !_isEditingPlaylist,
+                                      child: ValueListenableBuilder<bool>(
+                                        valueListenable: _videoOverlayMounted,
+                                        builder:
+                                            (context, videoOverlayVisible, _) =>
+                                                _buildMediaDock(
+                                                  context,
+                                                  showVideoWindow:
+                                                      videoOverlayVisible,
+                                                  aboveTabs: false,
+                                                  showEmptyMusic:
+                                                      !_musicDockDismissed &&
+                                                      !_isEditingPlaylist,
+                                                ),
                                       ),
                                     ),
                                   ),
@@ -4709,10 +4959,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                             ),
                                             const SizedBox(height: 12),
                                           ],
-                                          _buildMediaDock(
-                                            context,
-                                            showVideoWindow:
-                                                isVideoWindowVisible,
+                                          ValueListenableBuilder<bool>(
+                                            valueListenable:
+                                                _videoOverlayMounted,
+                                            builder:
+                                                (
+                                                  context,
+                                                  videoOverlayVisible,
+                                                  _,
+                                                ) => _buildMediaDock(
+                                                  context,
+                                                  showVideoWindow:
+                                                      videoOverlayVisible,
+                                                ),
                                           ),
                                           _slideDock(
                                             _tabIndex == 1 && _isEditingPlaylist
@@ -4727,29 +4986,67 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                   ),
                                 ),
                               ),
-                            if (isVideoWindowVisible)
-                              Positioned.fill(
-                                child: FractionalTranslation(
-                                  translation: Offset(0, 1.0 - videoSheetT),
-                                  child: BlockSemantics(
-                                    child: RepaintBoundary(
-                                      child: _buildVideoWindow(context, video),
+                            ValueListenableBuilder<bool>(
+                              valueListenable: _videoOverlayMounted,
+                              builder: (context, visible, _) {
+                                if (!visible ||
+                                    video == null ||
+                                    _videoFullscreen ||
+                                    _inSystemPip) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Positioned.fill(
+                                  child: AnimatedBuilder(
+                                    animation: _videoSheetController,
+                                    child: BlockSemantics(
+                                      child: RepaintBoundary(
+                                        child: _buildVideoWindow(
+                                          context,
+                                          video,
+                                        ),
+                                      ),
                                     ),
+                                    builder: (context, cachedChild) =>
+                                        FractionalTranslation(
+                                          translation: Offset(
+                                            0,
+                                            1.0 - _videoSheetController.value,
+                                          ),
+                                          child: cachedChild,
+                                        ),
                                   ),
-                                ),
-                              )
-                            else if (isFullscreenNowPlaying)
-                              Positioned.fill(
-                                child: FractionalTranslation(
-                                  key: const Key(
-                                    'fullscreen-now-playing-overlay',
+                                );
+                              },
+                            ),
+                            ValueListenableBuilder<bool>(
+                              valueListenable: _musicOverlayMounted,
+                              builder: (context, visible, _) {
+                                if (!visible) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Positioned.fill(
+                                  child: AnimatedBuilder(
+                                    animation: _nowPlayingSheetController,
+                                    child: RepaintBoundary(
+                                      child: _buildMusicPlaybackPane(context),
+                                    ),
+                                    builder: (context, cachedChild) =>
+                                        FractionalTranslation(
+                                          key: const Key(
+                                            'fullscreen-now-playing-overlay',
+                                          ),
+                                          translation: Offset(
+                                            0,
+                                            1.0 -
+                                                _nowPlayingSheetController
+                                                    .value,
+                                          ),
+                                          child: cachedChild,
+                                        ),
                                   ),
-                                  translation: Offset(0, 1.0 - nowPlayingT),
-                                  child: RepaintBoundary(
-                                    child: _buildMusicPlaybackPane(context),
-                                  ),
-                                ),
-                              ),
+                                );
+                              },
+                            ),
                           ],
                         );
                       },
@@ -4810,7 +5107,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           : sideBySide
           ? size.width / 2
           : size.width;
-      final mediaHeight = ((dockWidth - 36) / 2 * 9 / 16).clamp(62.0, 260.0);
+      final defaultPipWidth = (dockWidth - 36) / 2;
+      final pipWidth = (_pipWidthOverride ?? defaultPipWidth).clamp(
+        defaultPipWidth,
+        (dockWidth - 28).clamp(defaultPipWidth, double.infinity),
+      );
+      final mediaHeight = (pipWidth * 9 / 16).clamp(62.0, 420.0);
       return (sideBySide ? 35 : 102) + mediaHeight;
     }
     return _hasMusicDock && (!split || showVideoWindow) ? 166 : 96;
@@ -4823,7 +5125,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     bool showEmptyMusic = false,
     bool aboveTabs = true,
   }) {
-    final video = showVideoWindow || _videoFullscreen || _inSystemPip
+    final video =
+        (showVideoWindow && !_draggingFromPip) ||
+            _videoFullscreen ||
+            _inSystemPip
         ? null
         : _video;
     final isEditing = _tabIndex == 1 && _isEditingPlaylist;
@@ -4837,7 +5142,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
     void swapFromVideo(double direction) {
       if ((direction > 0) == _videoOnLeft) {
-        setState(() => _videoOnLeft = !_videoOnLeft);
+        final nextLeft = !_videoOnLeft;
+        setState(() => _videoOnLeft = nextLeft);
+        unawaited(
+          _mediaSwapController.animateTo(
+            nextLeft ? 0.0 : 1.0,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+          ),
+        );
       }
     }
 
@@ -4845,86 +5158,192 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       padding: EdgeInsets.only(bottom: aboveTabs ? 5 : 0),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final musicDock = _buildMiniPlayerCard(
-            context,
-            compact: video != null,
-            split: split,
-            onSwipe: video == null
-                ? null
-                : (direction) => swapFromVideo(-direction),
+          const gap = 8.0;
+          final minPipWidth = (constraints.maxWidth - gap) / 2;
+          final maxPipWidth = music
+              ? (constraints.maxWidth - gap - _musicDockMinWidth).clamp(
+                  minPipWidth,
+                  constraints.maxWidth,
+                )
+              : constraints.maxWidth;
+          final pipWidth = (_pipWidthOverride ?? minPipWidth).clamp(
+            minPipWidth,
+            maxPipWidth,
+          );
+          final musicWidth = (constraints.maxWidth - gap - pipWidth).clamp(
+            _musicDockMinWidth,
+            constraints.maxWidth,
+          );
+          final swapTravel = (musicWidth + gap).clamp(60.0, double.infinity);
+
+          void onMediaDragStart() {
+            _mediaSwapStartValue = _mediaSwapController.value;
+          }
+
+          void onMediaDragUpdate(double dx, {required bool fromVideo}) {
+            final start = _mediaSwapStartValue ?? (_videoOnLeft ? 0.0 : 1.0);
+            final signedDx = fromVideo ? dx : -dx;
+            _mediaSwapController.value = (start + signedDx / swapTravel).clamp(
+              0.0,
+              1.0,
+            );
+          }
+
+          void onMediaDragEnd(
+            double distance,
+            double velocity, {
+            required bool fromVideo,
+          }) {
+            final start = _mediaSwapStartValue ?? (_videoOnLeft ? 0.0 : 1.0);
+            _mediaSwapStartValue = null;
+            final startOnLeft = start < 0.5;
+            final signedVelocity = fromVideo ? velocity : -velocity;
+            final movedEnough =
+                (_mediaSwapController.value - (startOnLeft ? 0.0 : 1.0)).abs() >
+                0.22;
+            final flickedToRight = signedVelocity >= 220 && startOnLeft;
+            final flickedToLeft = signedVelocity <= -220 && !startOnLeft;
+            final nextOnLeft = (movedEnough || flickedToRight || flickedToLeft)
+                ? !startOnLeft
+                : startOnLeft;
+            if (nextOnLeft != _videoOnLeft) {
+              setState(() => _videoOnLeft = nextOnLeft);
+            }
+            unawaited(
+              _mediaSwapController.animateTo(
+                nextOnLeft ? 0.0 : 1.0,
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+              ),
+            );
+          }
+
+          final musicDock = RepaintBoundary(
+            child: _buildMiniPlayerCard(
+              context,
+              compact: video != null,
+              split: split,
+              onHorizontalDragStart: video == null ? null : onMediaDragStart,
+              onHorizontalDragUpdate: video == null
+                  ? null
+                  : (dx) => onMediaDragUpdate(dx, fromVideo: false),
+              onHorizontalDragEnd: video == null
+                  ? null
+                  : (distance, velocity) =>
+                        onMediaDragEnd(distance, velocity, fromVideo: false),
+            ),
           );
           if (video == null) return musicDock;
 
-          final pip = _VideoPictureInPicture(
-            session: video,
-            surface: InlineVideoSurface(key: _videoSurfaceKey, session: video),
-            onOpen: _openVideoWindow,
-            onClose: _closeVideo,
-            onSwipe: music ? swapFromVideo : null,
-            onDragOpenUpdate: split
-                ? null
-                : (dy) {
-                    if (dy < 0) {
-                      final h = MediaQuery.sizeOf(context).height;
-                      if (h > 0) {
-                        _videoSheetController.value = (-dy / h).clamp(0.0, 1.0);
+          final pipSurface = showVideoWindow
+              ? const ColoredBox(color: Colors.black)
+              : InlineVideoSurface(key: _videoSurfaceKey, session: video);
+          final pip = RepaintBoundary(
+            child: _VideoPictureInPicture(
+              session: video,
+              surface: pipSurface,
+              onOpen: _openVideoWindow,
+              onClose: _closeVideo,
+              onSwipe: music ? null : swapFromVideo,
+              onHorizontalDragStart: music ? onMediaDragStart : null,
+              onHorizontalDragUpdate: music
+                  ? (dx) => onMediaDragUpdate(dx, fromVideo: true)
+                  : null,
+              onHorizontalDragEnd: music
+                  ? (distance, velocity) =>
+                        onMediaDragEnd(distance, velocity, fromVideo: true)
+                  : null,
+              onPinchStart: () {
+                _pipPinchStartWidth = pipWidth;
+                if (!_pipPinching) {
+                  setState(() => _pipPinching = true);
+                }
+              },
+              onPinchUpdate: (scale) {
+                final startWidth = _pipPinchStartWidth ?? pipWidth;
+                final next = (startWidth * scale).clamp(
+                  minPipWidth,
+                  maxPipWidth,
+                );
+                setState(() {
+                  _pipPinching = true;
+                  _pipWidthOverride = next;
+                });
+              },
+              onPinchEnd: () {
+                _pipPinchStartWidth = null;
+                if (_pipPinching) {
+                  setState(() => _pipPinching = false);
+                }
+              },
+              onDragOpenUpdate: split
+                  ? null
+                  : (dy) {
+                      if (dy < 0) {
+                        _draggingFromPip = true;
+                        final h = MediaQuery.sizeOf(context).height;
+                        if (h > 0) {
+                          _videoSheetController.value = (-dy / h).clamp(
+                            0.0,
+                            1.0,
+                          );
+                        }
                       }
-                    }
-                  },
-            onDragOpenEnd: split
-                ? null
-                : (distance, velocity) {
-                    if (_videoSheetController.value > 0.0) {
-                      if (distance <= -30 ||
-                          _videoSheetController.value > 0.06 ||
-                          velocity < -220) {
-                        _openVideoWindow();
-                      } else {
-                        _minimizeVideoWindow();
+                    },
+              onDragOpenEnd: split
+                  ? null
+                  : (distance, velocity) {
+                      _draggingFromPip = false;
+                      if (_videoSheetController.value > 0.0) {
+                        if (distance <= -30 ||
+                            _videoSheetController.value > 0.06 ||
+                            velocity < -220) {
+                          _openVideoWindow();
+                        } else {
+                          _minimizeVideoWindow();
+                        }
+                      } else if (distance >= 30 || velocity >= 220) {
+                        _closeVideo();
                       }
-                    } else if (distance >= 30 || velocity >= 220) {
-                      _closeVideo();
-                    }
-                  },
+                    },
+            ),
           );
           if (!music) {
             return Align(
               alignment: _videoOnLeft
                   ? Alignment.bottomLeft
                   : Alignment.bottomRight,
-              child: SizedBox(
-                width: (constraints.maxWidth - 8) / 2,
-                child: pip,
-              ),
+              child: SizedBox(width: pipWidth, child: pip),
             );
           }
-          const gap = 8.0;
-          final width = (constraints.maxWidth - gap) / 2;
-          final opposite = width + gap;
           return SizedBox(
-            height: (width * 9 / 16).clamp(_dockHeight, double.infinity),
-            child: Stack(
-              key: const Key('paired-media-dock'),
-              children: [
-                AnimatedPositioned(
-                  key: const Key('paired-music-position'),
-                  duration: const Duration(milliseconds: 280),
-                  curve: Curves.easeOutCubic,
-                  left: _videoOnLeft ? opposite : 0,
-                  width: width,
-                  bottom: 0,
-                  child: musicDock,
-                ),
-                AnimatedPositioned(
-                  key: const Key('paired-video-position'),
-                  duration: const Duration(milliseconds: 280),
-                  curve: Curves.easeOutCubic,
-                  left: _videoOnLeft ? 0 : opposite,
-                  width: width,
-                  bottom: 0,
-                  child: pip,
-                ),
-              ],
+            height: (pipWidth * 9 / 16).clamp(_dockHeight, double.infinity),
+            child: AnimatedBuilder(
+              animation: _mediaSwapController,
+              builder: (context, _) {
+                final t = _mediaSwapController.value;
+                final pipLeft = ui.lerpDouble(0.0, musicWidth + gap, t)!;
+                final musicLeft = ui.lerpDouble(pipWidth + gap, 0.0, t)!;
+                return Stack(
+                  key: const Key('paired-media-dock'),
+                  children: [
+                    Positioned(
+                      key: const Key('paired-music-position'),
+                      left: musicLeft,
+                      width: musicWidth,
+                      bottom: 0,
+                      child: musicDock,
+                    ),
+                    Positioned(
+                      key: const Key('paired-video-position'),
+                      left: pipLeft,
+                      width: pipWidth,
+                      bottom: 0,
+                      child: pip,
+                    ),
+                  ],
+                );
+              },
             ),
           );
         },
@@ -4995,6 +5414,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Widget _buildBottomNavStrip(
     BuildContext context, {
     ValueChanged<double>? onSwipe,
+    VoidCallback? onHorizontalDragStart,
+    ValueChanged<double>? onHorizontalDragUpdate,
+    void Function(double distance, double velocity)? onHorizontalDragEnd,
   }) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
@@ -5068,9 +5490,20 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         ],
       ),
     );
-    return onSwipe == null
+    final hasHorizontalDrag =
+        onSwipe != null ||
+        onHorizontalDragStart != null ||
+        onHorizontalDragUpdate != null ||
+        onHorizontalDragEnd != null;
+    return !hasHorizontalDrag
         ? dock
-        : _HorizontalSwipeArea(onSwipe: onSwipe, child: dock);
+        : _HorizontalSwipeArea(
+            onSwipe: onSwipe,
+            onDragStart: onHorizontalDragStart,
+            onDragUpdate: onHorizontalDragUpdate,
+            onDragEnd: onHorizontalDragEnd,
+            child: dock,
+          );
   }
 
   Widget _buildMyPageCircleDock({
@@ -5489,10 +5922,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         context,
         Theme.of(context),
         playlist.title,
-        leading: IconButton(
+        leading: ReplicaBackButton(
           tooltip: '뒤로',
           onPressed: _closeAccountPlaylist,
-          icon: const Icon(Icons.arrow_back_rounded),
         ),
       ),
     ),
@@ -5770,10 +6202,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     context,
     Theme.of(context),
     '시청 기록',
-    leading: IconButton(
+    leading: ReplicaBackButton(
       tooltip: '뒤로',
       onPressed: () => setState(() => _showWatchHistory = false),
-      icon: const Icon(Icons.arrow_back_rounded),
     ),
   );
 
@@ -5838,10 +6269,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           context,
           theme,
           '고급',
-          leading: IconButton(
+          leading: ReplicaBackButton(
             tooltip: '뒤로',
             onPressed: () => setState(() => _settingsSection = null),
-            icon: const Icon(Icons.arrow_back_rounded),
           ),
         ),
         Expanded(
@@ -5936,9 +6366,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           context,
           theme,
           '설정',
-          leading: IconButton(
+          leading: ReplicaBackButton(
             tooltip: '뒤로',
-            icon: const Icon(Icons.arrow_back_rounded),
             onPressed: () => setState(() => _showSettings = false),
           ),
         ),
@@ -5974,9 +6403,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           context,
           theme,
           title,
-          leading: IconButton(
+          leading: ReplicaBackButton(
             tooltip: '뒤로',
-            icon: const Icon(Icons.arrow_back_rounded),
             onPressed: () => setState(() => _settingsSection = null),
           ),
         ),
@@ -6517,10 +6945,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             context,
             theme,
             '모든 구독 채널',
-            leading: IconButton(
+            leading: ReplicaBackButton(
               key: const Key('all-subscriptions-back'),
               tooltip: '뒤로',
-              icon: const Icon(Icons.arrow_back_rounded),
               onPressed: () => setState(() => _showAllSubscriptions = false),
             ),
           ),
@@ -6597,10 +7024,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               selectedChannel?.title ?? '구독',
               leading: selectedChannel == null
                   ? null
-                  : IconButton(
+                  : ReplicaBackButton(
                       key: const Key('subscriptions-channel-back'),
                       tooltip: '전체 구독으로 돌아가기',
-                      icon: const Icon(Icons.arrow_back_rounded),
                       onPressed: () =>
                           setState(() => _selectedSubscriptionChannel = null),
                     ),
@@ -6892,15 +7318,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             line1: track.videoLine1,
             line2: track.videoLine2,
             onTap: () => _openSearchVideo(track),
-            onChannelTap:
-                track.channelUrl != null &&
-                    track.channelUrl!.startsWith('/channel/')
-                ? () => _openChannelPage(
-                    track.channelUrl!,
-                    track.artist,
-                    channelAvatar,
-                  )
-                : null,
+            onChannelTap: () =>
+                unawaited(_openChannelForTrack(track, channelAvatar)),
             trailing: _isTrackDownloading(track.id)
                 ? _buildTrackDownloadProgressIndicator(track.id)
                 : _buildTrackContextMenuButton(
@@ -7021,10 +7440,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               context,
               theme,
               '음악 재생목록',
-              leading: IconButton(
+              leading: ReplicaBackButton(
                 tooltip: '뒤로',
                 onPressed: () => setState(() => _showAllPlaylists = false),
-                icon: const Icon(Icons.arrow_back_rounded),
               ),
             ),
             Expanded(
@@ -7284,10 +7702,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               context,
               Theme.of(context),
               playlist.title,
-              leading: IconButton(
+              leading: ReplicaBackButton(
                 tooltip: '뒤로',
                 onPressed: _closeMusicPlaylist,
-                icon: const Icon(Icons.arrow_back_rounded),
               ),
             );
           }
@@ -8403,13 +8820,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 container: true,
                 child: Row(
                   children: [
-                    _DockCircleButton(
+                    ReplicaBackButton(
                       key: const Key('detail-back-button'),
                       tooltip: '뒤로가기',
-                      icon: Icons.chevron_left_rounded,
-                      iconColor: replicaAccentColor,
-                      size: 42,
-                      iconSize: 26,
                       onPressed: _isEditingPlaylist
                           ? (_isSavingPlaylistEdit
                                 ? null
@@ -8447,6 +8860,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     required bool compact,
     required bool split,
     ValueChanged<double>? onSwipe,
+    VoidCallback? onHorizontalDragStart,
+    ValueChanged<double>? onHorizontalDragUpdate,
+    void Function(double distance, double velocity)? onHorizontalDragEnd,
   }) {
     final track = _hasMusicDock ? _activeTrack : null;
     final theme = Theme.of(context);
@@ -8480,14 +8896,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               if (direction < 0) {
                 open();
               } else {
-                _closeNowPlayingSheet();
-                setState(() => _musicDockDismissed = true);
+                _dismissMusicDock();
               }
             },
       onDragUpdate: track == null || split
           ? null
           : (dy) {
               if (dy < 0) {
+                _draggingFromMusicDock = true;
                 final h = MediaQuery.sizeOf(context).height;
                 if (h > 0) {
                   _nowPlayingSheetController.value = (-dy / h).clamp(0.0, 1.0);
@@ -8497,6 +8913,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       onDragEnd: track == null || split
           ? null
           : (distance, velocity) {
+              _draggingFromMusicDock = false;
               if (_nowPlayingSheetController.value > 0.0) {
                 if (distance <= -30 ||
                     _nowPlayingSheetController.value > 0.06 ||
@@ -8512,8 +8929,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   );
                 }
               } else if (distance >= 30 || velocity >= 220) {
-                _closeNowPlayingSheet();
-                setState(() => _musicDockDismissed = true);
+                _dismissMusicDock();
               }
             },
       child: _FloatingDockCapsule(
@@ -8530,12 +8946,26 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 const cover = 40.0;
                 const padding = 10.0;
                 const skipSize = 40.0;
-                const nextThreshold = padding * 2 + cover + 44 + skipSize;
+                const playSize = 44.0;
+                const nextThreshold = padding * 2 + cover + playSize + skipSize;
                 final showNext =
                     !compact || constraints.maxWidth >= nextThreshold;
                 final showPrevious =
                     !compact ||
-                    constraints.maxWidth >= nextThreshold + skipSize;
+                    constraints.maxWidth >= nextThreshold + skipSize + 48;
+                final fixedWidth =
+                    padding * 2 +
+                    cover +
+                    playSize +
+                    (showNext ? skipSize : 0) +
+                    (showPrevious ? skipSize : 0);
+                final textBudget = (constraints.maxWidth - fixedWidth).clamp(
+                  0.0,
+                  double.infinity,
+                );
+                final textLeadingGap = textBudget >= 24
+                    ? 12.0
+                    : (textBudget >= 8 ? 6.0 : 0.0);
                 return Padding(
                   padding: EdgeInsets.symmetric(horizontal: padding),
                   child: Row(
@@ -8557,50 +8987,45 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                             color: disabledColor,
                           ),
                         ),
-                      if (!compact) const SizedBox(width: 12),
-                      if (compact)
-                        const Spacer()
-                      else
-                        Expanded(
-                          child: track == null
-                              ? Text(
-                                  '재생 중인 곡 없음',
-                                  key: const Key('mini-player-empty-label'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodyMedium,
-                                )
-                              : Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      track.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            fontSize: 14.5,
-                                            fontWeight: FontWeight.w700,
-                                          ),
+                      if (textLeadingGap > 0) SizedBox(width: textLeadingGap),
+                      Expanded(
+                        child: textBudget - textLeadingGap < 4
+                            ? const SizedBox.shrink()
+                            : track == null
+                            ? Text(
+                                '재생 중인 곡 없음',
+                                key: const Key('mini-player-empty-label'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium,
+                              )
+                            : Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    track.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w700,
                                     ),
-                                    Text(
-                                      _isDownloadingTrack
-                                          ? '${track.artist} • 다운로드 중...'
-                                          : track.artist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            fontSize: 12.5,
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
+                                  ),
+                                  Text(
+                                    _isDownloadingTrack
+                                        ? '${track.artist} • 다운로드 중...'
+                                        : track.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontSize: 12.5,
+                                      color: theme.colorScheme.onSurfaceVariant,
                                     ),
-                                  ],
-                                ),
-                        ),
+                                  ),
+                                ],
+                              ),
+                      ),
                       if (showPrevious) skip(next: false, size: skipSize),
                       CossIconButton(
                         key: const Key('mini-player-toggle'),
@@ -8623,9 +9048,20 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         ),
       ),
     );
-    return onSwipe == null
+    final hasHorizontalDrag =
+        onSwipe != null ||
+        onHorizontalDragStart != null ||
+        onHorizontalDragUpdate != null ||
+        onHorizontalDragEnd != null;
+    return !hasHorizontalDrag
         ? dock
-        : _HorizontalSwipeArea(onSwipe: onSwipe, child: dock);
+        : _HorizontalSwipeArea(
+            onSwipe: onSwipe,
+            onDragStart: onHorizontalDragStart,
+            onDragUpdate: onHorizontalDragUpdate,
+            onDragEnd: onHorizontalDragEnd,
+            child: dock,
+          );
   }
 }
 
@@ -8674,15 +9110,21 @@ class _VideoFeed {
   }
 }
 
-class _VideoPictureInPicture extends StatelessWidget {
+class _VideoPictureInPicture extends StatefulWidget {
   const _VideoPictureInPicture({
     required this.session,
     required this.surface,
     required this.onOpen,
     required this.onClose,
     this.onSwipe,
+    this.onHorizontalDragStart,
+    this.onHorizontalDragUpdate,
+    this.onHorizontalDragEnd,
     this.onDragOpenUpdate,
     this.onDragOpenEnd,
+    this.onPinchStart,
+    this.onPinchUpdate,
+    this.onPinchEnd,
   });
 
   final VideoWatchSession session;
@@ -8690,22 +9132,84 @@ class _VideoPictureInPicture extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onClose;
   final ValueChanged<double>? onSwipe;
+  final VoidCallback? onHorizontalDragStart;
+  final ValueChanged<double>? onHorizontalDragUpdate;
+  final void Function(double distance, double velocity)? onHorizontalDragEnd;
   final ValueChanged<double>? onDragOpenUpdate;
   final void Function(double distance, double velocity)? onDragOpenEnd;
+  final VoidCallback? onPinchStart;
+  final ValueChanged<double>? onPinchUpdate;
+  final VoidCallback? onPinchEnd;
+
+  @override
+  State<_VideoPictureInPicture> createState() => _VideoPictureInPictureState();
+}
+
+class _VideoPictureInPictureState extends State<_VideoPictureInPicture> {
+  final Map<int, Offset> _pointers = {};
+  double? _initialPinchDistance;
+  bool _pinchActive = false;
+
+  void _onPointerDown(PointerDownEvent event) {
+    _pointers[event.pointer] = event.position;
+    if (_pointers.length == 2) {
+      final pts = _pointers.values.toList(growable: false);
+      final dist = (pts[0] - pts[1]).distance;
+      if (dist > 1) {
+        _initialPinchDistance = dist;
+        _pinchActive = true;
+        widget.onPinchStart?.call();
+      }
+    }
+  }
+
+  void _onPointerMove(PointerMoveEvent event) {
+    if (!_pointers.containsKey(event.pointer)) return;
+    _pointers[event.pointer] = event.position;
+    if (_pointers.length >= 2 && _initialPinchDistance != null) {
+      final pts = _pointers.values.toList(growable: false);
+      final dist = (pts[0] - pts[1]).distance;
+      if (_initialPinchDistance! > 1 && dist > 1) {
+        widget.onPinchUpdate?.call(dist / _initialPinchDistance!);
+      }
+    }
+  }
+
+  void _onPointerUpOrCancel(int pointer) {
+    _pointers.remove(pointer);
+    if (_pointers.length < 2 && _initialPinchDistance != null) {
+      _initialPinchDistance = null;
+      widget.onPinchEnd?.call();
+    }
+    if (_pointers.isEmpty) {
+      _pinchActive = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final pip = _VerticalSwipeArea(
       onSwipe: (direction) {
-        if (direction > 0) onClose();
+        if (_pinchActive) return;
+        if (direction > 0) widget.onClose();
       },
-      onDragUpdate: onDragOpenUpdate,
-      onDragEnd: onDragOpenEnd,
+      onDragUpdate: widget.onDragOpenUpdate == null
+          ? null
+          : (dy) {
+              if (_pinchActive) return;
+              widget.onDragOpenUpdate!(dy);
+            },
+      onDragEnd: widget.onDragOpenEnd == null
+          ? null
+          : (distance, velocity) {
+              if (_pinchActive) return;
+              widget.onDragOpenEnd!(distance, velocity);
+            },
       child: Semantics(
         label: '영상 PiP',
         button: true,
-        onTap: onOpen,
-        onDismiss: onClose,
+        onTap: widget.onOpen,
+        onDismiss: widget.onClose,
         child: AspectRatio(
           key: const Key('video-pip'),
           aspectRatio: 16 / 9,
@@ -8714,22 +9218,27 @@ class _VideoPictureInPicture extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                IgnorePointer(child: surface),
+                IgnorePointer(child: widget.surface),
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: onOpen,
+                  onTap: () {
+                    if (!_pinchActive) widget.onOpen();
+                  },
                 ),
                 Positioned(
                   left: 4,
                   top: 4,
-                  child: VideoPlaybackButton(session: session, compact: true),
+                  child: VideoPlaybackButton(
+                    session: widget.session,
+                    compact: true,
+                  ),
                 ),
                 Positioned(
                   right: 4,
                   top: 4,
                   child: IconButton.filledTonal(
                     tooltip: 'PiP 닫기',
-                    onPressed: onClose,
+                    onPressed: widget.onClose,
                     style: IconButton.styleFrom(
                       backgroundColor: Colors.black54,
                       foregroundColor: Colors.white,
@@ -8746,10 +9255,49 @@ class _VideoPictureInPicture extends StatelessWidget {
         ),
       ),
     );
-    final handle = onSwipe;
-    return handle == null
+    final handle = widget.onSwipe;
+    final hasHorizontal =
+        handle != null ||
+        widget.onHorizontalDragStart != null ||
+        widget.onHorizontalDragUpdate != null ||
+        widget.onHorizontalDragEnd != null;
+    final body = !hasHorizontal
         ? pip
-        : _HorizontalSwipeArea(onSwipe: handle, child: pip);
+        : _HorizontalSwipeArea(
+            onSwipe: handle == null
+                ? null
+                : (direction) {
+                    if (_pinchActive) return;
+                    handle(direction);
+                  },
+            onDragStart: widget.onHorizontalDragStart == null
+                ? null
+                : () {
+                    if (_pinchActive) return;
+                    widget.onHorizontalDragStart!();
+                  },
+            onDragUpdate: widget.onHorizontalDragUpdate == null
+                ? null
+                : (dx) {
+                    if (_pinchActive) return;
+                    widget.onHorizontalDragUpdate!(dx);
+                  },
+            onDragEnd: widget.onHorizontalDragEnd == null
+                ? null
+                : (distance, velocity) {
+                    if (_pinchActive) return;
+                    widget.onHorizontalDragEnd!(distance, velocity);
+                  },
+            child: pip,
+          );
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _onPointerDown,
+      onPointerMove: _onPointerMove,
+      onPointerUp: (event) => _onPointerUpOrCancel(event.pointer),
+      onPointerCancel: (event) => _onPointerUpOrCancel(event.pointer),
+      child: body,
+    );
   }
 }
 
@@ -8805,10 +9353,19 @@ class _VerticalSwipeAreaState extends State<_VerticalSwipeArea> {
 }
 
 class _HorizontalSwipeArea extends StatefulWidget {
-  const _HorizontalSwipeArea({required this.child, required this.onSwipe});
+  const _HorizontalSwipeArea({
+    required this.child,
+    this.onSwipe,
+    this.onDragStart,
+    this.onDragUpdate,
+    this.onDragEnd,
+  });
 
   final Widget child;
-  final ValueChanged<double> onSwipe;
+  final ValueChanged<double>? onSwipe;
+  final VoidCallback? onDragStart;
+  final ValueChanged<double>? onDragUpdate;
+  final void Function(double distance, double velocity)? onDragEnd;
 
   @override
   State<_HorizontalSwipeArea> createState() => _HorizontalSwipeAreaState();
@@ -8817,18 +9374,40 @@ class _HorizontalSwipeArea extends StatefulWidget {
 class _HorizontalSwipeAreaState extends State<_HorizontalSwipeArea> {
   double _distance = 0;
 
+  bool get _enabled =>
+      widget.onSwipe != null ||
+      widget.onDragStart != null ||
+      widget.onDragUpdate != null ||
+      widget.onDragEnd != null;
+
   @override
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.translucent,
-    onHorizontalDragStart: (_) => _distance = 0,
-    onHorizontalDragUpdate: (details) => _distance += details.delta.dx,
-    onHorizontalDragEnd: (details) {
-      final velocity = details.primaryVelocity ?? 0;
-      final direction = _distance.abs() >= 48 ? _distance : velocity;
-      if (_distance.abs() >= 48 || velocity.abs() >= 260) {
-        widget.onSwipe(direction);
-      }
-    },
+    onHorizontalDragStart: !_enabled
+        ? null
+        : (_) {
+            _distance = 0;
+            widget.onDragStart?.call();
+          },
+    onHorizontalDragUpdate: !_enabled
+        ? null
+        : (details) {
+            _distance += details.delta.dx;
+            widget.onDragUpdate?.call(_distance);
+          },
+    onHorizontalDragEnd: !_enabled
+        ? null
+        : (details) {
+            final velocity = details.primaryVelocity ?? 0;
+            if (widget.onDragEnd != null) {
+              widget.onDragEnd!(_distance, velocity);
+              return;
+            }
+            final direction = _distance.abs() >= 48 ? _distance : velocity;
+            if (_distance.abs() >= 48 || velocity.abs() >= 260) {
+              widget.onSwipe?.call(direction);
+            }
+          },
     child: widget.child,
   );
 }

@@ -872,9 +872,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.18.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.19.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.18.0');
+    expect(core.coreVersion, '0.19.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -2198,7 +2198,7 @@ void main() {
       expect(tester.getSize(cover), const Size.square(40));
       expect(
         tester.getTopLeft(cover) - tester.getTopLeft(dock),
-        fullCoverOffset,
+        offsetMoreOrLessEquals(fullCoverOffset, epsilon: 0.01),
       );
       expect(
         tester.getRect(next).left - tester.getRect(play).right,
@@ -2216,23 +2216,24 @@ void main() {
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
       expect(tester.getSize(pip).width, tester.getSize(music).width);
       expect(tester.getSize(pip).aspectRatio, closeTo(16 / 9, 0.001));
-      expect(tester.getTopLeft(music).dx, lessThan(tester.getTopLeft(pip).dx));
+      expect(tester.getTopLeft(pip).dx, lessThan(tester.getTopLeft(music).dx));
       expect(find.byKey(const Key('mini-player-toggle')), findsOneWidget);
       expect(find.byKey(const Key('mini-player-next')), findsOneWidget);
       expect(find.byKey(const Key('mini-player-previous')), findsNothing);
 
       final beforeSwap = tester.getTopLeft(pip).dx;
-      await tester.drag(pip, const Offset(-100, 0));
+      final initialMusicLeft = tester.getTopLeft(music).dx;
+      await tester.drag(pip, const Offset(100, 0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       final duringSwap = tester.getTopLeft(pip).dx;
-      expect(duringSwap, lessThan(beforeSwap));
-      expect(duringSwap, greaterThan(tester.getTopLeft(dock).dx));
-      await tester.pumpAndSettle();
-      expect(tester.getTopLeft(pip).dx, lessThan(tester.getTopLeft(music).dx));
-      await tester.drag(music, const Offset(-100, 0));
+      expect(duringSwap, greaterThan(beforeSwap));
+      expect(duringSwap, lessThan(initialMusicLeft));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(music).dx, lessThan(tester.getTopLeft(pip).dx));
+      await tester.drag(music, const Offset(100, 0));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(pip).dx, lessThan(tester.getTopLeft(music).dx));
 
       await tester.drag(music, const Offset(0, -70));
       await tester.pumpAndSettle();

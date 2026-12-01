@@ -202,7 +202,7 @@ class VideoFeedCard extends StatelessWidget {
                     if (isLive)
                       Positioned(
                         bottom: 8,
-                        left: 8,
+                        right: 8,
                         child: DecoratedBox(
                           key: ValueKey('video-live-badge-${track.id}'),
                           decoration: BoxDecoration(

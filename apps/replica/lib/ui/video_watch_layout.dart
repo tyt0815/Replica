@@ -252,9 +252,10 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
             (constraints.maxHeight - 160).clamp(0, double.infinity),
           );
           final available = constraints.maxHeight - keyboard;
+          final maxPlayerRatio = keyboard > 0 && _panel != null ? .42 : .65;
           final playerHeight = (constraints.maxWidth * 9 / 16).clamp(
             0.0,
-            available * (_panel == null ? .65 : .42),
+            available * maxPlayerRatio,
           );
           final overview = RepaintBoundary(child: _buildOverview(context));
           final sideBySide =

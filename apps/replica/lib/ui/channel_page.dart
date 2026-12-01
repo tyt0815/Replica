@@ -6,6 +6,7 @@ import '../core/replica_music_core.dart';
 import '../models/account_playlist.dart';
 import '../models/library_models.dart';
 import 'account_playlist_card.dart';
+import 'replica_back_button.dart';
 import 'video_feed_card.dart';
 
 typedef _ChannelTab = ({String title, String? url, bool home, bool selected});
@@ -452,16 +453,15 @@ class _ChannelPageState extends State<ChannelPage> {
           slivers: [
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+                padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
                 child: Row(
                   children: [
-                    IconButton(
+                    ReplicaBackButton(
                       key: const Key('channel-page-back'),
                       tooltip: '뒤로',
                       onPressed: widget.onBack,
-                      icon: const Icon(Icons.arrow_back_rounded),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         _title ?? '',
