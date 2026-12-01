@@ -129,7 +129,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   ({String id, String title, String url, String avatar, bool isLive})?
   _selectedSubscriptionChannel;
   bool _showAllSubscriptions = false;
-  ({String url, String title, String? avatar})? _openChannel;
+  final Map<int, List<({String url, String title, String? avatar})>>
+  _channelStacks = {};
+  static const double _splitWorkspaceWidth = 360.0;
   final _watchHistoryFeed = _VideoFeed();
   final Map<String, String> _channelAvatars = {};
   final Set<String> _pendingChannelAvatars = {};
@@ -406,9 +408,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   void _selectTab(int index) {
-    if (_openChannel != null) {
-      setState(() => _openChannel = null);
-    }
     if (_tabIndex == index) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _tabIndex = index);
@@ -432,15 +431,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   void _onDockTabPressed(int index) {
-    if (_openChannel != null) {
-      setState(() => _openChannel = null);
-      if (_tabIndex != index) {
-        _selectTab(index);
-      }
-      return;
-    }
     if (_tabIndex != index) {
       _selectTab(index);
+      return;
+    }
+    if (_channelStackFor(index).isNotEmpty) {
+      _clearChannelStack(index);
       return;
     }
     if (index == 4 &&
@@ -2019,16 +2015,82 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
-  void _openChannelPage(String url, String title, String? avatar) {
+  List<({String url, String title, String? avatar})> _channelStackFor(
+    int tab,
+  ) => _channelStacks[tab] ?? const [];
+
+  void _openChannelPage(
+    String url,
+    String title,
+    String? avatar, {
+    int? tabIndex,
+  }) {
     if (!url.startsWith('/channel/')) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    final targetTab = tabIndex ?? _tabIndex;
     setState(() {
-      _openChannel = (url: url, title: title, avatar: avatar);
+      final list = _channelStacks.putIfAbsent(targetTab, () => []);
+      list.add((url: url, title: title, avatar: avatar));
     });
   }
 
+  void _popChannel(int tab) {
+    final list = _channelStacks[tab];
+    if (list == null || list.isEmpty) return;
+    setState(() => list.removeLast());
+  }
+
+  void _clearChannelStack(int tab) {
+    final list = _channelStacks[tab];
+    if (list == null || list.isEmpty) return;
+    setState(list.clear);
+  }
+
+  List<Page<void>> _channelStackPages(BuildContext context, int tabIndex) {
+    final stack = _channelStackFor(tabIndex);
+    return [
+      for (final (i, channel) in stack.indexed)
+        MaterialPage<void>(
+          key: ValueKey('tab-$tabIndex-channel-$i-${channel.url}'),
+          child: ChannelPage(
+            core: widget.core,
+            url: channel.url,
+            initialTitle: channel.title,
+            initialAvatar: channel.avatar,
+            webSession: _webSession,
+            bottomPadding: _dockBottomPadding(context),
+            onBack: () => _popChannel(tabIndex),
+            onSelectVideo: _openSearchVideo,
+            onSelectPlaylist: (playlist) {
+              setState(() => _tabIndex = 0);
+              _openAccountPlaylist(playlist);
+            },
+            onSelectChannel: (url, title, avatar) =>
+                _openChannelPage(url, title, avatar, tabIndex: tabIndex),
+          ),
+        ),
+    ];
+  }
+
+  Widget _wrapWithChannelNavigator(
+    BuildContext context, {
+    required int tabIndex,
+    required String rootKey,
+    required Widget root,
+  }) => Navigator(
+    key: ValueKey('tab-channel-nav-$tabIndex'),
+    onDidRemovePage: (_) {},
+    pages: [
+      MaterialPage<void>(key: ValueKey(rootKey), child: root),
+      ..._channelStackPages(context, tabIndex),
+    ],
+  );
+
   Widget _buildVideoWindow(BuildContext context, VideoWatchSession video) {
-    final allowSwipeDown = !_isSplitLayout(MediaQuery.sizeOf(context));
+    final allowSwipeDown = !_isSplitLayout(
+      MediaQuery.sizeOf(context),
+      _splitGap(context),
+    );
     return VideoWatchPane(
       allowSwipeDown: allowSwipeDown,
       key: const Key('video-watch-pane'),
@@ -2046,7 +2108,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       onSubscribe: () => unawaited(_videoAction(video.toggleSubscription)),
       onOpenChannel: (url, title, avatar) {
         if (allowSwipeDown) _minimizeVideoWindow();
-        _openChannelPage(url, title, avatar);
+        _openChannelPage(url, title, avatar, tabIndex: _tabIndex);
       },
     );
   }
@@ -2144,14 +2206,22 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         builder: (ctx, constraints) {
           final size = MediaQuery.sizeOf(dialogContext);
           final content = builder(ctx);
-          final leading = (size.width + _splitGap(dialogContext)) / 2;
-          if (!_isSplitLayout(size) || constraints.maxWidth <= leading) {
+          final gap = _splitGap(dialogContext);
+          if (!_isSplitLayout(size, gap)) {
+            return content;
+          }
+          final workspaceW = _splitWorkspaceWidth;
+          final playerW = size.width - gap - workspaceW;
+          final leftW = _nowPlayingOnRight ? workspaceW : playerW;
+          final rightW = _nowPlayingOnRight ? playerW : workspaceW;
+          final inset = targetOnRight ? leftW + gap : rightW + gap;
+          if (constraints.maxWidth <= inset) {
             return content;
           }
           return Padding(
             padding: EdgeInsets.only(
-              left: targetOnRight ? leading : 0,
-              right: targetOnRight ? 0 : leading,
+              left: targetOnRight ? inset : 0,
+              right: targetOnRight ? 0 : inset,
             ),
             child: content,
           );
@@ -2160,8 +2230,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  bool _isSplitLayout(Size size) =>
-      size.width > size.height && size.width / 2 < size.height;
+  bool _isSplitLayout(Size size, [double gap = 2]) {
+    if (size.width <= size.height || size.width / 2 >= size.height) {
+      return false;
+    }
+    final playerWidth = size.width - gap - _splitWorkspaceWidth;
+    return playerWidth >= _splitWorkspaceWidth;
+  }
 
   double _splitGap(BuildContext context) =>
       _hasFoldableGapSetting(context) ? _splitCenterGap.toDouble() : 2;
@@ -4246,11 +4321,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           final isWideLandscape =
               constraints.maxWidth >= 600 &&
               constraints.maxWidth > constraints.maxHeight;
-          final isSplitMode = _isSplitLayout(MediaQuery.sizeOf(context));
+          final splitCenterGap = _splitGap(context);
+          final isSplitMode = _isSplitLayout(
+            MediaQuery.sizeOf(context),
+            splitCenterGap,
+          );
           final visiblePlaylists = _visiblePlaylists;
           final halfWidth = constraints.maxWidth / 2;
-          final splitCenterGap = _splitGap(context);
-          final splitPaneWidth = (constraints.maxWidth - splitCenterGap) / 2;
+          final splitWorkspaceWidth = _splitWorkspaceWidth;
+          final splitPlayerWidth =
+              (constraints.maxWidth - splitCenterGap - splitWorkspaceWidth)
+                  .clamp(0.0, constraints.maxWidth);
           const nowPlayingSplitRadius = 5.0;
 
           final video = _video;
@@ -4263,7 +4344,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   : _videoExpanded);
           final canExit =
               !_videoFullscreen &&
-              _openChannel == null &&
+              _channelStackFor(_tabIndex).isEmpty &&
               (isSplitMode || (!_isNowPlayingOpen && !showVideoWindow)) &&
               !_isEditingPlaylist &&
               _selectedPlaylistId == null &&
@@ -4283,44 +4364,38 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   ),
                 ),
               Expanded(
-                child: Stack(
-                  fit: StackFit.expand,
+                child: IndexedStack(
+                  index: _tabIndex,
                   children: [
-                    IndexedStack(
-                      index: _tabIndex,
-                      children: [
-                        _buildMyPageNavigator(context),
-                        _buildLibraryNavigator(context, visiblePlaylists),
-                        SafeArea(
-                          bottom: false,
-                          child: _buildSearchPane(context),
-                        ),
-                        SafeArea(bottom: false, child: _buildHomePane(context)),
-                        SafeArea(
-                          bottom: false,
-                          child: _buildSubscriptionsPane(context),
-                        ),
-                      ],
-                    ),
-                    if (_openChannel case final channel?)
-                      ChannelPage(
-                        core: widget.core,
-                        url: channel.url,
-                        initialTitle: channel.title,
-                        initialAvatar: channel.avatar,
-                        webSession: _webSession,
-                        bottomPadding: _dockBottomPadding(context),
-                        onBack: () => setState(() => _openChannel = null),
-                        onSelectVideo: _openSearchVideo,
-                        onSelectPlaylist: (playlist) {
-                          setState(() {
-                            _openChannel = null;
-                            _tabIndex = 0;
-                          });
-                          _openAccountPlaylist(playlist);
-                        },
-                        onSelectChannel: _openChannelPage,
+                    _buildMyPageNavigator(context),
+                    _buildLibraryNavigator(context, visiblePlaylists),
+                    _wrapWithChannelNavigator(
+                      context,
+                      tabIndex: 2,
+                      rootKey: 'search-root',
+                      root: SafeArea(
+                        bottom: false,
+                        child: _buildSearchPane(context),
                       ),
+                    ),
+                    _wrapWithChannelNavigator(
+                      context,
+                      tabIndex: 3,
+                      rootKey: 'home-root',
+                      root: SafeArea(
+                        bottom: false,
+                        child: _buildHomePane(context),
+                      ),
+                    ),
+                    _wrapWithChannelNavigator(
+                      context,
+                      tabIndex: 4,
+                      rootKey: 'subscriptions-root',
+                      root: SafeArea(
+                        bottom: false,
+                        child: _buildSubscriptionsPane(context),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -4341,8 +4416,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 _minimizeVideoWindow();
               } else if (!isSplitMode && _isNowPlayingOpen) {
                 _closeNowPlayingSheet();
-              } else if (_openChannel != null) {
-                setState(() => _openChannel = null);
+              } else if (_channelStackFor(_tabIndex).isNotEmpty) {
+                _popChannel(_tabIndex);
               } else if (_tabIndex == 4 && _showAllSubscriptions) {
                 setState(() => _showAllSubscriptions = false);
               } else if (_tabIndex == 4 &&
@@ -4383,8 +4458,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           bottom: 0,
                           left: _nowPlayingOnRight
                               ? 0.0
-                              : splitPaneWidth + splitCenterGap,
-                          width: splitPaneWidth,
+                              : splitPlayerWidth + splitCenterGap,
+                          width: splitWorkspaceWidth,
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(
                               nowPlayingSplitRadius,
@@ -4451,9 +4526,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           top: 0,
                           bottom: 0,
                           left: _nowPlayingOnRight
-                              ? splitPaneWidth + splitCenterGap
+                              ? splitWorkspaceWidth + splitCenterGap
                               : 0.0,
-                          width: splitPaneWidth,
+                          width: splitPlayerWidth,
                           child: ClipRRect(
                             borderRadius: BorderRadius.circular(
                               nowPlayingSplitRadius,
@@ -4684,7 +4759,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   double _dockBottomPadding(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final split = _isSplitLayout(size);
+    final split = _isSplitLayout(size, _splitGap(context));
     final showVideoWindow = split
         ? _preferredMedia == _MediaWindow.video
         : _videoExpanded;
@@ -4692,7 +4767,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       final sideBySide =
           !split && size.width >= 600 && size.width > size.height;
       final dockWidth = split
-          ? (size.width - _splitGap(context)) / 2
+          ? _splitWorkspaceWidth
           : sideBySide
           ? size.width / 2
           : size.width;
@@ -5247,6 +5322,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 : _buildSettingsDetailPane(context, section),
           ),
         ),
+      ..._channelStackPages(context, 0),
     ],
   );
 
@@ -6823,6 +6899,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               _buildMusicPlaylistPage(context, playlist),
             ),
           ),
+        ..._channelStackPages(context, 1),
       ],
     );
   }

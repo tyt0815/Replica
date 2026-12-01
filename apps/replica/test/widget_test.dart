@@ -872,9 +872,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.16.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.17.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.16.0');
+    expect(core.coreVersion, '0.17.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -911,7 +911,7 @@ void main() {
       final updateRect = tester.getRect(
         find.byKey(const Key('update-available-dialog')),
       );
-      expect(updateRect.center.dx, 600.5);
+      expect(updateRect.center.dx, 620.0);
     },
   );
 
@@ -1473,7 +1473,7 @@ void main() {
       await tester.enterText(find.byType(TextField), '22');
       await tester.tap(find.text('확인'));
       await tester.pumpAndSettle();
-      expect(tester.getRect(pane).width, initialLeftPane.width - 10);
+      expect(tester.getRect(pane).width, initialLeftPane.width - 20);
       await tester.tap(find.byIcon(Icons.library_music_outlined));
       await tester.pumpAndSettle();
 
@@ -1746,7 +1746,7 @@ void main() {
       final dialogRect = tester.getRect(
         find.byKey(const Key('error-log-sheet')),
       );
-      expect(dialogRect.center.dx, 600.5);
+      expect(dialogRect.center.dx, 620.0);
       final newestY = tester.getTopLeft(find.text('Newest Error')).dy;
       final olderY = tester.getTopLeft(find.text('Older Error')).dy;
       expect(newestY, lessThan(olderY));
