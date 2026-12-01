@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/video_watch_models.dart';
+import '../theme/replica_theme.dart';
 import 'video_timestamp_text.dart';
 import 'video_watch_session.dart';
 
@@ -212,7 +213,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                   Text(
                     '댓글',
                     style: theme.textTheme.titleMedium?.copyWith(
-                      fontSize: 16.5,
+                      fontSize: ReplicaFontSize.sectionTitle,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -221,7 +222,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                     Text(
                       count,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 13,
+                        fontSize: ReplicaFontSize.meta,
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
@@ -280,7 +281,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                     selectedColor: theme.colorScheme.onSurface,
                     backgroundColor: theme.colorScheme.surfaceContainer,
                     labelStyle: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: ReplicaFontSize.meta,
                       color: selected
                           ? theme.colorScheme.surface
                           : theme.colorScheme.onSurface,
@@ -537,7 +538,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                               child: Text(
                                 comment.author ?? '사용자',
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  fontSize: 11.5,
+                                  fontSize: ReplicaFontSize.caption,
                                   color: comment.byCreator
                                       ? theme.colorScheme.surface
                                       : muted,
@@ -556,7 +557,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                             Text(
                               '· ${comment.published}',
                               style: theme.textTheme.bodySmall?.copyWith(
-                                fontSize: 11.5,
+                                fontSize: ReplicaFontSize.caption,
                                 color: muted,
                               ),
                             ),
@@ -602,7 +603,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                   onSeek: (position) =>
                       unawaited(widget.session.seekTo(position)),
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    fontSize: 13,
+                    fontSize: ReplicaFontSize.bodyCompact,
                     height: 1.32,
                   ),
                 ),
@@ -695,7 +696,9 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
             ? const SizedBox.shrink()
             : Text(
                 label,
-                style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: ReplicaFontSize.caption,
+                ),
               ),
       ),
     );

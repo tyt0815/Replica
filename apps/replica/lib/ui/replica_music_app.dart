@@ -15,7 +15,7 @@ import '../models/music_feed.dart';
 import '../playback/download_manager.dart';
 import '../playback/playback_persistence.dart';
 import '../playback/replica_audio_handler.dart';
-import '../theme/replica_music_theme.dart';
+import '../theme/replica_theme.dart';
 import 'coss_components.dart';
 import 'now_playing_sheet.dart';
 import 'video_watch_pane.dart';
@@ -5665,7 +5665,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.headlineLarge?.copyWith(
-                  fontSize: 34,
+                  fontSize: ReplicaFontSize.pageHeader,
                   height: 1.15,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.6,

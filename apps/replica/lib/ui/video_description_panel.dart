@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/video_metadata.dart';
 import '../models/video_watch_models.dart';
+import '../theme/replica_theme.dart';
 import 'video_timestamp_text.dart';
 import 'video_watch_session.dart';
 
@@ -61,7 +62,7 @@ class VideoDescriptionPanel extends StatelessWidget {
                     child: Text(
                       session.displayTitle,
                       style: theme.textTheme.titleLarge?.copyWith(
-                        fontSize: 21,
+                        fontSize: ReplicaFontSize.sheetTitle,
                         fontWeight: FontWeight.w800,
                         height: 1.35,
                       ),
@@ -96,7 +97,7 @@ class VideoDescriptionPanel extends StatelessWidget {
                           session.displayChannel,
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
-                            fontSize: 14,
+                            fontSize: ReplicaFontSize.body,
                           ),
                         ),
                       ),
@@ -135,6 +136,7 @@ class VideoDescriptionPanel extends StatelessWidget {
                       child: VideoTimestampText(
                         text: session.description ?? '설명을 불러오는 중입니다.',
                         style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: ReplicaFontSize.bodyCompact,
                           height: 1.35,
                         ),
                         onSeek: (position) =>
@@ -147,6 +149,7 @@ class VideoDescriptionPanel extends StatelessWidget {
                     Text(
                       '챕터',
                       style: theme.textTheme.titleMedium?.copyWith(
+                        fontSize: ReplicaFontSize.sectionTitle,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -202,14 +205,18 @@ class _DescriptionMetric extends StatelessWidget {
           value,
           maxLines: 2,
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(fontSize: 19, fontWeight: FontWeight.w800),
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            fontSize: ReplicaFontSize.sheetTitle,
+            fontWeight: FontWeight.w800,
+          ),
         ),
         const SizedBox(height: 3),
         Text(
           label,
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            fontSize: ReplicaFontSize.caption,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       ],
     ),

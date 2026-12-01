@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/library_models.dart';
 import '../models/video_metadata.dart';
+import '../theme/replica_theme.dart';
 
 class VideoAppearance extends InheritedWidget {
   const VideoAppearance({
@@ -85,7 +86,7 @@ class VideoChannelAvatar extends StatelessWidget {
                 '라이브',
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 9.5,
+                  fontSize: ReplicaFontSize.microBadge,
                   fontWeight: FontWeight.w800,
                   height: 1.05,
                 ),
@@ -123,6 +124,7 @@ class VideoFeedCard extends StatelessWidget {
     final theme = Theme.of(context);
     final now = DateTime.now();
     final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
+      fontSize: ReplicaFontSize.meta,
       color: theme.colorScheme.onSurfaceVariant,
     );
     final subtitleParts =
@@ -215,7 +217,7 @@ class VideoFeedCard extends StatelessWidget {
                                   '라이브',
                                   style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 12,
+                                    fontSize: ReplicaFontSize.badge,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -242,7 +244,7 @@ class VideoFeedCard extends StatelessWidget {
                               track.duration,
                               style: const TextStyle(
                                 color: Colors.white,
-                                fontSize: 12,
+                                fontSize: ReplicaFontSize.badge,
                               ),
                             ),
                           ),
@@ -289,7 +291,7 @@ class VideoFeedCard extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleMedium?.copyWith(
-                            fontSize: 16,
+                            fontSize: ReplicaFontSize.sectionTitle,
                             fontWeight: FontWeight.w700,
                           ),
                         ),

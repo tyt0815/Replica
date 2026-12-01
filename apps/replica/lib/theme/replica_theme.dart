@@ -3,6 +3,21 @@ import 'package:flutter/material.dart';
 const Color replicaAccentColor = Color(0xFFFF0035);
 const Color replicaLightNavBarColor = Color(0xFFF1F1F1);
 
+abstract final class ReplicaFontSize {
+  static const double pageHeader = 34;
+  static const double displayTitle = 21;
+  static const double sheetTitle = 19;
+  static const double videoTitle = 17.5;
+  static const double sectionTitle = 16.5;
+  static const double body = 14.5;
+  static const double bodyCompact = 14;
+  static const double action = 13.5;
+  static const double meta = 13;
+  static const double caption = 12.5;
+  static const double badge = 12;
+  static const double microBadge = 9.5;
+}
+
 final _replicaPageTransitions = PageTransitionsTheme(
   builders: {
     for (final platform in TargetPlatform.values)

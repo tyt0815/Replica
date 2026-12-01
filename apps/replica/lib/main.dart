@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'core/replica_music_core.dart';
 import 'playback/replica_audio_handler.dart';
-import 'theme/replica_music_theme.dart';
+import 'theme/replica_theme.dart';
 import 'ui/replica_music_app.dart';
 
 Future<void> main() async {

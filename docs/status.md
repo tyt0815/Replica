@@ -1,5 +1,13 @@
 # 개발 상태
 
+## Android 0.20.2 테마 파일명 정리 및 공통 폰트 크기 토큰화
+
+- `apps/replica/lib/theme/replica_music_theme.dart`를 [replica_theme.dart](apps/replica/lib/theme/replica_theme.dart)로 변경하고, 앱 전체 공통 타이포그래피 토큰 `ReplicaFontSize` (`pageHeader` 34, `displayTitle` 21, `sheetTitle` 19, `videoTitle` 17.5, `sectionTitle` 16.5, `body` 14.5, `bodyCompact` 14, `action` 13.5, `meta` 13, `caption` 12.5, `badge` 12, `microBadge` 9.5)를 정의했습니다.
+- 영상 재생창([video_watch_layout.dart](apps/replica/lib/ui/video_watch_layout.dart)), 댓글창([video_comments_panel.dart](apps/replica/lib/ui/video_comments_panel.dart)), 자세히창([video_description_panel.dart](apps/replica/lib/ui/video_description_panel.dart)), 채널·게시물([channel_page.dart](apps/replica/lib/ui/channel_page.dart)), 영상 피드 카드([video_feed_card.dart](apps/replica/lib/ui/video_feed_card.dart)), 탭 헤더([replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart))의 텍스트 크기를 `ReplicaFontSize` 토큰으로 통일했습니다.
+- [AGENTS.md](AGENTS.md)에 새 화면·컴포넌트 작성 시 `ReplicaFontSize` 토큰을 사용하도록 지침을 기록했습니다.
+- 버전은 `0.20.2+43`입니다. `./scripts/check-android.ps1`로 포맷·정적 분석·위젯 테스트 62개·서명된 Release 빌드·패키지 검사를 통과했습니다. 결과물은 `dist/Replica-0.20.2-release.apk`와 `.sha256`(`b2310d587d779f44c8950f22c0e9f8dcb451f52afbfca0b4dc7336ac7d870d55`)입니다. GitHub Release에는 아직 게시하지 않았습니다.
+- 미검증 항목: Fold8·ARM64 실기기의 커버/내부 디스플레이에서의 통일된 글자 크기 비율과 가독성은 미검증입니다. 다음 시작점은 실기기 검증 및 배포 요청 시 `v0.20.2` 게시입니다.
+
 ## 0.20.1 배포 결과
 
 - [v0.20.1](https://github.com/tyt0815/Replica/releases/tag/v0.20.1)을 최신 정식 릴리스로 게시했습니다. 태그 커밋은 `1f9d385970ec52f388b5a829017b9f565eb5f407`, 앱 버전은 `0.20.1+42`입니다.

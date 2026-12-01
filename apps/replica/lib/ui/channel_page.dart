@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/replica_music_core.dart';
 import '../models/account_playlist.dart';
 import '../models/library_models.dart';
+import '../theme/replica_theme.dart';
 import 'account_playlist_card.dart';
 import 'channel_post_images.dart';
 import 'replica_back_button.dart';
@@ -664,7 +665,7 @@ class _ChannelPageState extends State<ChannelPage> {
                       child: Text(
                         section.title!,
                         style: theme.textTheme.titleMedium?.copyWith(
-                          fontSize: 16,
+                          fontSize: ReplicaFontSize.sectionTitle,
                           fontWeight: FontWeight.w800,
                         ),
                       ),
@@ -788,7 +789,7 @@ class _ChannelPageState extends State<ChannelPage> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleLarge?.copyWith(
-                        fontSize: 24,
+                        fontSize: ReplicaFontSize.displayTitle,
                         fontWeight: FontWeight.w800,
                         height: 1.2,
                       ),
@@ -800,7 +801,7 @@ class _ChannelPageState extends State<ChannelPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 14,
+                          fontSize: ReplicaFontSize.meta,
                           fontWeight: FontWeight.w600,
                           color: theme.colorScheme.onSurface,
                         ),
@@ -813,7 +814,7 @@ class _ChannelPageState extends State<ChannelPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 14,
+                          fontSize: ReplicaFontSize.meta,
                           color: muted,
                         ),
                       ),
@@ -842,7 +843,7 @@ class _ChannelPageState extends State<ChannelPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 14,
+                            fontSize: ReplicaFontSize.meta,
                             color: muted,
                           ),
                         ),
@@ -851,7 +852,7 @@ class _ChannelPageState extends State<ChannelPage> {
                       Text(
                         '더보기',
                         style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 14,
+                          fontSize: ReplicaFontSize.meta,
                           fontWeight: FontWeight.w700,
                           color: theme.colorScheme.onSurface,
                         ),
@@ -884,7 +885,7 @@ class _ChannelPageState extends State<ChannelPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 14,
+                          fontSize: ReplicaFontSize.meta,
                           fontWeight: FontWeight.w600,
                           color: theme.colorScheme.onSurface,
                         ),
@@ -916,7 +917,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 child: Text(
                   _subscribed == true ? '구독중' : '구독',
                   style: const TextStyle(
-                    fontSize: 15,
+                    fontSize: ReplicaFontSize.action,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -963,7 +964,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 child: Text(
                   tab.title,
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: ReplicaFontSize.body,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected
                         ? theme.colorScheme.onSurface
@@ -1045,7 +1046,7 @@ class _ChannelPageState extends State<ChannelPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 15,
+                            fontSize: ReplicaFontSize.body,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1053,7 +1054,7 @@ class _ChannelPageState extends State<ChannelPage> {
                           Text(
                             post.published,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 14,
+                              fontSize: ReplicaFontSize.meta,
                               color: muted,
                             ),
                           ),
@@ -1069,7 +1070,7 @@ class _ChannelPageState extends State<ChannelPage> {
                   maxLines: expanded ? null : 4,
                   overflow: expanded ? null : TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    fontSize: 16,
+                    fontSize: ReplicaFontSize.body,
                     height: 1.4,
                   ),
                 ),
@@ -1250,7 +1251,7 @@ class _ChannelAboutDialogState extends State<_ChannelAboutDialog> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleLarge?.copyWith(
-                        fontSize: 18,
+                        fontSize: ReplicaFontSize.sheetTitle,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -1285,7 +1286,10 @@ class _ChannelAboutDialogState extends State<_ChannelAboutDialog> {
                     const SizedBox(height: 6),
                     SelectableText(
                       _description,
-                      style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: ReplicaFontSize.bodyCompact,
+                        height: 1.45,
+                      ),
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -1304,7 +1308,7 @@ class _ChannelAboutDialogState extends State<_ChannelAboutDialog> {
                         title: Text(
                           link.title,
                           style: const TextStyle(
-                            fontSize: 14,
+                            fontSize: ReplicaFontSize.bodyCompact,
                             fontWeight: FontWeight.w600,
                           ),
                         ),

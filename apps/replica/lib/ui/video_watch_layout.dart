@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../models/library_models.dart';
 import '../models/video_watch_models.dart';
+import '../theme/replica_theme.dart';
 import 'video_comments_panel.dart';
 import 'video_description_panel.dart';
 import 'video_feed_card.dart';
@@ -359,7 +360,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
       final video = widget.session;
       final theme = Theme.of(context);
       final caption = theme.textTheme.bodySmall?.copyWith(
-        fontSize: 12,
+        fontSize: ReplicaFontSize.meta,
         color: theme.colorScheme.onSurfaceVariant,
       );
       final channelUrl = video.channelId != null && video.channelId!.isNotEmpty
@@ -379,7 +380,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: 16.5,
+                fontSize: ReplicaFontSize.videoTitle,
                 height: 1.22,
                 fontWeight: FontWeight.w800,
               ),
@@ -406,7 +407,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                     padding: const EdgeInsets.symmetric(horizontal: 6),
                     minimumSize: const Size(40, 24),
                     textStyle: const TextStyle(
-                      fontSize: 12,
+                      fontSize: ReplicaFontSize.meta,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -442,7 +443,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 13.5,
+                                    fontSize: ReplicaFontSize.body,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -474,7 +475,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     minimumSize: const Size(50, 30),
                     textStyle: const TextStyle(
-                      fontSize: 12.5,
+                      fontSize: ReplicaFontSize.action,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -577,7 +578,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                           const Text(
                             '댓글',
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: ReplicaFontSize.bodyCompact,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -604,7 +605,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodySmall?.copyWith(
-                                fontSize: 12,
+                                fontSize: ReplicaFontSize.meta,
                               ),
                             ),
                           ),
@@ -691,7 +692,7 @@ class _VideoPill extends StatelessWidget {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: ReplicaFontSize.meta,
                   fontWeight: FontWeight.w600,
                   color: onTap == null ? Theme.of(context).disabledColor : null,
                 ),
