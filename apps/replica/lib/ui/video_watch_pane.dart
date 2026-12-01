@@ -817,12 +817,30 @@ class VideoFeedCard extends StatelessWidget {
     final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final subtitle = [track.artist, ?line1, ?line2]
-        .expand((line) => line.split(RegExp(r'\s*[·•]\s*')))
-        .where((part) => part.trim().isNotEmpty)
-        .map((part) => formatVideoMetadata(part, now: now, viewsPrefix: '▷'))
-        .toSet()
-        .join('  ');
+    final subtitleParts =
+        [
+              (text: track.artist, allowBareViews: false),
+              if (line1 != null) (text: line1!, allowBareViews: true),
+              if (line2 != null) (text: line2!, allowBareViews: true),
+            ]
+            .expand(
+              (line) => line.text
+                  .split(RegExp(r'\s*[·•]\s*'))
+                  .map(
+                    (part) => formatVideoMetadata(
+                      part,
+                      now: now,
+                      viewsPrefix: '▷',
+                      allowBareViews:
+                          line.allowBareViews &&
+                          part.trim() != track.artist.trim(),
+                    ),
+                  ),
+            )
+            .where((part) => part.trim().isNotEmpty)
+            .toSet()
+            .toList(growable: false);
+    final subtitle = subtitleParts.join('  ');
     final progress = track.watchedPercent;
     final avatarUrl = (channelAvatar != null && channelAvatar!.isNotEmpty)
         ? channelAvatar
@@ -926,7 +944,7 @@ class VideoFeedCard extends StatelessWidget {
                             TextSpan(
                               children: [
                                 for (final (index, part)
-                                    in subtitle.split('  ').indexed) ...[
+                                    in subtitleParts.indexed) ...[
                                   if (index > 0) const TextSpan(text: '  '),
                                   if (part.startsWith('▷')) ...[
                                     WidgetSpan(

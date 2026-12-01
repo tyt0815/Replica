@@ -2,19 +2,22 @@ String formatVideoMetadata(
   String text, {
   required DateTime now,
   String viewsPrefix = '조회수 ',
+  bool allowBareViews = false,
 }) {
   final value = text.trim();
   final views = RegExp(
-    r'^(?:조회수\s*)?([\d.,\s]+)\s*([kmb만억]?)\s*(?:views?|회)?$',
+    r'^(?:조회수\s*)?([\d.,\s]+)\s*([kmb천만억]?)\s*(?:views?|회)?$',
     caseSensitive: false,
   ).firstMatch(value);
   if (views != null &&
-      (value.toLowerCase().contains('view') ||
+      (allowBareViews ||
+          value.toLowerCase().contains('view') ||
           value.startsWith('조회수') ||
           value.endsWith('회'))) {
     final number = double.tryParse(views[1]!.replaceAll(RegExp(r'[,\s]'), ''));
     final multiplier = switch (views[2]!.toLowerCase()) {
       'k' => 1000,
+      '천' => 1000,
       'm' => 1000000,
       'b' => 1000000000,
       '만' => 10000,

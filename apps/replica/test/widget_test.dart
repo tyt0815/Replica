@@ -772,6 +772,29 @@ void main() {
     expect(formatVideoMetadata('1,023 Views', now: now), '조회수 1023');
     expect(formatVideoMetadata('10K views', now: now), '조회수 1만');
     expect(formatVideoMetadata('조회수 12,345회', now: now), '조회수 1.2만');
+    expect(
+      formatVideoMetadata('조회수 1.2천회', now: now, viewsPrefix: '▷'),
+      '▷1200',
+    );
+    expect(
+      formatVideoMetadata(
+        '33만',
+        now: now,
+        viewsPrefix: '▷',
+        allowBareViews: true,
+      ),
+      '▷33만',
+    );
+    expect(
+      formatVideoMetadata(
+        '1.2M',
+        now: now,
+        viewsPrefix: '▷',
+        allowBareViews: true,
+      ),
+      '▷120만',
+    );
+    expect(formatVideoMetadata('1234', now: now), '1234');
     expect(formatVideoMetadata('5,593,631 Views', now: now), '조회수 559.3만');
     expect(
       formatVideoMetadata('900K views', now: now, viewsPrefix: '▷'),
@@ -784,9 +807,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.13.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.13.1 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.13.0');
+    expect(core.coreVersion, '0.13.1');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -2602,7 +2625,7 @@ class _FakeVideoFeedCore extends _FakeMediaCore {
             'artist': '채널',
             'channel_url': '/channel/UC0001',
             'duration': '5:29',
-            'line2': '12.3K views · 3 days ago',
+            'line2': index == 1 ? '33만 · 15시간 전' : '12.3K views · 3 days ago',
           },
       ],
     };
