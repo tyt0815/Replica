@@ -1,5 +1,18 @@
 # 개발 상태
 
+## 0.19.1 배포 결과
+
+- [v0.19.1](https://github.com/tyt0815/Replica/releases/tag/v0.19.1)을 최신 정식 릴리스로 게시했습니다. 태그 커밋은 `080cc6f08eb6849e6013a07c947d4027c23d0d2d`, 앱 버전은 `0.19.1+40`입니다.
+- `scripts/release-android.ps1 -NotesFile docs/releases/0.19.1.md`로 포맷·정적 분석·테스트 52개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 검증을 완료했습니다. 최종 스크립트 종료 코드는 0입니다.
+- 첨부물은 `Replica-0.19.1-release.apk`(27,626,503바이트)와 해당 `.sha256`입니다. 게시 후 내려받은 APK의 SHA-256은 `c3a4e227c7e3cb76b4ec208451d4df58ed2ec35b28c6125e1f72f19f645590a6`로 일치했습니다.
+- 이번 버전에 포함된 주요 변경:
+  - [replica_back_button.dart](apps/replica/lib/ui/replica_back_button.dart)에 `ReplicaFloatingBackOverlay`를 추가해 앱 내 모든 서브 페이지의 뒤로가기 버튼이 스크롤을 내려도 좌상단에 떠서 따라오도록 수정하고, 채널 페이지 상단의 작은 채널명 헤더를 제거했습니다.
+  - 음악 독 최소 너비를 `186dp`로 보정해 PiP 공존 시에도 이전곡·재생/일시정지·다음곡 3버튼을 모두 유지하고 제목·아티스트 영역만 0까지 축소되도록 수정했습니다. PiP 핀치 시 좌측이면 좌하단 고정 후 우상단으로, 우측이면 우하단 고정 후 좌상단으로 확장됩니다.
+  - 채널 소개 미리보기를 `'더보기'` 인라인 배치로 변경하고, 앱 내 모든 바텀시트(`showModalBottomSheet`)를 제거해 분할 화면 대응 다이얼로그로 통일했습니다.
+  - `설정 > 품질` 화질 항목 탭 시 다이얼로그가 열리지 않던 버그(`_showPaneDialog` 전환)를 수정하고, 설정 메인 항목에만 아이콘을 유지해 세부 항목의 아이콘을 제거했습니다.
+  - [ReplicaBackend.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt)에서 구독 탭과 구독 채널 필터 피드가 최신 업로드 순(내림차순)으로 정렬되도록 수정하고, `구독 > 전체` 목록 각 항목 우측에 `구독 취소`/`구독` 버튼을 추가했습니다.
+- Fold8·ARM64 실기기와 실제 로그인 계정의 플로팅 뒤로가기·PiP 핀치·구독 최신순 정렬·앱 내 업데이트 설치는 미검증입니다. 채널 멤버십 가입은 YouTube 결제·멤버십 API 부재로 구현하지 않았습니다. 다음 시작점은 해당 실기기·계정 검증입니다.
+
 ## 0.19.0 배포 결과
 
 - [v0.19.0](https://github.com/tyt0815/Replica/releases/tag/v0.19.0)을 최신 정식 릴리스로 게시했습니다. 태그 커밋은 `ac6918630caa95b75ff967ceeee862df275e5ccd`, 앱 버전은 `0.19.0+39`입니다.
