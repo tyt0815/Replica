@@ -6936,6 +6936,37 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       fontWeight: FontWeight.w500,
                     ),
                   ),
+                  trailing: Builder(
+                    builder: (context) {
+                      final subscribed = !_unsubscribedChannelIds.contains(
+                        channel.id,
+                      );
+                      final busy = _updatingSubscriptionChannelIds.contains(
+                        channel.id,
+                      );
+                      return FilledButton.tonal(
+                        key: ValueKey('all-subscribed-toggle-${channel.id}'),
+                        style: FilledButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          backgroundColor: subscribed
+                              ? theme.colorScheme.surfaceContainerHigh
+                              : null,
+                          foregroundColor: subscribed
+                              ? theme.colorScheme.onSurface
+                              : null,
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          minimumSize: const Size(64, 34),
+                        ),
+                        onPressed: busy
+                            ? null
+                            : () => unawaited(
+                                _toggleSubscriptionForChannel(channel.id),
+                              ),
+                        child: Text(subscribed ? '구독 취소' : '구독'),
+                      );
+                    },
+                  ),
                   onTap: () => _openChannelPage(
                     channel.url,
                     channel.title,
