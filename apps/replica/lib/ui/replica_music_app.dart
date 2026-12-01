@@ -111,7 +111,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _pipPinching = false;
   double? _mediaSwapStartValue;
   double? _splitSwapStartValue;
-  static const double _musicDockMinWidth = 144.0;
+  static const double _musicDockMinWidth = 186.0;
   int _videoOpenGeneration = 0;
   StreamSubscription<bool>? _pipSubscription;
   _MediaWindow _preferredMedia = _MediaWindow.music;
@@ -2003,74 +2003,51 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       }
       final targets = VideoWatchSession.rows(data['playlists']).toList();
       final selected = <String>{};
-      final confirmed = await showModalBottomSheet<bool>(
-        context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
-        constraints: const BoxConstraints(maxWidth: 480),
-        builder: (context) => StatefulBuilder(
-          builder: (context, update) => SafeArea(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * .65,
+      final confirmed = await _showPaneDialog<bool>(
+        fromNowPlaying: true,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, update) => _ReplicaAlertDialog(
+            title: const Text('재생목록에 저장'),
+            content: targets.isEmpty
+                ? const Text('저장할 수 있는 재생목록이 없습니다.')
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final target in targets)
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${target['title'] ?? ''}'),
+                          subtitle: target['contains_video'] == true
+                              ? const Text('이미 저장됨')
+                              : null,
+                          value:
+                              target['contains_video'] == true ||
+                              selected.contains(target['id']),
+                          onChanged: target['contains_video'] == true
+                              ? null
+                              : (value) => update(() {
+                                  final id = target['id'] as String;
+                                  if (value == true) {
+                                    selected.add(id);
+                                  } else {
+                                    selected.remove(id);
+                                  }
+                                }),
+                        ),
+                    ],
+                  ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('취소'),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Text(
-                      '재생목록에 저장',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 18,
-                      ),
-                    ),
-                  ),
-                  if (targets.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text('저장할 수 있는 재생목록이 없습니다.'),
-                    ),
-                  Flexible(
-                    child: ListView(
-                      shrinkWrap: true,
-                      children: [
-                        for (final target in targets)
-                          CheckboxListTile(
-                            title: Text('${target['title'] ?? ''}'),
-                            subtitle: target['contains_video'] == true
-                                ? const Text('이미 저장됨')
-                                : null,
-                            value:
-                                target['contains_video'] == true ||
-                                selected.contains(target['id']),
-                            onChanged: target['contains_video'] == true
-                                ? null
-                                : (value) => update(() {
-                                    final id = target['id'] as String;
-                                    if (value == true) {
-                                      selected.add(id);
-                                    } else {
-                                      selected.remove(id);
-                                    }
-                                  }),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: FilledButton(
-                      onPressed: selected.isEmpty
-                          ? null
-                          : () => Navigator.pop(context, true),
-                      child: const Text('저장'),
-                    ),
-                  ),
-                ],
+              FilledButton(
+                onPressed: selected.isEmpty
+                    ? null
+                    : () => Navigator.of(dialogContext).pop(true),
+                child: const Text('저장'),
               ),
-            ),
+            ],
           ),
         ),
       );
@@ -2248,6 +2225,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             onSelectChannel: (url, title, avatar) =>
                 _openChannelPage(url, title, avatar, tabIndex: tabIndex),
             onOpenUrl: (url) => unawaited(_adapters.openExternalUrl(url)),
+            onShowDialog: (builder) => _showPaneDialog<void>(builder: builder),
           ),
         ),
     ];
@@ -5159,12 +5137,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       child: LayoutBuilder(
         builder: (context, constraints) {
           const gap = 8.0;
-          final minPipWidth = (constraints.maxWidth - gap) / 2;
+          final halfWidth = (constraints.maxWidth - gap) / 2;
+          final maxWithMusic = (constraints.maxWidth - gap - _musicDockMinWidth)
+              .clamp(110.0, constraints.maxWidth);
+          final minPipWidth = music
+              ? (halfWidth < maxWithMusic ? halfWidth : maxWithMusic)
+              : halfWidth;
           final maxPipWidth = music
-              ? (constraints.maxWidth - gap - _musicDockMinWidth).clamp(
-                  minPipWidth,
-                  constraints.maxWidth,
-                )
+              ? maxWithMusic.clamp(minPipWidth, constraints.maxWidth)
               : constraints.maxWidth;
           final pipWidth = (_pipWidthOverride ?? minPipWidth).clamp(
             minPipWidth,
@@ -5322,8 +5302,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               animation: _mediaSwapController,
               builder: (context, _) {
                 final t = _mediaSwapController.value;
-                final pipLeft = ui.lerpDouble(0.0, musicWidth + gap, t)!;
-                final musicLeft = ui.lerpDouble(pipWidth + gap, 0.0, t)!;
+                final pipLeft = ui.lerpDouble(
+                  0.0,
+                  constraints.maxWidth - pipWidth,
+                  t,
+                )!;
+                final musicLeft = ui.lerpDouble(
+                  constraints.maxWidth - musicWidth,
+                  0.0,
+                  t,
+                )!;
                 return Stack(
                   key: const Key('paired-media-dock'),
                   children: [
@@ -5616,11 +5604,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ThemeData theme,
     String title, {
     Widget? leading,
+    bool reserveBackSpace = false,
     List<Widget> actions = const [],
   }) {
     return Padding(
       key: ValueKey('tab-header-$title'),
-      padding: const EdgeInsets.fromLTRB(20, 14, 16, 12),
+      padding: EdgeInsets.fromLTRB(
+        reserveBackSpace && leading == null ? 68 : 20,
+        14,
+        16,
+        12,
+      ),
       child: Row(
         children: [
           if (leading != null) ...[leading, const SizedBox(width: 8)],
@@ -5912,19 +5906,20 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Widget _buildAccountPlaylistPage(
     BuildContext context,
     AccountPlaylist playlist,
-  ) => RefreshIndicator(
-    onRefresh: () => _loadVideoFeed(_accountPlaylistVideos, reset: true),
-    child: _buildVideoFeed(
-      context,
-      _accountPlaylistVideos,
-      bottomPadding: _dockBottomPadding(context),
-      header: _buildTabHeader(
+  ) => ReplicaFloatingBackOverlay(
+    tooltip: '뒤로',
+    onBack: _closeAccountPlaylist,
+    child: RefreshIndicator(
+      onRefresh: () => _loadVideoFeed(_accountPlaylistVideos, reset: true),
+      child: _buildVideoFeed(
         context,
-        Theme.of(context),
-        playlist.title,
-        leading: ReplicaBackButton(
-          tooltip: '뒤로',
-          onPressed: _closeAccountPlaylist,
+        _accountPlaylistVideos,
+        bottomPadding: _dockBottomPadding(context),
+        header: _buildTabHeader(
+          context,
+          Theme.of(context),
+          playlist.title,
+          reserveBackSpace: true,
         ),
       ),
     ),
@@ -6178,34 +6173,36 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  Widget _buildWatchHistoryPage(BuildContext context) => RefreshIndicator(
-    onRefresh: () => _loadVideoFeed(_watchHistoryFeed, reset: true),
-    child: _webSession == null
-        ? ListView(
-            children: [
-              _watchHistoryHeader(context),
-              TextButton(
-                onPressed: _handleAccountAction,
-                child: const Text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'),
-              ),
-            ],
-          )
-        : _buildVideoFeed(
-            context,
-            _watchHistoryFeed,
-            bottomPadding: _dockBottomPadding(context),
-            header: _watchHistoryHeader(context),
-          ),
-  );
+  Widget _buildWatchHistoryPage(BuildContext context) =>
+      ReplicaFloatingBackOverlay(
+        tooltip: '뒤로',
+        onBack: () => setState(() => _showWatchHistory = false),
+        child: RefreshIndicator(
+          onRefresh: () => _loadVideoFeed(_watchHistoryFeed, reset: true),
+          child: _webSession == null
+              ? ListView(
+                  children: [
+                    _watchHistoryHeader(context),
+                    TextButton(
+                      onPressed: _handleAccountAction,
+                      child: const Text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'),
+                    ),
+                  ],
+                )
+              : _buildVideoFeed(
+                  context,
+                  _watchHistoryFeed,
+                  bottomPadding: _dockBottomPadding(context),
+                  header: _watchHistoryHeader(context),
+                ),
+        ),
+      );
 
   Widget _watchHistoryHeader(BuildContext context) => _buildTabHeader(
     context,
     Theme.of(context),
     '시청 기록',
-    leading: ReplicaBackButton(
-      tooltip: '뒤로',
-      onPressed: () => setState(() => _showWatchHistory = false),
-    ),
+    reserveBackSpace: true,
   );
 
   Widget _buildSettingsWindow(BuildContext context, Widget child) => Material(
@@ -6262,64 +6259,50 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       ),
     ];
 
-    return Column(
-      key: const Key('advanced-settings-pane'),
-      children: [
-        _buildTabHeader(
-          context,
-          theme,
-          '고급',
-          leading: ReplicaBackButton(
-            tooltip: '뒤로',
-            onPressed: () => setState(() => _settingsSection = null),
-          ),
-        ),
-        Expanded(
-          child: ListView(
-            padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-            children: [
-              Column(
-                children: [
-                  for (final row in rows)
-                    _buildSettingsNavigationRow(
-                      theme,
-                      key: ValueKey(row.id),
-                      title: row.title,
-                      subtitle:
-                          '${row.value} ${row.id == 'split_center_gap' ? 'px' : 'dp'}',
-                      onTap: () async {
-                        final value = await _showNumberSetting(
-                          title: row.title,
-                          label: row.title,
-                          unit: row.id == 'split_center_gap' ? 'px' : 'dp',
-                          initialValue: row.value,
-                          min: row.min,
-                          max: row.max,
-                        );
-                        if (value == null || !mounted || value == row.value) {
-                          return;
-                        }
-                        setState(() {
-                          if (row.id == 'thumbnail_radius') {
-                            _thumbnailRadius = value;
-                          } else if (row.id == 'split_center_gap') {
-                            _splitCenterGap = value;
-                          } else {
-                            _dialogLayout = _DialogLayout.fromJson({
-                              ..._dialogLayout.toJson(),
-                              row.id: value,
-                            });
-                          }
-                        });
-                        await _saveAppSettings();
-                      },
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
+    return ReplicaFloatingBackOverlay(
+      tooltip: '뒤로',
+      onBack: () => setState(() => _settingsSection = null),
+      child: ListView(
+        key: const Key('advanced-settings-pane'),
+        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+        children: [
+          _buildTabHeader(context, theme, '고급', reserveBackSpace: true),
+          for (final row in rows)
+            _buildSettingsNavigationRow(
+              theme,
+              key: ValueKey(row.id),
+              title: row.title,
+              subtitle:
+                  '${row.value} ${row.id == 'split_center_gap' ? 'px' : 'dp'}',
+              onTap: () async {
+                final value = await _showNumberSetting(
+                  title: row.title,
+                  label: row.title,
+                  unit: row.id == 'split_center_gap' ? 'px' : 'dp',
+                  initialValue: row.value,
+                  min: row.min,
+                  max: row.max,
+                );
+                if (value == null || !mounted || value == row.value) {
+                  return;
+                }
+                setState(() {
+                  if (row.id == 'thumbnail_radius') {
+                    _thumbnailRadius = value;
+                  } else if (row.id == 'split_center_gap') {
+                    _splitCenterGap = value;
+                  } else {
+                    _dialogLayout = _DialogLayout.fromJson({
+                      ..._dialogLayout.toJson(),
+                      row.id: value,
+                    });
+                  }
+                });
+                await _saveAppSettings();
+              },
+            ),
+        ],
+      ),
     );
   }
 
@@ -6357,29 +6340,25 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         'settings-advanced-row',
       ),
     ];
-    return ListView(
-      key: const Key('settings-pane'),
-      controller: _settingsScrollController,
-      padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-      children: [
-        _buildTabHeader(
-          context,
-          theme,
-          '설정',
-          leading: ReplicaBackButton(
-            tooltip: '뒤로',
-            onPressed: () => setState(() => _showSettings = false),
-          ),
-        ),
-        for (final (section, title, icon, key) in categories)
-          _buildSettingsNavigationRow(
-            theme,
-            key: Key(key),
-            title: title,
-            icon: icon,
-            onTap: () => setState(() => _settingsSection = section),
-          ),
-      ],
+    return ReplicaFloatingBackOverlay(
+      tooltip: '뒤로',
+      onBack: () => setState(() => _showSettings = false),
+      child: ListView(
+        key: const Key('settings-pane'),
+        controller: _settingsScrollController,
+        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+        children: [
+          _buildTabHeader(context, theme, '설정', reserveBackSpace: true),
+          for (final (section, title, icon, key) in categories)
+            _buildSettingsNavigationRow(
+              theme,
+              key: Key(key),
+              title: title,
+              icon: icon,
+              onTap: () => setState(() => _settingsSection = section),
+            ),
+        ],
+      ),
     );
   }
 
@@ -6395,102 +6374,90 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _SettingsSection.storage => '저장소 관리',
       _SettingsSection.advanced => '고급',
     };
-    return ListView(
-      key: Key('settings-${section.name}-page'),
-      padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-      children: [
-        _buildTabHeader(
-          context,
-          theme,
-          title,
-          leading: ReplicaBackButton(
-            tooltip: '뒤로',
-            onPressed: () => setState(() => _settingsSection = null),
-          ),
-        ),
-        if (section == _SettingsSection.appInfo) ...[
-          _buildSettingsNavigationRow(
-            theme,
-            key: const Key('settings-update-tile'),
-            title: '업데이트 확인',
-            subtitle: '현재 버전 v${_env.version}',
-            icon: Icons.system_update_rounded,
-            onTap: _isCheckingUpdate
-                ? null
-                : () => _checkForUpdates(silentIfUpToDate: false),
-            trailing: _isCheckingUpdate
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : null,
-          ),
-          _buildSettingsNavigationRow(
-            theme,
-            key: const Key('settings-error-log-tile'),
-            title: '오류 로그 다운로드',
-            subtitle: _errorLogCount > 0
-                ? '저장된 오류 로그 $_errorLogCount건'
-                : '저장된 오류 로그 없음',
-            icon: Icons.article_outlined,
-            onTap: _openErrorLogSheet,
-          ),
+    return ReplicaFloatingBackOverlay(
+      tooltip: '뒤로',
+      onBack: () => setState(() => _settingsSection = null),
+      child: ListView(
+        key: Key('settings-${section.name}-page'),
+        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+        children: [
+          _buildTabHeader(context, theme, title, reserveBackSpace: true),
+          if (section == _SettingsSection.appInfo) ...[
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-update-tile'),
+              title: '업데이트 확인',
+              subtitle: '현재 버전 v${_env.version}',
+              onTap: _isCheckingUpdate
+                  ? null
+                  : () => _checkForUpdates(silentIfUpToDate: false),
+              trailing: _isCheckingUpdate
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : null,
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-error-log-tile'),
+              title: '오류 로그 다운로드',
+              subtitle: _errorLogCount > 0
+                  ? '저장된 오류 로그 $_errorLogCount건'
+                  : '저장된 오류 로그 없음',
+              onTap: _openErrorLogSheet,
+            ),
+          ],
+          if (section == _SettingsSection.display)
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-theme-row'),
+              title: '테마',
+              subtitle: _themeModeLabel(_themeMode),
+              onTap: _openThemePickerDialog,
+            ),
+          if (section == _SettingsSection.quality) ...[
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-mobile-quality-row'),
+              title: '모바일 네트워크 이용시 동영상 화질',
+              subtitle: _videoQualityLabel(_mobileVideoQuality),
+              onTap: () => _openVideoQualityPickerDialog(wifi: false),
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-wifi-quality-row'),
+              title: 'Wi-Fi 이용시 동영상 화질',
+              subtitle: _videoQualityLabel(_wifiVideoQuality),
+              onTap: () => _openVideoQualityPickerDialog(wifi: true),
+            ),
+          ],
+          if (section == _SettingsSection.storage) ...[
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-audio-format-row'),
+              title: '다운로드 오디오 형식',
+              subtitle: _audioFormatLabel(_audioFormat),
+              onTap: _openAudioFormatPickerDialog,
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-unused-days-row'),
+              title: '오래된 곡 자동 삭제',
+              subtitle: _unusedDaysLabel(_autoDeleteUnusedDays),
+              onTap: _openUnusedDaysPickerDialog,
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-max-storage-row'),
+              title: '저장 용량 제한',
+              subtitle:
+                  '${_maxStorageLabel(_maxStorageGb)} · 현재 ${_formatBytesLabel(_totalDownloadedBytes())}',
+              onTap: _openMaxStoragePickerDialog,
+            ),
+          ],
         ],
-        if (section == _SettingsSection.display)
-          _buildSettingsNavigationRow(
-            theme,
-            key: const Key('settings-theme-row'),
-            title: '테마',
-            subtitle: _themeModeLabel(_themeMode),
-            icon: Icons.brightness_6_outlined,
-            onTap: _openThemePickerDialog,
-          ),
-        if (section == _SettingsSection.quality) ...[
-          _buildSettingsNavigationRow(
-            theme,
-            key: const Key('settings-mobile-quality-row'),
-            title: '모바일 네트워크 이용시 동영상 화질',
-            subtitle: _videoQualityLabel(_mobileVideoQuality),
-            icon: Icons.signal_cellular_alt_rounded,
-            onTap: () => _openVideoQualityPickerDialog(wifi: false),
-          ),
-          _buildSettingsNavigationRow(
-            theme,
-            key: const Key('settings-wifi-quality-row'),
-            title: 'Wi-Fi 이용시 동영상 화질',
-            subtitle: _videoQualityLabel(_wifiVideoQuality),
-            icon: Icons.wifi_rounded,
-            onTap: () => _openVideoQualityPickerDialog(wifi: true),
-          ),
-        ],
-        if (section == _SettingsSection.storage) ...[
-          _buildSettingsNavigationRow(
-            theme,
-            key: const Key('settings-audio-format-row'),
-            title: '다운로드 오디오 형식',
-            subtitle: _audioFormatLabel(_audioFormat),
-            icon: Icons.audio_file_outlined,
-            onTap: _openAudioFormatPickerDialog,
-          ),
-          _buildSettingsNavigationRow(
-            theme,
-            key: const Key('settings-unused-days-row'),
-            title: '오래된 곡 자동 삭제',
-            subtitle: _unusedDaysLabel(_autoDeleteUnusedDays),
-            icon: Icons.auto_delete_outlined,
-            onTap: _openUnusedDaysPickerDialog,
-          ),
-          _buildSettingsNavigationRow(
-            theme,
-            key: const Key('settings-max-storage-row'),
-            title: '저장 용량 제한',
-            subtitle:
-                '${_maxStorageLabel(_maxStorageGb)} · 현재 ${_formatBytesLabel(_totalDownloadedBytes())}',
-            icon: Icons.storage_rounded,
-            onTap: _openMaxStoragePickerDialog,
-          ),
-        ],
-      ],
+      ),
     );
   }
 
@@ -6502,38 +6469,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Future<void> _openVideoQualityPickerDialog({required bool wifi}) async {
     final current = wifi ? _wifiVideoQuality : _mobileVideoQuality;
-    final selected = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        final theme = Theme.of(dialogContext);
-        return SimpleDialog(
-          title: Text(wifi ? 'Wi-Fi 이용시 동영상 화질' : '모바일 네트워크 이용시 동영상 화질'),
-          children: [
-            for (final option in _videoQualityOptions)
-              SimpleDialogOption(
-                key: Key(
-                  'quality-option-${wifi ? 'wifi' : 'mobile'}-${option.id}',
-                ),
-                onPressed: () => Navigator.of(dialogContext).pop(option.id),
-                child: Row(
-                  children: [
-                    Icon(
-                      option.id == current
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_unchecked_rounded,
-                      size: 20,
-                      color: option.id == current
-                          ? replicaAccentColor
-                          : theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(option.label),
-                  ],
-                ),
-              ),
-          ],
-        );
-      },
+    final selected = await _showSingleChoiceDialog<String>(
+      dialogKey: Key(
+        wifi ? 'wifi-video-quality-dialog' : 'mobile-video-quality-dialog',
+      ),
+      title: wifi ? 'Wi-Fi 이용시 동영상 화질' : '모바일 네트워크 이용시 동영상 화질',
+      current: current,
+      options: [
+        for (final option in _videoQualityOptions)
+          (value: option.id, title: option.label, subtitle: null),
+      ],
     );
     if (selected == null || selected == current || !mounted) return;
     setState(() {
@@ -6937,79 +6882,75 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       );
     }
     if (_showAllSubscriptions) {
-      return ListView(
-        key: const Key('all-subscriptions-page'),
-        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-        children: [
-          _buildTabHeader(
-            context,
-            theme,
-            '모든 구독 채널',
-            leading: ReplicaBackButton(
-              key: const Key('all-subscriptions-back'),
-              tooltip: '뒤로',
-              onPressed: () => setState(() => _showAllSubscriptions = false),
-            ),
-          ),
-          if (_subscribedChannels.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('구독한 채널이 없습니다.', textAlign: TextAlign.center),
-            )
-          else
-            for (final channel in _subscribedChannels)
-              ListTile(
-                key: ValueKey('all-subscribed-channel-${channel.id}'),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 2,
-                ),
-                leading: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    VideoChannelAvatar(url: channel.avatar, size: 44),
-                    if (channel.isLive)
-                      Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: Container(
-                          width: 12,
-                          height: 12,
-                          decoration: BoxDecoration(
-                            color: replicaAccentColor,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: theme.scaffoldBackgroundColor,
-                              width: 2,
+      return ReplicaFloatingBackOverlay(
+        buttonKey: const Key('all-subscriptions-back'),
+        tooltip: '뒤로',
+        onBack: () => setState(() => _showAllSubscriptions = false),
+        child: ListView(
+          key: const Key('all-subscriptions-page'),
+          padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+          children: [
+            _buildTabHeader(context, theme, '모든 구독 채널', reserveBackSpace: true),
+            if (_subscribedChannels.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('구독한 채널이 없습니다.', textAlign: TextAlign.center),
+              )
+            else
+              for (final channel in _subscribedChannels)
+                ListTile(
+                  key: ValueKey('all-subscribed-channel-${channel.id}'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 2,
+                  ),
+                  leading: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      VideoChannelAvatar(url: channel.avatar, size: 44),
+                      if (channel.isLive)
+                        Positioned(
+                          right: 0,
+                          bottom: 0,
+                          child: Container(
+                            width: 12,
+                            height: 12,
+                            decoration: BoxDecoration(
+                              color: replicaAccentColor,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: theme.scaffoldBackgroundColor,
+                                width: 2,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                ),
-                title: Text(
-                  channel.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
+                    ],
+                  ),
+                  title: Text(
+                    channel.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  onTap: () => _openChannelPage(
+                    channel.url,
+                    channel.title,
+                    channel.avatar,
                   ),
                 ),
-                onTap: () => _openChannelPage(
-                  channel.url,
-                  channel.title,
-                  channel.avatar,
-                ),
-              ),
-        ],
+          ],
+        ),
       );
     }
     final selectedChannel = _selectedSubscriptionChannel;
     final activeFeed = selectedChannel != null
         ? _subscriptionChannelFeed
         : _subscriptionsFeed;
-    return RefreshIndicator(
+    final feedView = RefreshIndicator(
       onRefresh: () => _loadVideoFeed(activeFeed, reset: true, refresh: true),
       child: _buildVideoFeed(
         context,
@@ -7022,14 +6963,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               context,
               theme,
               selectedChannel?.title ?? '구독',
-              leading: selectedChannel == null
-                  ? null
-                  : ReplicaBackButton(
-                      key: const Key('subscriptions-channel-back'),
-                      tooltip: '전체 구독으로 돌아가기',
-                      onPressed: () =>
-                          setState(() => _selectedSubscriptionChannel = null),
-                    ),
+              reserveBackSpace: selectedChannel != null,
             ),
             if (_subscribedChannels.isNotEmpty)
               SizedBox(
@@ -7238,6 +7172,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         ),
       ),
     );
+    if (selectedChannel == null) return feedView;
+    return ReplicaFloatingBackOverlay(
+      buttonKey: const Key('subscriptions-channel-back'),
+      tooltip: '전체 구독으로 돌아가기',
+      onBack: () => setState(() => _selectedSubscriptionChannel = null),
+      child: feedView,
+    );
   }
 
   Widget _buildVideoFeed(
@@ -7433,41 +7374,37 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       color: theme.scaffoldBackgroundColor,
       child: SafeArea(
         bottom: false,
-        child: Column(
-          key: const Key('all-playlists-page'),
-          children: [
-            _buildTabHeader(
-              context,
-              theme,
-              '음악 재생목록',
-              leading: ReplicaBackButton(
-                tooltip: '뒤로',
-                onPressed: () => setState(() => _showAllPlaylists = false),
-              ),
-            ),
-            Expanded(
-              child: ListView.builder(
-                padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-                itemExtent: 80,
-                itemCount: playlists.length,
-                itemBuilder: (context, index) {
-                  final playlist = playlists[index];
-                  return _buildMediaListRow(
-                    context,
-                    key: Key('all-playlists-item-${playlist.id}'),
-                    coverColor: playlist.coverColor,
-                    imageUrl: _playlistCoverUrl(playlist),
-                    title: _displayTitleForPlaylist(playlist),
-                    showDivider: index < playlists.length - 1,
-                    trailing:
-                        _buildPlaylistStatus(playlist) ??
-                        _buildPlaylistRowContextMenuButton(context, playlist),
-                    onTap: () => _openPlaylistDetail(playlist),
-                  );
-                },
-              ),
-            ),
-          ],
+        child: ReplicaFloatingBackOverlay(
+          tooltip: '뒤로',
+          onBack: () => setState(() => _showAllPlaylists = false),
+          child: ListView.builder(
+            key: const Key('all-playlists-page'),
+            padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+            itemCount: playlists.length + 1,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return _buildTabHeader(
+                  context,
+                  theme,
+                  '음악 재생목록',
+                  reserveBackSpace: true,
+                );
+              }
+              final playlist = playlists[index - 1];
+              return _buildMediaListRow(
+                context,
+                key: Key('all-playlists-item-${playlist.id}'),
+                coverColor: playlist.coverColor,
+                imageUrl: _playlistCoverUrl(playlist),
+                title: _displayTitleForPlaylist(playlist),
+                showDivider: index - 1 < playlists.length - 1,
+                trailing:
+                    _buildPlaylistStatus(playlist) ??
+                    _buildPlaylistRowContextMenuButton(context, playlist),
+                onTap: () => _openPlaylistDetail(playlist),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -7688,68 +7625,71 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     MusicFeedPlaylist playlist,
   ) {
     final feed = _musicPlaylistFeed;
-    return RefreshIndicator(
-      onRefresh: () => _loadMusicPlaylist(reset: true),
-      child: ListView.builder(
-        key: const Key('popular-music-playlist-tracks'),
-        controller: feed.scroll,
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-        itemCount: feed.results.length + 2,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return _buildTabHeader(
+    return ReplicaFloatingBackOverlay(
+      tooltip: '뒤로',
+      onBack: _closeMusicPlaylist,
+      child: RefreshIndicator(
+        onRefresh: () => _loadMusicPlaylist(reset: true),
+        child: ListView.builder(
+          key: const Key('popular-music-playlist-tracks'),
+          controller: feed.scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+          itemCount: feed.results.length + 2,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return _buildTabHeader(
+                context,
+                Theme.of(context),
+                playlist.title,
+                reserveBackSpace: true,
+              );
+            }
+            if (index == feed.results.length + 1) {
+              if (feed.loading) {
+                return const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: CircularProgressIndicator()),
+                );
+              }
+              if (feed.error != null) {
+                return TextButton(
+                  onPressed: () =>
+                      _loadMusicPlaylist(reset: feed.results.isEmpty),
+                  child: const Text('음악을 불러오지 못했습니다. 다시 시도'),
+                );
+              }
+              if (feed.results.isEmpty) {
+                return Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(feed.emptyMessage ?? '표시할 음악이 없습니다.'),
+                );
+              }
+              return const SizedBox.shrink();
+            }
+            final track = feed.results[index - 1];
+            return _buildMediaListRow(
               context,
-              Theme.of(context),
-              playlist.title,
-              leading: ReplicaBackButton(
-                tooltip: '뒤로',
-                onPressed: _closeMusicPlaylist,
+              key: Key('popular-music-track-${track.id}'),
+              coverColor: track.coverColor,
+              imageUrl: track.thumbnail,
+              title: track.title,
+              subtitle: '${track.artist} • ${track.duration}',
+              isDownloaded: _downloadedTracks.any(
+                (item) => item.id == track.id,
               ),
+              highlighted: _activeTrack?.id == track.id,
+              trailing: _isTrackDownloading(track.id)
+                  ? _buildTrackDownloadProgressIndicator(track.id)
+                  : _buildTrackContextMenuButton(
+                      context,
+                      track,
+                      queue: feed.results,
+                    ),
+              onTap: () => _onTrackRowTap(track, queue: feed.results),
             );
-          }
-          if (index == feed.results.length + 1) {
-            if (feed.loading) {
-              return const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            if (feed.error != null) {
-              return TextButton(
-                onPressed: () =>
-                    _loadMusicPlaylist(reset: feed.results.isEmpty),
-                child: const Text('음악을 불러오지 못했습니다. 다시 시도'),
-              );
-            }
-            if (feed.results.isEmpty) {
-              return Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(feed.emptyMessage ?? '표시할 음악이 없습니다.'),
-              );
-            }
-            return const SizedBox.shrink();
-          }
-          final track = feed.results[index - 1];
-          return _buildMediaListRow(
-            context,
-            key: Key('popular-music-track-${track.id}'),
-            coverColor: track.coverColor,
-            imageUrl: track.thumbnail,
-            title: track.title,
-            subtitle: '${track.artist} • ${track.duration}',
-            isDownloaded: _downloadedTracks.any((item) => item.id == track.id),
-            highlighted: _activeTrack?.id == track.id,
-            trailing: _isTrackDownloading(track.id)
-                ? _buildTrackDownloadProgressIndicator(track.id)
-                : _buildTrackContextMenuButton(
-                    context,
-                    track,
-                    queue: feed.results,
-                  ),
-            onTap: () => _onTrackRowTap(track, queue: feed.results),
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -8948,11 +8888,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 const skipSize = 40.0;
                 const playSize = 44.0;
                 const nextThreshold = padding * 2 + cover + playSize + skipSize;
+                const prevThreshold = nextThreshold + skipSize;
                 final showNext =
-                    !compact || constraints.maxWidth >= nextThreshold;
+                    !compact || constraints.maxWidth >= nextThreshold - 0.5;
                 final showPrevious =
-                    !compact ||
-                    constraints.maxWidth >= nextThreshold + skipSize + 48;
+                    !compact || constraints.maxWidth >= prevThreshold - 0.5;
                 final fixedWidth =
                     padding * 2 +
                     cover +

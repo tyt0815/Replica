@@ -87,3 +87,40 @@ class ReplicaBackButton extends StatelessWidget {
     return Tooltip(message: tooltip!, child: button);
   }
 }
+
+class ReplicaFloatingBackOverlay extends StatelessWidget {
+  const ReplicaFloatingBackOverlay({
+    super.key,
+    this.buttonKey,
+    required this.onBack,
+    required this.child,
+    this.tooltip = '뒤로',
+    this.includeTopSafeArea = false,
+  });
+
+  final Key? buttonKey;
+  final VoidCallback? onBack;
+  final Widget child;
+  final String tooltip;
+  final bool includeTopSafeArea;
+
+  @override
+  Widget build(BuildContext context) {
+    final top =
+        (includeTopSafeArea ? MediaQuery.paddingOf(context).top : 0.0) + 12.0;
+    return Stack(
+      children: [
+        child,
+        Positioned(
+          top: top,
+          left: 16,
+          child: ReplicaBackButton(
+            key: buttonKey,
+            tooltip: tooltip,
+            onPressed: onBack,
+          ),
+        ),
+      ],
+    );
+  }
+}

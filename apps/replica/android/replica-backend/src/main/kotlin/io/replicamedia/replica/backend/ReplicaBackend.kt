@@ -261,7 +261,10 @@ class ReplicaBackend(
             require(url.startsWith("/channel/")) { "올바른 채널 주소가 필요합니다." }
             val continuation = req["continuation"]?.jsonPrimitive?.content
             if (continuation != null) {
-                videoFeedJson(engineManager.extractChannelDetail(url = url, continuation = continuation))
+                videoFeedJson(
+                    engineManager.extractChannelDetail(url = url, continuation = continuation),
+                    sortNewestFirst = true,
+                )
             } else {
                 val rootPage = engineManager.extractChannelDetail(url = url)
                 val videosTabUrl = rootPage.pageTabs.firstOrNull { tab ->
@@ -275,7 +278,7 @@ class ReplicaBackend(
                 } else {
                     rootPage
                 }
-                videoFeedJson(targetPage)
+                videoFeedJson(targetPage, sortNewestFirst = true)
             }
         }
         "account_playlists" -> {
@@ -515,27 +518,80 @@ class ReplicaBackend(
                 }
             }
         })
-        val feed = videoFeedJson(page)
+        val feed = videoFeedJson(page, sortNewestFirst = true)
         for ((key, value) in feed) put(key, value)
     }
 
-    private fun videoFeedJson(page: YtFeedPage): JsonObject = buildJsonObject {
-        put("tracks", buildJsonArray {
-            val seen = mutableSetOf<String>()
+    private fun publishedAgeSeconds(item: YtFeedItem): Long {
+        if (item.live) return 0L
+        val combined = listOfNotNull(item.subtitleLine1, item.subtitleLine2).joinToString(" ")
+        val lower = combined.lowercase()
+        if (combined.contains("시청 중") || combined.contains("실시간") || lower.contains("watching") || lower.contains("live")) {
+            return 0L
+        }
+        val koMatch = Regex("""(\d+)\s*(초|분|시간|일|주|개월|달|년)\s*전""").find(combined)
+        if (koMatch != null) {
+            val count = koMatch.groupValues[1].toLongOrNull() ?: return Long.MAX_VALUE
+            val unit = when (koMatch.groupValues[2]) {
+                "초" -> 1L
+                "분" -> 60L
+                "시간" -> 3600L
+                "일" -> 86400L
+                "주" -> 604800L
+                "개월", "달" -> 2592000L
+                "년" -> 31536000L
+                else -> return Long.MAX_VALUE
+            }
+            return count * unit
+        }
+        val enMatch = Regex("""(\d+)\s*(second|minute|hour|day|week|month|year)s?\s+ago""").find(lower)
+        if (enMatch != null) {
+            val count = enMatch.groupValues[1].toLongOrNull() ?: return Long.MAX_VALUE
+            val unit = when (enMatch.groupValues[2]) {
+                "second" -> 1L
+                "minute" -> 60L
+                "hour" -> 3600L
+                "day" -> 86400L
+                "week" -> 604800L
+                "month" -> 2592000L
+                "year" -> 31536000L
+                else -> return Long.MAX_VALUE
+            }
+            return count * unit
+        }
+        return Long.MAX_VALUE
+    }
+
+    private fun videoFeedJson(
+        page: YtFeedPage,
+        sortNewestFirst: Boolean = false,
+    ): JsonObject = buildJsonObject {
+        val seen = mutableSetOf<String>()
+        val rawVideos = buildList {
             for (section in page.sections) {
                 for (item in section.items) {
                     if (item.kind != YtFeedItem.KIND_VIDEO || !seen.add(item.id)) continue
-                    add(buildJsonObject {
-                        for ((key, value) in trackJson(item)) put(key, value)
-                        item.subtitleLine1?.let { put("line1", it) }
-                        item.subtitleLine2?.let { put("line2", it) }
-                        item.watchedPercent?.let { put("watched_percent", it) }
-                        channelUrlFor(item)?.let { url ->
-                            put("channel_url", url)
-                            channelAvatarCache[url]?.let { put("channel_avatar", it) }
-                        }
-                    })
+                    add(item)
                 }
+            }
+        }
+        val videos = if (sortNewestFirst) {
+            rawVideos.sortedWith(compareBy { publishedAgeSeconds(it) })
+        } else {
+            rawVideos
+        }
+        put("tracks", buildJsonArray {
+            for (item in videos) {
+                add(buildJsonObject {
+                    for ((key, value) in trackJson(item)) put(key, value)
+                    item.subtitleLine1?.let { put("line1", it) }
+                    item.subtitleLine2?.let { put("line2", it) }
+                    item.watchedPercent?.let { put("watched_percent", it) }
+                    channelUrlFor(item)?.let { url ->
+                        put("channel_url", url)
+                        channelAvatarCache[url]?.let { put("channel_avatar", it) }
+                    }
+                })
             }
         })
         page.continuation?.let { put("continuation", it) }

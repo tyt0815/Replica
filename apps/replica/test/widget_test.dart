@@ -872,9 +872,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.19.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.19.1 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.19.0');
+    expect(core.coreVersion, '0.19.1');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -2214,12 +2214,12 @@ void main() {
       expect(pipClose.dx, greaterThan(tester.getCenter(pip).dx));
       expect(pipPlay.dy, pipClose.dy);
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
-      expect(tester.getSize(pip).width, tester.getSize(music).width);
+      expect(tester.getSize(music).width, closeTo(186, 0.5));
       expect(tester.getSize(pip).aspectRatio, closeTo(16 / 9, 0.001));
       expect(tester.getTopLeft(pip).dx, lessThan(tester.getTopLeft(music).dx));
       expect(find.byKey(const Key('mini-player-toggle')), findsOneWidget);
       expect(find.byKey(const Key('mini-player-next')), findsOneWidget);
-      expect(find.byKey(const Key('mini-player-previous')), findsNothing);
+      expect(find.byKey(const Key('mini-player-previous')), findsOneWidget);
 
       final beforeSwap = tester.getTopLeft(pip).dx;
       final initialMusicLeft = tester.getTopLeft(music).dx;
