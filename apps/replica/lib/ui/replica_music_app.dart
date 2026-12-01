@@ -128,6 +128,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   _subscribedChannels = const [];
   ({String id, String title, String url, String avatar, bool isLive})?
   _selectedSubscriptionChannel;
+  final Set<String> _unsubscribedChannelIds = {};
+  final Set<String> _updatingSubscriptionChannelIds = {};
   bool _showAllSubscriptions = false;
   final Map<int, List<({String url, String title, String? avatar})>>
   _channelStacks = {};
@@ -586,7 +588,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             raw,
             'split_center_gap',
             2,
-          ).clamp(0, 120);
+          ).clamp(0, 360);
           _dialogLayout = _DialogLayout.fromJson(raw);
           final downloadModes = raw['playlist_auto_download'];
           final legacyIds = raw['auto_download_playlist_ids'];
@@ -2034,6 +2036,37 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     });
   }
 
+  Future<void> _toggleSubscriptionForChannel(String channelId) async {
+    if (_webSession == null ||
+        channelId.isEmpty ||
+        !_updatingSubscriptionChannelIds.add(channelId)) {
+      return;
+    }
+    final currentlySubscribed = !_unsubscribedChannelIds.contains(channelId);
+    setState(() {});
+    try {
+      await widget.core.invoke({
+        'op': 'subscribe_video_channel',
+        'channel_id': channelId,
+        'subscribe': !currentlySubscribed,
+        'session': _webSession,
+      });
+      if (!mounted) return;
+      setState(() {
+        if (currentlySubscribed) {
+          _unsubscribedChannelIds.add(channelId);
+        } else {
+          _unsubscribedChannelIds.remove(channelId);
+        }
+      });
+    } catch (_) {
+      if (mounted) _showSnack('구독 상태를 변경하지 못했습니다.');
+    } finally {
+      _updatingSubscriptionChannelIds.remove(channelId);
+      if (mounted) setState(() {});
+    }
+  }
+
   void _popChannel(int tab) {
     final list = _channelStacks[tab];
     if (list == null || list.isEmpty) return;
@@ -2067,6 +2100,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             },
             onSelectChannel: (url, title, avatar) =>
                 _openChannelPage(url, title, avatar, tabIndex: tabIndex),
+            onOpenUrl: (url) => unawaited(_adapters.openExternalUrl(url)),
           ),
         ),
     ];
@@ -2238,8 +2272,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return playerWidth >= _splitWorkspaceWidth;
   }
 
-  double _splitGap(BuildContext context) =>
-      _hasFoldableGapSetting(context) ? _splitCenterGap.toDouble() : 2;
+  double _splitGap(BuildContext context) {
+    final px = _hasFoldableGapSetting(context)
+        ? _splitCenterGap.toDouble()
+        : 2.0;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    return dpr > 0 ? px / dpr : px;
+  }
 
   Future<void> _openErrorLogDetailDialog(Map<String, dynamic> report) async {
     final title = (report['title'] as String?)?.trim() ?? '오류 로그';
@@ -4978,8 +5017,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               child: Align(
                 alignment: Alignment(switch (_tabIndex) {
                   3 => -1.0,
-                  4 => -1 / 3,
-                  1 => 1 / 3,
+                  1 => -1 / 3,
+                  4 => 1 / 3,
                   _ => 1.0,
                 }, 0),
                 child: FractionallySizedBox(
@@ -5004,18 +5043,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 label: '홈',
               ),
               _buildNavIconItem(
+                index: 1,
+                inactiveColor: inactiveColor,
+                icon: Icons.music_note_outlined,
+                selectedIcon: Icons.music_note_rounded,
+                label: '음악',
+              ),
+              _buildNavIconItem(
                 index: 4,
                 inactiveColor: inactiveColor,
                 icon: Icons.subscriptions_outlined,
                 selectedIcon: Icons.subscriptions_rounded,
                 label: '구독',
-              ),
-              _buildNavIconItem(
-                index: 1,
-                inactiveColor: inactiveColor,
-                icon: Icons.library_music_outlined,
-                selectedIcon: Icons.library_music_rounded,
-                label: '음악',
               ),
               _buildNavIconItem(
                 index: 2,
@@ -5767,7 +5806,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           title: '분할 화면 중간 여백',
           value: _splitCenterGap,
           min: 0,
-          max: 120,
+          max: 360,
         ),
       (
         id: 'dialog_max_height',
@@ -5816,12 +5855,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       theme,
                       key: ValueKey(row.id),
                       title: row.title,
-                      subtitle: '${row.value} dp',
+                      subtitle:
+                          '${row.value} ${row.id == 'split_center_gap' ? 'px' : 'dp'}',
                       onTap: () async {
                         final value = await _showNumberSetting(
                           title: row.title,
                           label: row.title,
-                          unit: 'dp',
+                          unit: row.id == 'split_center_gap' ? 'px' : 'dp',
                           initialValue: row.value,
                           min: row.min,
                           max: row.max,
@@ -6695,6 +6735,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   selectedChannel.url,
                   selectedChannel.title,
                   selectedChannel.avatar,
+                  tabIndex: 4,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
@@ -6725,9 +6766,43 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           ],
                         ),
                       ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: theme.colorScheme.onSurfaceVariant,
+                      const SizedBox(width: 8),
+                      Builder(
+                        builder: (_) {
+                          final subscribed = !_unsubscribedChannelIds.contains(
+                            selectedChannel.id,
+                          );
+                          final busy = _updatingSubscriptionChannelIds.contains(
+                            selectedChannel.id,
+                          );
+                          return FilledButton.tonal(
+                            key: const Key(
+                              'subscriptions-channel-subscribe-button',
+                            ),
+                            style: FilledButton.styleFrom(
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              backgroundColor: subscribed
+                                  ? theme.colorScheme.surfaceContainerHigh
+                                  : null,
+                              foregroundColor: subscribed
+                                  ? theme.colorScheme.onSurface
+                                  : null,
+                              shape: const StadiumBorder(),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              minimumSize: const Size(64, 34),
+                            ),
+                            onPressed: busy
+                                ? null
+                                : () => unawaited(
+                                    _toggleSubscriptionForChannel(
+                                      selectedChannel.id,
+                                    ),
+                                  ),
+                            child: Text(subscribed ? '구독 취소' : '구독'),
+                          );
+                        },
                       ),
                     ],
                   ),

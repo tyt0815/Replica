@@ -15,6 +15,18 @@ typedef _ChannelSection = ({
   String layout,
   List<Map<String, dynamic>> items,
 });
+typedef _ChannelPost = ({
+  String id,
+  String author,
+  String avatar,
+  String published,
+  String text,
+  String likes,
+  String commentsCount,
+  List<String> images,
+});
+
+const String _postsTabSentinel = '__channel_posts__';
 
 class ChannelPage extends StatefulWidget {
   const ChannelPage({
@@ -29,6 +41,7 @@ class ChannelPage extends StatefulWidget {
     required this.onSelectVideo,
     required this.onSelectPlaylist,
     required this.onSelectChannel,
+    this.onOpenUrl,
   });
 
   final ReplicaMusicCoreBridge core;
@@ -41,6 +54,7 @@ class ChannelPage extends StatefulWidget {
   final ValueChanged<TrackItem> onSelectVideo;
   final ValueChanged<AccountPlaylist> onSelectPlaylist;
   final void Function(String url, String title, String? avatar) onSelectChannel;
+  final ValueChanged<String>? onOpenUrl;
 
   @override
   State<ChannelPage> createState() => _ChannelPageState();
@@ -56,6 +70,13 @@ class _ChannelPageState extends State<ChannelPage> {
   String? _channelId;
   bool? _subscribed;
   bool _updatingSubscription = false;
+  String? _description;
+  String? _linksSummary;
+  String? _aboutToken;
+  String? _postsTitle;
+  String? _postsParams;
+  List<_ChannelPost> _posts = const [];
+  final Set<String> _expandedPostIds = {};
 
   List<_ChannelTab> _tabs = const [];
   String? _activeTabUrl;
@@ -90,6 +111,13 @@ class _ChannelPageState extends State<ChannelPage> {
       _line2 = null;
       _channelId = null;
       _subscribed = null;
+      _description = null;
+      _linksSummary = null;
+      _aboutToken = null;
+      _postsTitle = null;
+      _postsParams = null;
+      _posts = const [];
+      _expandedPostIds.clear();
       _tabs = const [];
       _activeTabUrl = widget.url;
       unawaited(_loadPage(url: widget.url, resetHeader: true));
@@ -128,12 +156,17 @@ class _ChannelPageState extends State<ChannelPage> {
       _emptyMessage = null;
       _activeTabUrl = url;
       _sections = const [];
+      _posts = const [];
       _continuation = null;
       _seenCursors.clear();
       if (resetHeader) {
         _chips = const [];
       }
     });
+    if (url == _postsTabSentinel) {
+      await _loadPosts(gen: gen, append: false);
+      return;
+    }
     try {
       final data = await widget.core.invoke({
         'op': 'channel_page',
@@ -152,12 +185,77 @@ class _ChannelPageState extends State<ChannelPage> {
     }
   }
 
+  Future<void> _loadPosts({required int gen, required bool append}) async {
+    final id =
+        _channelId ??
+        widget.url
+            .replaceFirst('/channel/', '')
+            .split('/')
+            .first
+            .split('?')
+            .first;
+    final cursor = append ? _continuation : null;
+    try {
+      final data = await widget.core.invoke({
+        'op': 'channel_posts',
+        'channel_id': id,
+        if (!append && _postsParams != null) 'params': _postsParams,
+        'continuation': ?cursor,
+        if (widget.webSession != null) 'session': widget.webSession,
+      });
+      if (!mounted || gen != _generation) return;
+      final parsed = (data['posts'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (p) => (
+              id: '${p['id'] ?? ''}',
+              author: '${p['author'] ?? _title ?? ''}',
+              avatar: '${p['avatar'] ?? _avatar ?? ''}',
+              published: '${p['published'] ?? ''}',
+              text: '${p['text'] ?? ''}',
+              likes: '${p['likes'] ?? ''}',
+              commentsCount: '${p['comments_count'] ?? ''}',
+              images: (p['images'] as List<dynamic>? ?? const [])
+                  .whereType<String>()
+                  .where((u) => u.isNotEmpty)
+                  .toList(growable: false),
+            ),
+          )
+          .where((p) => p.id.isNotEmpty)
+          .toList(growable: false);
+      final nextCursor = data['continuation'] as String?;
+      setState(() {
+        _posts = append ? [..._posts, ...parsed] : parsed;
+        _chips = const [];
+        _continuation =
+            nextCursor != null &&
+                nextCursor.isNotEmpty &&
+                _seenCursors.add(nextCursor)
+            ? nextCursor
+            : null;
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted || gen != _generation) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        if (!append) _error = '게시물을 불러오지 못했습니다.';
+      });
+    }
+  }
+
   Future<void> _loadMore() async {
     final cursor = _continuation;
     final url = _activeTabUrl ?? widget.url;
     if (cursor == null || _loadingMore) return;
     final gen = _generation;
     setState(() => _loadingMore = true);
+    if (url == _postsTabSentinel) {
+      await _loadPosts(gen: gen, append: true);
+      return;
+    }
     try {
       final data = await widget.core.invoke({
         'op': 'channel_page',
@@ -216,6 +314,7 @@ class _ChannelPageState extends State<ChannelPage> {
         .where((s) => s.items.isNotEmpty)
         .toList(growable: false);
 
+    final extra = data['extra'];
     final nextCursor = data['continuation'] as String?;
     setState(() {
       if (header is Map<String, dynamic>) {
@@ -235,8 +334,41 @@ class _ChannelPageState extends State<ChannelPage> {
           _subscribed = header['subscribed'] as bool?;
         }
       }
+      if (extra is Map<String, dynamic>) {
+        if ((extra['description'] as String?)?.isNotEmpty == true) {
+          _description = extra['description'] as String;
+        }
+        if ((extra['links_summary'] as String?)?.isNotEmpty == true) {
+          _linksSummary = extra['links_summary'] as String;
+        }
+        if ((extra['about_token'] as String?)?.isNotEmpty == true) {
+          _aboutToken = extra['about_token'] as String;
+        }
+        if ((extra['posts_title'] as String?)?.isNotEmpty == true) {
+          _postsTitle = extra['posts_title'] as String;
+        }
+        if ((extra['posts_params'] as String?)?.isNotEmpty == true) {
+          _postsParams = extra['posts_params'] as String;
+        }
+      }
       if (tabsRaw.isNotEmpty) {
-        _tabs = tabsRaw;
+        final mergedTabs = [...tabsRaw];
+        final hasPosts = mergedTabs.any(
+          (t) =>
+              t.url == _postsTabSentinel ||
+              t.title == '게시물' ||
+              t.title.toLowerCase() == 'posts' ||
+              t.title.toLowerCase() == 'community',
+        );
+        if (!hasPosts && _postsTitle != null) {
+          mergedTabs.add((
+            title: _postsTitle!,
+            url: _postsTabSentinel,
+            home: false,
+            selected: false,
+          ));
+        }
+        _tabs = mergedTabs;
         final selectedTab = tabsRaw.where((t) => t.selected).firstOrNull;
         if (selectedTab?.url != null) _activeTabUrl = selectedTab!.url;
       }
@@ -258,6 +390,31 @@ class _ChannelPageState extends State<ChannelPage> {
       _loading = false;
       _loadingMore = false;
     });
+  }
+
+  Future<void> _openAboutSheet() async {
+    final id =
+        _channelId ??
+        widget.url
+            .replaceFirst('/channel/', '')
+            .split('/')
+            .first
+            .split('?')
+            .first;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => _ChannelAboutSheet(
+        core: widget.core,
+        channelId: id,
+        title: _title ?? '',
+        fallbackDescription: _description,
+        aboutToken: _aboutToken,
+        webSession: widget.webSession,
+        onOpenUrl: widget.onOpenUrl,
+      ),
+    );
   }
 
   Future<void> _toggleSubscribe() async {
@@ -345,6 +502,27 @@ class _ChannelPageState extends State<ChannelPage> {
                   ),
                 ),
               )
+            else if (_activeTabUrl == _postsTabSentinel)
+              if (_posts.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      '표시할 게시물이 없습니다.',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => _buildPostCard(theme, _posts[index]),
+                    childCount: _posts.length,
+                  ),
+                )
             else if (_sections.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
@@ -517,6 +695,74 @@ class _ChannelPageState extends State<ChannelPage> {
               ),
             ],
           ),
+          if (_description != null && _description!.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            InkWell(
+              key: const Key('channel-description-more'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: _openAboutSheet,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _description!.replaceAll('\n', ' '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 13,
+                          color: muted,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '...더보기',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (_linksSummary != null && _linksSummary!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            InkWell(
+              key: const Key('channel-links-summary'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: _openAboutSheet,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.link_rounded,
+                      size: 16,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _linksSummary!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           if (_channelId != null) ...[
             const SizedBox(height: 12),
             SizedBox(
@@ -642,4 +888,344 @@ class _ChannelPageState extends State<ChannelPage> {
       },
     ),
   );
+
+  Widget _buildPostCard(ThemeData theme, _ChannelPost post) {
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final expanded = _expandedPostIds.contains(post.id);
+    final longText = post.text.length > 140 || post.text.split('\n').length > 4;
+    return Column(
+      key: ValueKey('channel-post-${post.id}'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  VideoChannelAvatar(url: post.avatar, size: 32),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          post.author,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (post.published.isNotEmpty)
+                          Text(
+                            post.published,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 12,
+                              color: muted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (post.text.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  post.text,
+                  maxLines: expanded ? null : 4,
+                  overflow: expanded ? null : TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 14,
+                    height: 1.4,
+                  ),
+                ),
+                if (longText)
+                  GestureDetector(
+                    onTap: () => setState(() {
+                      if (expanded) {
+                        _expandedPostIds.remove(post.id);
+                      } else {
+                        _expandedPostIds.add(post.id);
+                      }
+                    }),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        expanded ? '간략히' : '...자세히 알아보기',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+              if (post.images.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                if (post.images.length == 1)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(
+                      post.images.first,
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 220,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: post.images.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 8),
+                      itemBuilder: (_, idx) => ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.network(
+                          post.images[idx],
+                          height: 220,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+              if (post.likes.isNotEmpty || post.commentsCount.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (post.likes.isNotEmpty) ...[
+                      Icon(Icons.thumb_up_outlined, size: 16, color: muted),
+                      const SizedBox(width: 4),
+                      Text(
+                        post.likes,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                    ],
+                    if (post.commentsCount.isNotEmpty) ...[
+                      Icon(
+                        Icons.chat_bubble_outline_rounded,
+                        size: 16,
+                        color: muted,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        post.commentsCount,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        Divider(
+          height: 1,
+          thickness: 0.5,
+          color: theme.colorScheme.outlineVariant,
+        ),
+      ],
+    );
+  }
+}
+
+class _ChannelAboutSheet extends StatefulWidget {
+  const _ChannelAboutSheet({
+    required this.core,
+    required this.channelId,
+    required this.title,
+    required this.fallbackDescription,
+    required this.aboutToken,
+    required this.webSession,
+    required this.onOpenUrl,
+  });
+
+  final ReplicaMusicCoreBridge core;
+  final String channelId;
+  final String title;
+  final String? fallbackDescription;
+  final String? aboutToken;
+  final Map<String, dynamic>? webSession;
+  final ValueChanged<String>? onOpenUrl;
+
+  @override
+  State<_ChannelAboutSheet> createState() => _ChannelAboutSheetState();
+}
+
+class _ChannelAboutSheetState extends State<_ChannelAboutSheet> {
+  bool _loading = true;
+  String _description = '';
+  List<({String title, String displayUrl, String url})> _links = const [];
+  String? _joined;
+  String? _views;
+  String? _country;
+
+  @override
+  void initState() {
+    super.initState();
+    _description = widget.fallbackDescription ?? '';
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    try {
+      final data = await widget.core.invoke({
+        'op': 'channel_about',
+        'channel_id': widget.channelId,
+        if (widget.aboutToken != null) 'about_token': widget.aboutToken,
+        if (widget.webSession != null) 'session': widget.webSession,
+      });
+      if (!mounted) return;
+      final desc = (data['description'] as String?) ?? '';
+      final parsedLinks = (data['links'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (l) => (
+              title: '${l['title'] ?? ''}',
+              displayUrl: '${l['display_url'] ?? ''}',
+              url: '${l['url'] ?? ''}',
+            ),
+          )
+          .where((l) => l.url.isNotEmpty)
+          .toList(growable: false);
+      setState(() {
+        if (desc.isNotEmpty) _description = desc;
+        _links = parsedLinks;
+        _joined = data['joined'] as String?;
+        _views = data['views'] as String?;
+        _country = data['country'] as String?;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+        ),
+        child: ListView(
+          key: const Key('channel-about-sheet'),
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+          children: [
+            Text(
+              widget.title,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontSize: 19,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (_loading && _description.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            if (_description.isNotEmpty) ...[
+              Text(
+                '설명',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              SelectableText(
+                _description,
+                style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (_links.isNotEmpty) ...[
+              Text(
+                '링크',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              for (final link in _links)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.link_rounded),
+                  title: Text(
+                    link.title,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  subtitle: Text(
+                    link.displayUrl,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: const Color(0xFF065FD4),
+                    ),
+                  ),
+                  onTap: () => widget.onOpenUrl?.call(link.url),
+                ),
+              const SizedBox(height: 12),
+            ],
+            if (_joined != null || _views != null || _country != null) ...[
+              Text(
+                '추가 정보',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (_joined != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.info_outline_rounded, size: 18, color: muted),
+                      const SizedBox(width: 10),
+                      Text(_joined!, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              if (_views != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.trending_up_rounded, size: 18, color: muted),
+                      const SizedBox(width: 10),
+                      Text(_views!, style: theme.textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+              if (_country != null)
+                Row(
+                  children: [
+                    Icon(Icons.public_rounded, size: 18, color: muted),
+                    const SizedBox(width: 10),
+                    Text(_country!, style: theme.textTheme.bodySmall),
+                  ],
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

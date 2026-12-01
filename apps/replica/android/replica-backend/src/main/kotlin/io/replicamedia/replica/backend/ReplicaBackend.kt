@@ -224,10 +224,37 @@ class ReplicaBackend(
         "channel_page" -> {
             val url = req.getValue("url").jsonPrimitive.content
             require(url.startsWith("/channel/")) { "올바른 채널 주소가 필요합니다." }
-            channelPageJson(engineManager.extractChannelDetail(
-                url = url,
+            val continuation = req["continuation"]?.jsonPrimitive?.content
+            val page = engineManager.extractChannelDetail(url = url, continuation = continuation)
+            val base = channelPageJson(page)
+            val channelId = page.pageHeader?.channelId
+                ?: url.removePrefix("/channel/").substringBefore('/').substringBefore('?')
+            val extra = if (continuation == null && page.pageHeader != null && channelId.startsWith("UC")) {
+                runCatching { innertube.fetchChannelExtra(channelId, req["session"]?.jsonObject) }.getOrNull()
+            } else null
+            if (extra == null) base else buildJsonObject {
+                for ((k, v) in base) put(k, v)
+                put("extra", extra)
+            }
+        }
+        "channel_about" -> {
+            val channelId = req.getValue("channel_id").jsonPrimitive.content
+            require(channelId.startsWith("UC")) { "올바른 채널 ID가 필요합니다." }
+            innertube.fetchChannelAbout(
+                channelId = channelId,
+                aboutToken = req["about_token"]?.jsonPrimitive?.content,
+                auth = req["session"]?.jsonObject,
+            )
+        }
+        "channel_posts" -> {
+            val channelId = req.getValue("channel_id").jsonPrimitive.content
+            require(channelId.startsWith("UC")) { "올바른 채널 ID가 필요합니다." }
+            innertube.fetchChannelPosts(
+                channelId = channelId,
+                params = req["params"]?.jsonPrimitive?.content,
                 continuation = req["continuation"]?.jsonPrimitive?.content,
-            ))
+                auth = req["session"]?.jsonObject,
+            )
         }
         "channel_latest_videos" -> {
             val url = req.getValue("url").jsonPrimitive.content

@@ -872,9 +872,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.17.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.18.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.17.0');
+    expect(core.coreVersion, '0.18.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -1015,7 +1015,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.search_outlined));
       await tester.pump();
       expect(find.byKey(const Key('search-input')), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.library_music_outlined));
+      await tester.tap(find.byIcon(Icons.music_note_outlined));
       await tester.pump();
       expect(find.byKey(const Key('all-playlists-page')), findsOneWidget);
       expect(find.text('음악 재생목록'), findsOneWidget);
@@ -1033,7 +1033,12 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('all-playlists-page')), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.library_music_rounded));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('bottom-nav-bar')),
+          matching: find.byIcon(Icons.music_note_rounded),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('all-playlists-page')), findsNothing);
       expect(
@@ -1474,7 +1479,7 @@ void main() {
       await tester.tap(find.text('확인'));
       await tester.pumpAndSettle();
       expect(tester.getRect(pane).width, initialLeftPane.width - 20);
-      await tester.tap(find.byIcon(Icons.library_music_outlined));
+      await tester.tap(find.byIcon(Icons.music_note_outlined));
       await tester.pumpAndSettle();
 
       tester.view.physicalSize = foldStates.first.$2;
@@ -1940,7 +1945,7 @@ void main() {
 
       expect(
         tester.getCenter(find.byIcon(Icons.home_outlined)).dx,
-        lessThan(tester.getCenter(find.byIcon(Icons.library_music_rounded)).dx),
+        lessThan(tester.getCenter(find.byIcon(Icons.music_note_rounded)).dx),
       );
       await tester.tap(find.byIcon(Icons.home_outlined));
       await tester.pumpAndSettle();

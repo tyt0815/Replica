@@ -242,13 +242,18 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
       _sheetOpen = true;
       _controlsVisible = true;
     });
-    await showModalBottomSheet<void>(
+    await showDialog<void>(
       context: context,
       useRootNavigator: true,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      constraints: const BoxConstraints(maxWidth: 416),
-      builder: (_) => _VideoSettingsSheet(session: widget.session),
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: _VideoSettingsSheet(session: widget.session),
+        ),
+      ),
     );
     if (!mounted) return;
     _sheetOpen = false;
@@ -260,42 +265,48 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
     if (session.chapters.isEmpty) return;
     _hideTimer?.cancel();
     _sheetOpen = true;
-    await showModalBottomSheet<void>(
+    await showDialog<void>(
       context: context,
       useRootNavigator: true,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _PlayerSheetCard(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: const Text(
-                '챕터',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              trailing: IconButton(
-                tooltip: '닫기',
-                onPressed: () => Navigator.pop(sheetContext),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ),
-            for (final chapter in session.chapters)
-              ListTile(
-                minTileHeight: 48,
-                leading: Text(videoClock(chapter.startMs)),
-                title: Text(
-                  chapter.title.isEmpty
-                      ? videoClock(chapter.startMs)
-                      : chapter.title,
+      builder: (dialogContext) => Dialog(
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: _PlayerSheetCard(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  title: const Text(
+                    '챕터',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  trailing: IconButton(
+                    tooltip: '닫기',
+                    onPressed: () => Navigator.pop(dialogContext),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
                 ),
-                selected: chapter == session.currentChapter,
-                onTap: () {
-                  unawaited(session.seekTo(chapter.startMs));
-                  Navigator.pop(sheetContext);
-                },
-              ),
-          ],
+                for (final chapter in session.chapters)
+                  ListTile(
+                    minTileHeight: 48,
+                    leading: Text(videoClock(chapter.startMs)),
+                    title: Text(
+                      chapter.title.isEmpty
+                          ? videoClock(chapter.startMs)
+                          : chapter.title,
+                    ),
+                    selected: chapter == session.currentChapter,
+                    onTap: () {
+                      unawaited(session.seekTo(chapter.startMs));
+                      Navigator.pop(dialogContext);
+                    },
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -1037,39 +1048,19 @@ class _PlayerSheetCard extends StatelessWidget {
   const _PlayerSheetCard({required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: Padding(
-      padding: const EdgeInsets.all(8),
-      child: Material(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .8,
-          ),
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 8),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).colorScheme.onSurface
-                          .withValues(alpha: .15),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                  child,
-                ],
-              ),
-            ),
-          ),
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surface,
+    elevation: 6,
+    borderRadius: BorderRadius.circular(18),
+    clipBehavior: Clip.antiAlias,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .75,
+      ),
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: child,
         ),
       ),
     ),

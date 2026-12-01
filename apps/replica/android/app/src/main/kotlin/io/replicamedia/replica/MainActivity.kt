@@ -242,6 +242,16 @@ class MainActivity : AudioServiceActivity() {
                     result.success(inPipMode)
                     return@setMethodCallHandler
                 }
+                if (call.method == "openUrl") {
+                    val target = call.argument<String>("url").orEmpty()
+                    if (target.startsWith("http://") || target.startsWith("https://")) {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(target)))
+                        }
+                    }
+                    result.success(null)
+                    return@setMethodCallHandler
+                }
                 if (call.method != "share") {
                     result.notImplemented()
                     return@setMethodCallHandler

@@ -1,5 +1,15 @@
 # 개발 상태
 
+## Android 0.18.0 채널 소개·링크·게시물, 탭독 순서·아이콘, px 분할 여백 및 영상 다이얼로그
+
+- `InnertubeSupplement`와 `ReplicaBackend`에 `channel_page` 보조 정보(`extra`), `channel_about`, `channel_posts` 작업을 추가했습니다. [channel_page.dart](apps/replica/lib/ui/channel_page.dart)에 채널 소개 미리보기(`...더보기`), 외부 링크 요약과 클릭 가능한 채널 정보 시트(외부 브라우저 열기), 커뮤니티 `게시물` 탭(본문 펼치기·이미지·좋아요/댓글 수·무한 스크롤)을 구현했습니다.
+- 하단 탭독 순서를 `홈 → 음악 → 구독 → 검색`으로 변경하고, 음악 탭 아이콘을 음표 아이콘(`Icons.music_note_outlined` / `Icons.music_note_rounded`)으로 교체했습니다.
+- 구독 탭에서 채널을 선택했을 때 상단 선택 채널 행의 우측 `>` 아이콘을 제거하고 `구독 취소` / `구독` 버튼을 배치했습니다.
+- 분할 화면 중앙 여백(`split_center_gap`)을 `dp` 대신 물리 픽셀(`px`) 기준으로 변경해 `devicePixelRatio`로 나누어 적용하도록 수정했습니다. 고급 설정의 단위 표시도 `px`(범위 `0..360`)로 변경했습니다. 기존 설정에 저장된 값은 호환 유지되며 재설치는 필요하지 않습니다.
+- 영상 플레이어의 설정과 챕터 UI를 하단 시트 카드(`showModalBottomSheet`)에서 중앙 다이얼로그(`showDialog`) 형식으로 변경했습니다.
+- 버전은 `0.18.0+38`입니다. `./scripts/check-android.ps1`로 포맷·정적 분석·위젯 테스트 52개·서명된 Release 빌드·패키지 검사를 통과했습니다. 결과물은 `dist/Replica-0.18.0-release.apk`와 `.sha256`(`f696fc208f75d7d2eaf36f261dd6320c905925aa85942bfd07666937c2da6fa4`)입니다.
+- 미검증 및 미구현 항목: Fold8·ARM64 실기기의 커버/내부 가로 분할 여백(`px`), 영상 설정/챕터 다이얼로그, 실제 InnerTube 응답 기반 채널 소개·외부 링크·커뮤니티 게시물 및 구독 취소 동작은 미검증입니다. 멤버십 가입은 사용자 요청에 따라 제외했으며 YouTube 결제·멤버십 API가 없어 구현하지 않았습니다. 다음 시작점은 실기기 검증 및 배포 요청 시 `v0.18.0` 게시입니다.
+
 ## 0.17.0 배포 결과
 
 - [v0.17.0](https://github.com/tyt0815/Replica/releases/tag/v0.17.0)을 최신 정식 릴리스로 게시했습니다. 태그 커밋은 `a4d378b397137c83ed9a72c00db11f747215cfe2`, 앱 버전은 `0.17.0+37`입니다.

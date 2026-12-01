@@ -6,13 +6,16 @@ import kmphttp.RequestBody
 import kmphttp.RequestBuilder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.net.URLDecoder
 import java.security.MessageDigest
 
 class InnertubeSupplement(
@@ -160,6 +163,250 @@ class InnertubeSupplement(
             mapOf("playlistId" to JsonPrimitive(playlistId), "actions" to actions),
             auth,
         )
+    }
+
+    suspend fun fetchChannelExtra(
+        channelId: String,
+        auth: JsonObject?,
+    ): JsonObject {
+        val root = postInnertube(
+            "browse",
+            mapOf("browseId" to JsonPrimitive(channelId)),
+            auth,
+        )
+        val headerVm = findFirstObject(root, "pageHeaderViewModel")
+        val description = headerVm
+            ?.get("description")?.asObj()
+            ?.get("descriptionPreviewViewModel")?.asObj()
+            ?.get("description")?.asObj()
+            ?.get("content")?.asStr()
+            ?: findFirstObject(root, "channelMetadataRenderer")?.get("description")?.asStr()
+        val linksSummary = headerVm
+            ?.get("attribution")?.asObj()
+            ?.get("attributionViewModel")?.asObj()
+            ?.get("text")?.asObj()
+            ?.get("content")?.asStr()
+        val aboutToken = headerVm?.let { findContinuationToken(it) }
+
+        var postsTitle: String? = null
+        var postsParams: String? = null
+        val tabs = root["contents"]?.asObj()
+            ?.get("twoColumnBrowseResultsRenderer")?.asObj()
+            ?.get("tabs")?.asArr()
+            .orEmpty()
+        for (tabEl in tabs) {
+            val tr = tabEl.asObj()?.get("tabRenderer")?.asObj() ?: continue
+            val title = tr["title"]?.asStr().orEmpty()
+            val ep = tr["endpoint"]?.asObj()
+            val webUrl = ep?.get("commandMetadata")?.asObj()
+                ?.get("webCommandMetadata")?.asObj()
+                ?.get("url")?.asStr().orEmpty()
+            if (webUrl.endsWith("/posts") ||
+                webUrl.endsWith("/community") ||
+                title == "게시물" ||
+                title.equals("Posts", ignoreCase = true) ||
+                title.equals("Community", ignoreCase = true)
+            ) {
+                postsTitle = title.ifBlank { "게시물" }
+                postsParams = ep?.get("browseEndpoint")?.asObj()?.get("params")?.asStr()
+                break
+            }
+        }
+
+        return buildJsonObject {
+            description?.takeIf { it.isNotBlank() }?.let { put("description", it) }
+            linksSummary?.takeIf { it.isNotBlank() }?.let { put("links_summary", it) }
+            aboutToken?.takeIf { it.isNotBlank() }?.let { put("about_token", it) }
+            postsTitle?.let { put("posts_title", it) }
+            postsParams?.let { put("posts_params", it) }
+        }
+    }
+
+    suspend fun fetchChannelAbout(
+        channelId: String,
+        aboutToken: String?,
+        auth: JsonObject?,
+    ): JsonObject {
+        val fields = if (!aboutToken.isNullOrBlank()) {
+            mapOf("continuation" to JsonPrimitive(aboutToken))
+        } else {
+            mapOf(
+                "browseId" to JsonPrimitive(channelId),
+                "params" to JsonPrimitive("EgVhYm91dPIGBAoCEgA%3D"),
+            )
+        }
+        val root = postInnertube("browse", fields, auth)
+        val aboutVm = findFirstObject(root, "aboutChannelViewModel")
+        val legacyAbout = findFirstObject(root, "channelAboutFullMetadataRenderer")
+        val description = aboutVm?.get("description")?.asStr()
+            ?: legacyAbout?.get("description")?.asObj()?.get("simpleText")?.asStr()
+            ?: ""
+        val links = buildJsonArray {
+            val linkModels = aboutVm?.get("links")?.asArr().orEmpty()
+            for (el in linkModels) {
+                val vm = el.asObj()?.get("channelExternalLinkViewModel")?.asObj() ?: continue
+                val title = vm["title"]?.asObj()?.get("content")?.asStr().orEmpty()
+                val linkObj = vm["link"]?.asObj()
+                val displayUrl = linkObj?.get("content")?.asStr().orEmpty()
+                val rawUrl = linkObj?.get("commandRuns")?.asArr()
+                    ?.firstOrNull()?.asObj()
+                    ?.get("onTap")?.asObj()
+                    ?.get("innertubeCommand")?.asObj()
+                    ?.get("urlEndpoint")?.asObj()
+                    ?.get("url")?.asStr()
+                    ?: displayUrl
+                val resolvedUrl = unwrapYoutubeRedirect(rawUrl)
+                if (resolvedUrl.isNotBlank()) {
+                    add(buildJsonObject {
+                        put("title", title.ifBlank { displayUrl.ifBlank { resolvedUrl } })
+                        put("display_url", displayUrl.ifBlank { resolvedUrl })
+                        put("url", resolvedUrl)
+                    })
+                }
+            }
+        }
+        return buildJsonObject {
+            put("description", description)
+            put("links", links)
+            aboutVm?.get("joinedDateText")?.asObj()?.get("content")?.asStr()?.let { put("joined", it) }
+            aboutVm?.get("viewCountText")?.asStr()?.let { put("views", it) }
+            aboutVm?.get("country")?.asStr()?.let { put("country", it) }
+        }
+    }
+
+    suspend fun fetchChannelPosts(
+        channelId: String,
+        params: String?,
+        continuation: String?,
+        auth: JsonObject?,
+    ): JsonObject {
+        val fields = if (!continuation.isNullOrBlank()) {
+            mapOf("continuation" to JsonPrimitive(continuation))
+        } else {
+            mapOf(
+                "browseId" to JsonPrimitive(channelId),
+                "params" to JsonPrimitive(params?.takeIf { it.isNotBlank() } ?: "EgVwb3N0c_IGBAoCEgA%3D"),
+            )
+        }
+        val root = postInnertube("browse", fields, auth)
+        val rawPosts = mutableListOf<JsonObject>()
+        collectObjectsByKey(root, "backstagePostRenderer", rawPosts)
+        val seen = mutableSetOf<String>()
+        val posts = buildJsonArray {
+            for (p in rawPosts) {
+                val id = p["postId"]?.asStr().orEmpty()
+                if (id.isBlank() || !seen.add(id)) continue
+                val author = readText(p["authorText"])
+                val avatar = p["authorThumbnail"]?.asObj()?.get("thumbnails")?.asArr()
+                    ?.lastOrNull()?.asObj()?.get("url")?.asStr().orEmpty()
+                val published = readText(p["publishedTimeText"])
+                val text = readText(p["contentText"])
+                val likes = readText(p["voteCount"])
+                val comments = p["actionButtons"]?.asObj()
+                    ?.get("commentActionButtonsRenderer")?.asObj()
+                    ?.get("replyButton")?.asObj()
+                    ?.get("buttonRenderer")?.asObj()
+                    ?.get("text")?.let { readText(it) }
+                    .orEmpty()
+                val images = buildJsonArray {
+                    val att = p["backstageAttachment"]?.asObj()
+                    val singleImg = att?.get("backstageImageRenderer")?.asObj()
+                        ?.get("image")?.asObj()?.get("thumbnails")?.asArr()
+                        ?.lastOrNull()?.asObj()?.get("url")?.asStr()
+                    if (!singleImg.isNullOrBlank()) add(JsonPrimitive(normalizeThumbUrl(singleImg)))
+                    val multi = att?.get("postMultiImageRenderer")?.asObj()?.get("images")?.asArr().orEmpty()
+                    for (imgEl in multi) {
+                        val u = imgEl.asObj()?.get("backstageImageRenderer")?.asObj()
+                            ?.get("image")?.asObj()?.get("thumbnails")?.asArr()
+                            ?.lastOrNull()?.asObj()?.get("url")?.asStr()
+                        if (!u.isNullOrBlank()) add(JsonPrimitive(normalizeThumbUrl(u)))
+                    }
+                }
+                add(buildJsonObject {
+                    put("id", id)
+                    put("author", author)
+                    put("avatar", normalizeThumbUrl(avatar))
+                    put("published", published)
+                    put("text", text)
+                    put("likes", likes)
+                    put("comments_count", comments)
+                    put("images", images)
+                })
+            }
+        }
+        val nextCont = findContinuationToken(root)
+        return buildJsonObject {
+            put("posts", posts)
+            nextCont?.takeIf { it.isNotBlank() }?.let { put("continuation", it) }
+        }
+    }
+
+    private fun JsonElement?.asObj(): JsonObject? = this as? JsonObject
+    private fun JsonElement?.asArr(): JsonArray? = this as? JsonArray
+    private fun JsonElement?.asStr(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun readText(el: JsonElement?): String {
+        val obj = el.asObj() ?: return ""
+        obj["simpleText"]?.asStr()?.let { return it }
+        obj["content"]?.asStr()?.let { return it }
+        val runs = obj["runs"]?.asArr() ?: return ""
+        return runs.mapNotNull { it.asObj()?.get("text")?.asStr() }.joinToString("")
+    }
+
+    private fun normalizeThumbUrl(url: String): String =
+        if (url.startsWith("//")) "https:$url" else url
+
+    private fun unwrapYoutubeRedirect(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("https://www.youtube.com/redirect?") || trimmed.startsWith("/redirect?")) {
+            val query = trimmed.substringAfter('?', "")
+            for (part in query.split('&')) {
+                val kv = part.split('=', limit = 2)
+                if (kv.size == 2 && kv[0] == "q") {
+                    return runCatching { URLDecoder.decode(kv[1], "UTF-8") }.getOrDefault(kv[1])
+                }
+            }
+        }
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "https://$trimmed"
+    }
+
+    private fun findFirstObject(el: JsonElement, key: String): JsonObject? {
+        when (el) {
+            is JsonObject -> {
+                el[key]?.asObj()?.let { return it }
+                for (v in el.values) {
+                    findFirstObject(v, key)?.let { return it }
+                }
+            }
+            is JsonArray -> {
+                for (v in el) {
+                    findFirstObject(v, key)?.let { return it }
+                }
+            }
+            else -> {}
+        }
+        return null
+    }
+
+    private fun collectObjectsByKey(el: JsonElement, key: String, out: MutableList<JsonObject>) {
+        when (el) {
+            is JsonObject -> {
+                el[key]?.asObj()?.let { out.add(it) }
+                for (v in el.values) collectObjectsByKey(v, key, out)
+            }
+            is JsonArray -> {
+                for (v in el) collectObjectsByKey(v, key, out)
+            }
+            else -> {}
+        }
+    }
+
+    private fun findContinuationToken(el: JsonElement): String? {
+        val item = findFirstObject(el, "continuationItemRenderer") ?: return null
+        return item["continuationEndpoint"]?.asObj()
+            ?.get("continuationCommand")?.asObj()
+            ?.get("token")?.asStr()
     }
 
     companion object {
