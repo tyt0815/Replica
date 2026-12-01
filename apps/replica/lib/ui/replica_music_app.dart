@@ -221,6 +221,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   late final AnimationController _videoSheetController;
   late final AnimationController _mediaSwapController;
   late final AnimationController _splitSwapController;
+  late final AnimationController _splitMediaController;
+  bool _splitTransitionToVideo = false;
   final ValueNotifier<bool> _videoOverlayMounted = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _musicOverlayMounted = ValueNotifier<bool>(false);
 
@@ -298,6 +300,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       vsync: this,
       duration: const Duration(milliseconds: 260),
       value: _nowPlayingOnRight ? 1.0 : 0.0,
+    );
+    _splitMediaController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+      value: 0.0,
     );
     _adapters = widget.adapters ?? PlatformAdapters();
     _pipSubscription = _adapters.pipModeStream.listen((inPip) {
@@ -550,6 +557,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _videoSheetController.dispose();
     _mediaSwapController.dispose();
     _splitSwapController.dispose();
+    _splitMediaController.dispose();
     _videoOverlayMounted.dispose();
     _musicOverlayMounted.dispose();
     _video?.dispose();
@@ -1921,11 +1929,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   void _openVideoWindow() {
     _closeNowPlayingSheet();
     _draggingFromPip = false;
+    _splitTransitionToVideo = true;
     setState(() {
       _preferredMedia = _MediaWindow.video;
       _videoExpanded = true;
     });
     _syncOverlayMounts();
+    unawaited(
+      _splitMediaController.animateTo(
+        1.0,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      ),
+    );
     unawaited(
       _videoSheetController.animateTo(
         1.0,
@@ -1938,11 +1954,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   void _minimizeVideoWindow() {
     if (_videoFullscreen) _setVideoFullscreen(false);
     _draggingFromPip = false;
+    _splitTransitionToVideo = false;
     setState(() {
       _videoExpanded = false;
       _preferredMedia = _MediaWindow.music;
     });
     _syncOverlayMounts();
+    unawaited(
+      _splitMediaController.animateTo(
+        0.0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+      ),
+    );
     unawaited(
       _videoSheetController.animateTo(
         0.0,
@@ -1978,6 +2002,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (_videoFullscreen) _setVideoFullscreen(false);
     video.dispose();
     _videoSheetController.value = 0.0;
+    _splitMediaController.value = 0.0;
+    _splitTransitionToVideo = false;
     _mediaSwapController.value = _defaultVideoOnLeft ? 0.0 : 1.0;
     _draggingFromPip = false;
     setState(() {
@@ -2532,13 +2558,24 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return;
     }
     _draggingFromMusicDock = false;
+    _splitTransitionToVideo = false;
     setState(() {
       _preferredMedia = _MediaWindow.music;
       _videoExpanded = false;
       _isNowPlayingOpen = !split;
     });
     _syncOverlayMounts();
-    if (!split) unawaited(_nowPlayingSheetController.forward());
+    if (split) {
+      unawaited(
+        _splitMediaController.animateTo(
+          0.0,
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    } else {
+      unawaited(_nowPlayingSheetController.forward());
+    }
   }
 
   void _closeNowPlayingSheet() {
@@ -4703,10 +4740,62 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                               ),
                                               const SizedBox(height: 12),
                                             ],
-                                            _buildMediaDock(
-                                              context,
-                                              split: true,
-                                              showVideoWindow: showVideoWindow,
+                                            AnimatedBuilder(
+                                              animation: _splitMediaController,
+                                              builder: (context, _) {
+                                                final t =
+                                                    _splitMediaController.value;
+                                                final transitioning =
+                                                    video != null &&
+                                                    !_videoFullscreen &&
+                                                    !_inSystemPip &&
+                                                    t > 0.001 &&
+                                                    t < 0.999;
+                                                if (!transitioning) {
+                                                  return _buildMediaDock(
+                                                    context,
+                                                    split: true,
+                                                    showVideoWindow:
+                                                        showVideoWindow,
+                                                  );
+                                                }
+                                                final pipDock =
+                                                    FractionalTranslation(
+                                                      translation: Offset(
+                                                        0,
+                                                        t * 1.35,
+                                                      ),
+                                                      child: _buildMediaDock(
+                                                        context,
+                                                        split: true,
+                                                        showVideoWindow: false,
+                                                        forceMirrorSurface:
+                                                            true,
+                                                      ),
+                                                    );
+                                                final musicDock =
+                                                    FractionalTranslation(
+                                                      translation: Offset(
+                                                        0,
+                                                        (1.0 - t) * 1.35,
+                                                      ),
+                                                      child: _buildMediaDock(
+                                                        context,
+                                                        split: true,
+                                                        showVideoWindow: true,
+                                                      ),
+                                                    );
+                                                return ClipRect(
+                                                  child: Stack(
+                                                    alignment:
+                                                        Alignment.bottomCenter,
+                                                    children:
+                                                        _splitTransitionToVideo
+                                                        ? [pipDock, musicDock]
+                                                        : [musicDock, pipDock],
+                                                  ),
+                                                );
+                                              },
                                             ),
                                             _slideDock(
                                               _tabIndex == 1 &&
@@ -4789,13 +4878,65 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           borderRadius: BorderRadius.circular(
                             nowPlayingSplitRadius,
                           ),
-                          child: RepaintBoundary(
-                            child: showVideoWindow
-                                ? _buildVideoWindow(context, video)
-                                : _buildMusicPlaybackPane(
-                                    context,
-                                    allowDismiss: false,
+                          child: AnimatedBuilder(
+                            animation: _splitMediaController,
+                            builder: (context, _) {
+                              final t = _splitMediaController.value;
+                              final transitioning =
+                                  video != null &&
+                                  !_videoFullscreen &&
+                                  !_inSystemPip &&
+                                  t > 0.001 &&
+                                  t < 0.999;
+                              if (!transitioning) {
+                                return RepaintBoundary(
+                                  child: showVideoWindow
+                                      ? _buildVideoWindow(context, video)
+                                      : _buildMusicPlaybackPane(
+                                          context,
+                                          allowDismiss: false,
+                                        ),
+                                );
+                              }
+                              final videoPane = RepaintBoundary(
+                                child: _buildVideoWindow(context, video),
+                              );
+                              final musicPane = RepaintBoundary(
+                                child: _buildMusicPlaybackPane(
+                                  context,
+                                  allowDismiss: false,
+                                ),
+                              );
+                              if (_splitTransitionToVideo) {
+                                return Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    FractionalTranslation(
+                                      translation: Offset(0, t * 0.35),
+                                      child: musicPane,
+                                    ),
+                                    FractionalTranslation(
+                                      translation: Offset(0, 1.0 - t),
+                                      child: videoPane,
+                                    ),
+                                  ],
+                                );
+                              }
+                              final progress = 1.0 - t;
+                              return Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  FractionalTranslation(
+                                    translation: Offset(0, progress * 0.35),
+                                    child: videoPane,
                                   ),
+                                  FractionalTranslation(
+                                    translation: Offset(0, 1.0 - progress),
+                                    child: musicPane,
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         );
                         return AnimatedBuilder(
@@ -5019,19 +5160,27 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     )
                   else if (_videoFullscreen && video != null)
                     BlockSemantics(
-                      child: ColoredBox(
-                        color: Colors.black,
-                        child: VideoPlayerViewport(
-                          key: const Key('fullscreen-video'),
-                          session: video,
-                          surface: InlineVideoSurface(
-                            key: _videoSurfaceKey,
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey('fullscreen-enter-${video.track.id}'),
+                        tween: Tween<double>(begin: 0.94, end: 1.0),
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        builder: (context, scale, child) =>
+                            Transform.scale(scale: scale, child: child),
+                        child: ColoredBox(
+                          color: Colors.black,
+                          child: VideoPlayerViewport(
+                            key: const Key('fullscreen-video'),
                             session: video,
+                            surface: InlineVideoSurface(
+                              key: _videoSurfaceKey,
+                              session: video,
+                            ),
+                            fullscreen: true,
+                            onMinimize: _minimizeVideoWindow,
+                            onSwipeDown: () => _setVideoFullscreen(false),
+                            onFullscreen: () => _setVideoFullscreen(false),
                           ),
-                          fullscreen: true,
-                          onMinimize: _minimizeVideoWindow,
-                          onSwipeDown: () => _setVideoFullscreen(false),
-                          onFullscreen: () => _setVideoFullscreen(false),
                         ),
                       ),
                     ),
@@ -5119,6 +5268,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     required bool showVideoWindow,
     bool showEmptyMusic = false,
     bool aboveTabs = true,
+    bool forceMirrorSurface = false,
   }) {
     final video = (split && showVideoWindow) || _videoFullscreen || _inSystemPip
         ? null
@@ -5233,11 +5383,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           }
           if (video == null) return musicDock;
 
-          final pipSurface = showVideoWindow
-              ? CachedCoverImage(
-                  imageUrl: video.track.thumbnail,
-                  fit: BoxFit.cover,
-                  fallback: ColoredBox(color: video.track.coverColor),
+          final pipSurface = (showVideoWindow || forceMirrorSurface)
+              ? InlineVideoMirror(
+                  session: video,
+                  fallback: CachedCoverImage(
+                    imageUrl: video.track.thumbnail,
+                    fit: BoxFit.cover,
+                    fallback: ColoredBox(color: video.track.coverColor),
+                  ),
                 )
               : InlineVideoSurface(key: _videoSurfaceKey, session: video);
           Widget pip = RepaintBoundary(

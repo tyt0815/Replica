@@ -195,6 +195,7 @@ class MainActivity : AudioServiceActivity() {
             InlineVideoView.Factory(
                 messenger = messenger,
                 players = players,
+                textureRegistry = flutterEngine.renderer,
             ),
         )
         videoChannel = MethodChannel(messenger, "io.replicamedia.replica/video").also { channel ->
@@ -465,6 +466,12 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private fun updatePipParams() {
+        val activePlaying = videoPlayers?.activePlaying == true
+        if (activePlaying) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
         runCatching { setPictureInPictureParams(buildPipParams()) }
     }
@@ -514,6 +521,7 @@ class MainActivity : AudioServiceActivity() {
         videoPlayers?.onPipStateChanged = null
         videoPlayers?.close()
         videoPlayers = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeReceiver?.let {
             try {
                 unregisterReceiver(it)

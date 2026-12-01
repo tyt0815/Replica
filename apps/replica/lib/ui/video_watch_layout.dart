@@ -18,8 +18,12 @@ class InlineVideoSurface extends StatelessWidget {
   const InlineVideoSurface({super.key, required this.session});
   final VideoWatchSession session;
   @override
-  Widget build(BuildContext context) => Platform.isAndroid
-      ? AndroidView(
+  Widget build(BuildContext context) {
+    if (!Platform.isAndroid) return const ColoredBox(color: Colors.black);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AndroidView(
           key: ValueKey(session),
           viewType: 'io.replicamedia.replica/inline-video',
           creationParams: {
@@ -29,8 +33,48 @@ class InlineVideoSurface extends StatelessWidget {
           },
           creationParamsCodec: const StandardMessageCodec(),
           onPlatformViewCreated: session.bindPlayer,
-        )
-      : const ColoredBox(color: Colors.black);
+        ),
+        InlineVideoMirror(
+          session: session,
+          fallback: const ColoredBox(color: Colors.black),
+        ),
+      ],
+    );
+  }
+}
+
+class InlineVideoMirror extends StatelessWidget {
+  const InlineVideoMirror({
+    super.key,
+    required this.session,
+    required this.fallback,
+  });
+  final VideoWatchSession session;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Platform.isAndroid) return fallback;
+    return ListenableBuilder(
+      listenable: session,
+      builder: (context, _) {
+        final id = session.textureId;
+        if (id == null) return fallback;
+        return ColoredBox(
+          color: Colors.black,
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: session.videoAspect,
+              child: Texture(
+                textureId: id,
+                filterQuality: FilterQuality.medium,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class VideoWatchPane extends StatefulWidget {
@@ -238,17 +282,20 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
   };
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).scaffoldBackgroundColor,
-    child: SafeArea(
-      bottom: false,
+  Widget build(BuildContext context) {
+    final topInset = MediaQuery.paddingOf(context).top;
+    return Material(
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final keyboard = MediaQuery.viewInsetsOf(context).bottom.clamp(
             0.0,
-            (constraints.maxHeight - 160).clamp(0, double.infinity),
+            (constraints.maxHeight - topInset - 160).clamp(0, double.infinity),
           );
-          final available = constraints.maxHeight - keyboard;
+          final available = (constraints.maxHeight - topInset - keyboard).clamp(
+            0.0,
+            double.infinity,
+          );
           final maxPlayerRatio = keyboard > 0 && _panel != null ? .42 : .65;
           final playerHeight = (constraints.maxWidth * 9 / 16).clamp(
             0.0,
@@ -309,24 +356,38 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                   ? widget.onDragMinimizeEnd
                   : null,
               layoutBuilder: (player, seekBar) => sideBySide
-                  ? Row(
-                      key: const Key('video-panel-side-by-side'),
+                  ? Column(
                       children: [
+                        if (topInset > 0)
+                          ColoredBox(
+                            color: Colors.black,
+                            child: SizedBox(
+                              height: topInset,
+                              width: double.infinity,
+                            ),
+                          ),
                         Expanded(
-                          flex: 5,
-                          child: Stack(
+                          child: Row(
+                            key: const Key('video-panel-side-by-side'),
                             children: [
-                              Positioned.fill(bottom: 15, child: player),
-                              Positioned(
-                                left: 0,
-                                right: 0,
-                                bottom: 0,
-                                child: seekBar,
+                              Expanded(
+                                flex: 5,
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(bottom: 15, child: player),
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 0,
+                                      child: seekBar,
+                                    ),
+                                  ],
+                                ),
                               ),
+                              Expanded(flex: 6, child: lowerArea),
                             ],
                           ),
                         ),
-                        Expanded(flex: 6, child: lowerArea),
                       ],
                     )
                   : Stack(
@@ -334,12 +395,17 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (topInset > 0)
+                              ColoredBox(
+                                color: Colors.black,
+                                child: SizedBox(height: topInset),
+                              ),
                             SizedBox(height: playerHeight, child: player),
                             Expanded(child: lowerArea),
                           ],
                         ),
                         Positioned(
-                          top: playerHeight - 15,
+                          top: topInset + playerHeight - 15,
                           left: 0,
                           right: 0,
                           child: seekBar,
@@ -350,8 +416,8 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
           );
         },
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildOverview(BuildContext context) => ListenableBuilder(
     key: const Key('video-overview'),

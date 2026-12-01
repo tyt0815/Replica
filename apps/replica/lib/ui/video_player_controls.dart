@@ -38,11 +38,14 @@ class VideoPlayerViewport extends StatefulWidget {
   State<VideoPlayerViewport> createState() => _VideoPlayerViewportState();
 }
 
-class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
+class _VideoPlayerViewportState extends State<VideoPlayerViewport>
+    with SingleTickerProviderStateMixin {
   bool _controlsVisible = false;
   bool _sheetOpen = false;
   double _verticalDrag = 0;
   bool _draggingMinimize = false;
+  bool _draggingFullscreen = false;
+  late final AnimationController _fsDragController;
   double? _dragPosition;
   bool _wasPlaying = false;
   int _seekDirection = 0;
@@ -56,6 +59,11 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
   @override
   void initState() {
     super.initState();
+    _fsDragController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      value: 0.0,
+    );
     _wasPlaying = widget.session.playing;
     _controlsVisible = !_wasPlaying;
     widget.session.addListener(_onSessionChanged);
@@ -81,6 +89,8 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
     }
     if (oldWidget.fullscreen != widget.fullscreen) {
       _restoreHoldSpeed(notify: false);
+      _draggingFullscreen = false;
+      _fsDragController.value = 0.0;
     }
   }
 
@@ -207,17 +217,34 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
   void _startVerticalDrag(DragStartDetails _) {
     _verticalDrag = 0;
     _draggingMinimize = false;
+    _draggingFullscreen = false;
   }
 
   void _updateVerticalDrag(DragUpdateDetails details) {
     _verticalDrag += details.delta.dy;
     if (!widget.fullscreen && widget.onDragMinimizeUpdate != null) {
-      if (!_draggingMinimize && _verticalDrag > 8) {
+      if (!_draggingMinimize && !_draggingFullscreen && _verticalDrag > 8) {
         _draggingMinimize = true;
         widget.onDragMinimizeStart?.call();
       }
       if (_draggingMinimize) {
         widget.onDragMinimizeUpdate?.call(_verticalDrag.clamp(0.0, 2000.0));
+        return;
+      }
+    }
+    if (!widget.fullscreen) {
+      if (!_draggingFullscreen && _verticalDrag < -8) {
+        _draggingFullscreen = true;
+      }
+      if (_draggingFullscreen) {
+        _fsDragController.value = (-_verticalDrag / 140.0).clamp(0.0, 1.0);
+      }
+    } else {
+      if (!_draggingFullscreen && _verticalDrag > 8) {
+        _draggingFullscreen = true;
+      }
+      if (_draggingFullscreen) {
+        _fsDragController.value = (_verticalDrag / 220.0).clamp(0.0, 1.0);
       }
     }
   }
@@ -227,6 +254,37 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
     if (_draggingMinimize) {
       _draggingMinimize = false;
       widget.onDragMinimizeEnd?.call(velocity);
+      return;
+    }
+    if (_draggingFullscreen) {
+      _draggingFullscreen = false;
+      if (!widget.fullscreen) {
+        if (_verticalDrag <= -36 || (_verticalDrag < 0 && velocity < -260)) {
+          _fsDragController.value = 0.0;
+          _navigate(widget.onFullscreen);
+        } else {
+          unawaited(
+            _fsDragController.animateTo(
+              0.0,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+            ),
+          );
+        }
+      } else {
+        if (_verticalDrag >= 36 || (_verticalDrag > 0 && velocity > 260)) {
+          _fsDragController.value = 0.0;
+          _navigate(widget.onFullscreen);
+        } else {
+          unawaited(
+            _fsDragController.animateTo(
+              0.0,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+            ),
+          );
+        }
+      }
       return;
     }
     if (_verticalDrag <= -36 || (_verticalDrag < 0 && velocity < -260)) {
@@ -327,6 +385,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
     _hideTimer?.cancel();
     _feedbackTimer?.cancel();
     _singleTapTimer?.cancel();
+    _fsDragController.dispose();
     super.dispose();
   }
 
@@ -829,12 +888,43 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
           ],
         ),
       );
-      return widget.layoutBuilder?.call(player, seekBar) ??
+      final animatedPlayer = AnimatedBuilder(
+        animation: _fsDragController,
+        child: player,
+        builder: (context, cachedPlayer) {
+          final t = _fsDragController.value;
+          if (t <= 0.001) return cachedPlayer!;
+          if (!widget.fullscreen) {
+            final scale = 1.0 + t * 0.12;
+            return Transform.translate(
+              offset: Offset(0, -14 * t),
+              child: Transform.scale(scale: scale, child: cachedPlayer),
+            );
+          }
+          final scale = 1.0 - t * 0.16;
+          return ColoredBox(
+            color: Colors.black.withValues(
+              alpha: (1.0 - t * 0.65).clamp(0.0, 1.0),
+            ),
+            child: Transform.translate(
+              offset: Offset(0, 72 * t),
+              child: Transform.scale(
+                scale: scale,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(18 * t),
+                  child: cachedPlayer,
+                ),
+              ),
+            ),
+          );
+        },
+      );
+      return widget.layoutBuilder?.call(animatedPlayer, seekBar) ??
           Stack(
             fit: StackFit.expand,
             clipBehavior: Clip.none,
             children: [
-              player,
+              animatedPlayer,
               if (!widget.fullscreen || showControls)
                 Positioned(
                   left: widget.fullscreen ? sideInset : 0,

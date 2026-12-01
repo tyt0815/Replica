@@ -49,6 +49,8 @@ class VideoWatchSession extends ChangeNotifier {
       seekable = false,
       ended = false;
   int positionMs = 0, durationMs = 0, bufferedPositionMs = 0;
+  int? textureId;
+  double videoAspect = 16 / 9;
   int? _pendingSeek;
   double speed = 1;
   String quality = 'auto', actualQuality = '';
@@ -549,6 +551,14 @@ class VideoWatchSession extends ChangeNotifier {
         .map((item) => '${item['text'] ?? ''}')
         .where((text) => text.isNotEmpty)
         .toList();
+    final rawTextureId = state['textureId'];
+    if (rawTextureId is num) {
+      textureId = rawTextureId.toInt();
+    }
+    final rawAspect = state['videoAspect'];
+    if (rawAspect is num && rawAspect.isFinite && rawAspect > 0) {
+      videoAspect = rawAspect.toDouble();
+    }
     playbackError = state['error'] as String?;
     if (!wasPlaying && playing) onPlaying();
     if (seekable && _pendingSeek != null) {
