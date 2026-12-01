@@ -38,6 +38,7 @@ internal class InlineVideoView(
     viewId: Int,
     videoId: String,
     private val players: VideoPlayerStore,
+    private val requestedDefaultQuality: String? = null,
 ) : PlatformView {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -53,6 +54,8 @@ internal class InlineVideoView(
     private var endedReported = false
     private var config = players.playbackConfig
     private var settingSequence = maxOf(config.preferVideoQuality.second, config.preferCaptionLanguage.second)
+    private var manualQualityOverride = false
+    private var defaultQualityApplied = false
 
     private val textureView = TextureView(context).apply {
         isOpaque = true
@@ -150,6 +153,7 @@ internal class InlineVideoView(
                         if (quality != VideoQualityState.AUTO && qualityOptions().none { it.quality == quality }) {
                             result.error("unavailable_quality", "이 영상에서 지원하지 않는 화질입니다.", null)
                         } else {
+                            manualQualityOverride = true
                             applyConfig(config.copy(preferVideoQuality = quality to ++settingSequence))
                             result.success(playerState())
                         }
@@ -190,6 +194,7 @@ internal class InlineVideoView(
                 val next = status.state.isPlaying() && !ended
                 if (next != playing) {
                     playing = next
+                    players.updatePipState(this@InlineVideoView, playing, videoAspect)
                     channel.invokeMethod("playback", playing)
                 }
                 emitState()
@@ -204,6 +209,7 @@ internal class InlineVideoView(
                     val ratio = size.width.toFloat() / size.height.toFloat()
                     if (kotlin.math.abs(ratio - videoAspect) > 0.01f) {
                         videoAspect = ratio
+                        players.updatePipState(this@InlineVideoView, playing, videoAspect)
                         updateTextureLayout(container.width, container.height)
                     }
                 }
@@ -211,7 +217,12 @@ internal class InlineVideoView(
         }
 
         scope.launch { msePlayer.progress.collect { emitState() } }
-        scope.launch { msePlayer.videoQuality.collect { emitState() } }
+        scope.launch {
+            msePlayer.videoQuality.collect {
+                applyDefaultQualityFallbackIfNeeded()
+                emitState()
+            }
+        }
         scope.launch { msePlayer.captions.collect { emitState() } }
         scope.launch { msePlayer.captionLines.collect { emitState() } }
 
@@ -220,6 +231,9 @@ internal class InlineVideoView(
             if (disposed || !players.owns(this@InlineVideoView)) return@launch
             Log.i("ReplicaVideoTiming", "engine_ready_ms=${SystemClock.elapsedRealtime() - openedAt}")
             framesAtLoad = msePlayer.presentedFrames()
+            if (!requestedDefaultQuality.isNullOrBlank()) {
+                config = config.copy(preferVideoQuality = requestedDefaultQuality to ++settingSequence)
+            }
             msePlayer.load(
                 source = PlayableItem.YtMedia(videoId = videoId),
                 startPositionMs = 0L,
@@ -227,6 +241,33 @@ internal class InlineVideoView(
                 config = config,
             )
         }
+    }
+
+    private fun applyDefaultQualityFallbackIfNeeded() {
+        if (manualQualityOverride || defaultQualityApplied) return
+        val preferred = requestedDefaultQuality?.takeIf { it.isNotBlank() } ?: return
+        if (preferred == VideoQualityState.AUTO) {
+            defaultQualityApplied = true
+            return
+        }
+        val available = qualityOptions().filter { it.quality != VideoQualityState.AUTO }
+        if (available.isEmpty()) return
+        defaultQualityApplied = true
+        val resolved = resolvePreferredQuality(preferred, available.map { it.quality })
+        if (resolved != null && resolved != config.preferVideoQuality.first) {
+            applyConfig(config.copy(preferVideoQuality = resolved to ++settingSequence), persist = false)
+        }
+    }
+
+    private fun resolvePreferredQuality(preferred: String, available: List<String>): String? {
+        if (preferred in available) return preferred
+        val targetHeight = VideoQualityState.heightForQuality(preferred) ?: return null
+        val ranked = available.mapNotNull { id ->
+            VideoQualityState.heightForQuality(id)?.let { h -> id to h }
+        }
+        if (ranked.isEmpty()) return null
+        val descending = ranked.filter { it.second <= targetHeight }.maxByOrNull { it.second }
+        return (descending ?: ranked.minByOrNull { it.second })?.first
     }
 
     private fun qualityOptions() = msePlayer.videoQuality.value.options.filter {
@@ -253,6 +294,7 @@ internal class InlineVideoView(
         val prepared = status.state as? PlaybackState.Prepared
         return mapOf(
             "playing" to (status.state.isPlaying() && prepared?.ended != true),
+            "isLive" to (status.live || progress.isLive),
             "positionMs" to progress.positionMs,
             "durationMs" to progress.durationMs.coerceAtLeast(0L),
             "bufferedPositionMs" to progress.bufferedPositionMs,
@@ -323,9 +365,11 @@ internal class InlineVideoView(
         private val players: VideoPlayerStore,
     ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
         override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
-            val videoId = (args as? Map<*, *>)?.get("video_id") as? String ?: ""
+            val map = args as? Map<*, *>
+            val videoId = map?.get("video_id") as? String ?: ""
+            val preferredQuality = map?.get("preferred_quality") as? String
             require(VIDEO_ID.matches(videoId))
-            return InlineVideoView(context, messenger, viewId, videoId, players)
+            return InlineVideoView(context, messenger, viewId, videoId, players, preferredQuality)
         }
     }
     companion object {

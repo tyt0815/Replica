@@ -39,6 +39,11 @@ class PlatformAdapters {
           _volumeChanges.add(v);
         }
       });
+      videoChannel.setMethodCallHandler((call) async {
+        if (call.method == 'pipChanged' && call.arguments is bool) {
+          _pipChanges.add(call.arguments as bool);
+        }
+      });
     }
   }
 
@@ -48,9 +53,11 @@ class PlatformAdapters {
   final MethodChannel videoChannel;
   final StreamController<double> _volumeChanges =
       StreamController<double>.broadcast();
+  final StreamController<bool> _pipChanges = StreamController<bool>.broadcast();
   double _fallbackVolume = 0.7;
 
   Stream<double> get mediaVolumeStream => _volumeChanges.stream;
+  Stream<bool> get pipModeStream => _pipChanges.stream;
 
   Future<bool> isWifiConnected() async {
     if (!Platform.isAndroid) return false;

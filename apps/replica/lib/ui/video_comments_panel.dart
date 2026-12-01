@@ -12,10 +12,12 @@ class VideoCommentsPanel extends StatefulWidget {
     super.key,
     required this.session,
     required this.onClose,
+    this.scrollController,
   });
 
   final VideoWatchSession session;
   final VoidCallback onClose;
+  final ScrollController? scrollController;
 
   @override
   State<VideoCommentsPanel> createState() => _VideoCommentsPanelState();
@@ -23,6 +25,7 @@ class VideoCommentsPanel extends StatefulWidget {
 
 class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
   late final ScrollController _scroll;
+  late final bool _ownsScroll;
   final _text = TextEditingController();
   final _focus = FocusNode();
   final _rating = <String>{};
@@ -33,17 +36,32 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
   @override
   void initState() {
     super.initState();
-    _scroll = ScrollController(
-      initialScrollOffset: widget.session.commentsScrollOffset,
-      keepScrollOffset: false,
-    );
+    _ownsScroll = widget.scrollController == null;
+    _scroll =
+        widget.scrollController ??
+        ScrollController(
+          initialScrollOffset: widget.session.commentsScrollOffset,
+          keepScrollOffset: false,
+        );
     _text.text = widget.session.commentDraft;
     _replyTo = widget.session.commentReplyTo;
     _replyAuthor = widget.session.commentReplyAuthor;
     widget.session.contentChanges.addListener(_refresh);
     _scroll.addListener(_maybeLoadMore);
     _text.addListener(_refreshComposer);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeLoadMore());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_ownsScroll &&
+          _scroll.hasClients &&
+          widget.session.commentsScrollOffset > 0) {
+        _scroll.jumpTo(
+          widget.session.commentsScrollOffset.clamp(
+            0.0,
+            _scroll.position.maxScrollExtent,
+          ),
+        );
+      }
+      _maybeLoadMore();
+    });
   }
 
   @override
@@ -71,7 +89,6 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
 
   void _refreshComposer() {
     widget.session.commentDraft = _text.text;
-    if (mounted) setState(() {});
   }
 
   void _maybeLoadMore() {
@@ -93,7 +110,8 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
   @override
   void dispose() {
     widget.session.contentChanges.removeListener(_refresh);
-    _scroll.dispose();
+    _scroll.removeListener(_maybeLoadMore);
+    if (_ownsScroll) _scroll.dispose();
     _text.dispose();
     _focus.dispose();
     super.dispose();
@@ -731,13 +749,16 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       )
-                    : IconButton(
-                        key: const Key('video-comment-send'),
-                        tooltip: '댓글 게시',
-                        onPressed: enabled && _text.text.trim().isNotEmpty
-                            ? () => unawaited(_send())
-                            : null,
-                        icon: const Icon(Icons.send_rounded),
+                    : ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _text,
+                        builder: (_, value, _) => IconButton(
+                          key: const Key('video-comment-send'),
+                          tooltip: '댓글 게시',
+                          onPressed: enabled && value.text.trim().isNotEmpty
+                              ? () => unawaited(_send())
+                              : null,
+                          icon: const Icon(Icons.send_rounded),
+                        ),
                       ),
               ],
             ),

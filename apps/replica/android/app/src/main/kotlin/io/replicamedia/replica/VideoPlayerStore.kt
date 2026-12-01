@@ -9,11 +9,34 @@ import io.ymusic.player.mse.MsePlayer
 
 internal class VideoPlayerStore(private val create: () -> MsePlayer) {
     var playbackConfig = PlaybackConfig(audioOnly = false)
+    var onPipStateChanged: (() -> Unit)? = null
+    var activePlaying: Boolean = false
+        private set
+    var activeAspectRatio: Float = 16f / 9f
+        private set
+    val isPipEligible: Boolean
+        get() = !closed && owner != null && activePlaying
+
     private val main = Handler(Looper.getMainLooper())
     private var player: MsePlayer? = null
     private var owner: Any? = null
     private var closed = false
     private val expire = Runnable { if (owner == null) discard() }
+
+    fun updatePipState(token: Any, playing: Boolean, aspectRatio: Float) {
+        if (!owns(token)) return
+        val clamped = if (aspectRatio.isFinite() && aspectRatio > 0f) aspectRatio else 16f / 9f
+        val changed = activePlaying != playing || kotlin.math.abs(activeAspectRatio - clamped) > 0.01f
+        activePlaying = playing
+        activeAspectRatio = clamped
+        if (changed) onPipStateChanged?.invoke()
+    }
+
+    fun togglePlayPause() {
+        val current = player ?: return
+        if (owner == null || closed) return
+        if (activePlaying) current.pause() else current.play()
+    }
 
     fun warmUp() {
         check(Looper.myLooper() == Looper.getMainLooper())
@@ -34,6 +57,9 @@ internal class VideoPlayerStore(private val create: () -> MsePlayer) {
             current.setVideoSurface(null)
         }
         owner = token
+        activePlaying = false
+        activeAspectRatio = 16f / 9f
+        onPipStateChanged?.invoke()
         if ((current.status.value.state as? PlaybackState.Error)?.error?.needReset == true) {
             current.reset()
         }
@@ -45,6 +71,8 @@ internal class VideoPlayerStore(private val create: () -> MsePlayer) {
     fun release(token: Any) {
         if (!owns(token)) return
         owner = null
+        activePlaying = false
+        onPipStateChanged?.invoke()
         player?.pause()
         player?.stop()
         player?.setVideoSurface(null)
@@ -54,6 +82,8 @@ internal class VideoPlayerStore(private val create: () -> MsePlayer) {
     fun close() {
         closed = true
         owner = null
+        activePlaying = false
+        onPipStateChanged?.invoke()
         main.removeCallbacks(expire)
         discard()
     }

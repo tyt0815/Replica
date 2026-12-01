@@ -19,27 +19,95 @@ class VideoAppearance extends InheritedWidget {
 }
 
 class VideoChannelAvatar extends StatelessWidget {
-  const VideoChannelAvatar({super.key, required this.url, this.size = 40});
+  const VideoChannelAvatar({
+    super.key,
+    required this.url,
+    this.size = 40,
+    this.isLive = false,
+  });
   final String? url;
   final double size;
+  final bool isLive;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
-    child: ClipOval(
-      child: ColoredBox(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        child: url == null || url!.isEmpty
-            ? Icon(Icons.person_outline, size: size * 0.48)
-            : Image.network(
-                url!,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) =>
-                    Icon(Icons.person_outline, size: size * 0.48),
-              ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final avatar = SizedBox.square(
+      dimension: size,
+      child: ClipOval(
+        child: ColoredBox(
+          color: theme.colorScheme.surfaceContainer,
+          child: url == null || url!.isEmpty
+              ? Icon(Icons.person_outline, size: size * 0.48)
+              : Image.network(
+                  url!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) =>
+                      Icon(Icons.person_outline, size: size * 0.48),
+                ),
+        ),
       ),
-    ),
-  );
+    );
+    if (!isLive) return avatar;
+    const liveRed = Color(0xFFFF0035);
+    final ringSize = size + 6;
+    return SizedBox(
+      width: ringSize,
+      height: ringSize + 6,
+      child: Stack(
+        alignment: Alignment.topCenter,
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            width: ringSize,
+            height: ringSize,
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: liveRed, width: 2),
+            ),
+            child: ClipOval(
+              child: ColoredBox(
+                color: theme.colorScheme.surfaceContainer,
+                child: url == null || url!.isEmpty
+                    ? Icon(Icons.person_outline, size: size * 0.48)
+                    : Image.network(
+                        url!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            Icon(Icons.person_outline, size: size * 0.48),
+                      ),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 0,
+            child: Container(
+              key: const Key('video-avatar-live-badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: liveRed,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: theme.scaffoldBackgroundColor,
+                  width: 1.5,
+                ),
+              ),
+              child: const Text(
+                '라이브',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w800,
+                  height: 1.05,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class VideoFeedCard extends StatelessWidget {
@@ -92,6 +160,11 @@ class VideoFeedCard extends StatelessWidget {
             .toList(growable: false);
     final subtitle = subtitleParts.join('  ');
     final progress = track.watchedPercent;
+    final isLive =
+        track.isLive ||
+        (track.duration.isEmpty &&
+            ((line2 ?? '').contains('시청 중') ||
+                (line2 ?? '').toLowerCase().contains('watching')));
     final avatarUrl = (channelAvatar != null && channelAvatar!.isNotEmpty)
         ? channelAvatar
         : track.channelAvatar;
@@ -124,7 +197,44 @@ class VideoFeedCard extends StatelessWidget {
                         errorBuilder: (_, _, _) =>
                             ColoredBox(color: track.coverColor),
                       ),
-                    if (track.duration.isNotEmpty)
+                    if (isLive)
+                      Positioned(
+                        bottom: 8,
+                        left: 8,
+                        child: DecoratedBox(
+                          key: ValueKey('video-live-badge-${track.id}'),
+                          decoration: BoxDecoration(
+                            color: const Color(0xEBFF0035),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.sensors_rounded,
+                                  color: Colors.white,
+                                  size: 15,
+                                ),
+                                SizedBox(width: 4),
+                                Text(
+                                  '라이브',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (track.duration.isNotEmpty)
                       Positioned(
                         bottom: 8,
                         right: 8,
@@ -173,6 +283,7 @@ class VideoFeedCard extends StatelessWidget {
                     key: ValueKey('video-avatar-${track.id}'),
                     url: avatarUrl,
                     size: 36,
+                    isLive: isLive,
                   ),
                   const SizedBox(width: 12),
                   Expanded(

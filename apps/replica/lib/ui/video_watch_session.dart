@@ -24,6 +24,7 @@ class VideoWatchSession extends ChangeNotifier {
     this.onEnded,
     this.autoplay = true,
     this.onAutoplayChanged,
+    this.preferredQuality,
   });
 
   final ReplicaMusicCoreBridge core;
@@ -31,6 +32,7 @@ class VideoWatchSession extends ChangeNotifier {
   final VoidCallback onPlaying;
   final VoidCallback? onEnded;
   final ValueChanged<bool>? onAutoplayChanged;
+  final String? preferredQuality;
   VoidCallback? dismissPanel;
   VideoWatchPanel? activePanel;
   double commentsScrollOffset = 0;
@@ -41,6 +43,7 @@ class VideoWatchSession extends ChangeNotifier {
   bool _disposed = false;
   bool _endDelivered = false;
   bool playing = false,
+      isLive = false,
       autoplay,
       buffering = false,
       seekable = false,
@@ -515,6 +518,7 @@ class VideoWatchSession extends ChangeNotifier {
     if (_disposed) return;
     final wasPlaying = playing;
     playing = state['playing'] == true;
+    isLive = state['isLive'] == true || track.isLive;
     positionMs = (state['positionMs'] as num?)?.toInt() ?? positionMs;
     durationMs = (state['durationMs'] as num?)?.toInt() ?? durationMs;
     bufferedPositionMs =

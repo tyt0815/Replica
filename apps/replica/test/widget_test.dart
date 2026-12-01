@@ -872,9 +872,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.14.2 and enforces .rm rules', () {
+  test('Backend bridge returns 0.15.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.14.2');
+    expect(core.coreVersion, '0.15.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -2089,7 +2089,7 @@ void main() {
       expect(
         tester.getRect(find.byKey(const Key('video-subscription'))).top -
             tester.getRect(find.byKey(const Key('video-title'))).bottom,
-        lessThanOrEqualTo(32),
+        inInclusiveRange(32, 60),
       );
       for (final size in [
         const Size(360, 840),
@@ -2178,7 +2178,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('좋아요'));
-      await tester.tap(find.text('구독'));
+      await tester.tap(find.byKey(const Key('video-subscription')));
       await tester.pumpAndSettle();
       expect(core.videoActions, ['rate_video', 'subscribe_video_channel']);
       expect(find.text('구독 취소'), findsOneWidget);
@@ -2275,7 +2275,8 @@ void main() {
       await tester.tap(zone);
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('PiP로 내리기'));
+      expect(find.byTooltip('PiP로 내리기'), findsNothing);
+      await tester.tap(music);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('PiP 닫기'));
       await tester.pumpAndSettle();

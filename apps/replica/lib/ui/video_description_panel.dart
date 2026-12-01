@@ -12,9 +12,11 @@ class VideoDescriptionPanel extends StatelessWidget {
     super.key,
     required this.session,
     required this.onClose,
+    this.scrollController,
   });
   final VideoWatchSession session;
   final VoidCallback onClose;
+  final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -77,6 +79,7 @@ class VideoDescriptionPanel extends StatelessWidget {
             ),
             Expanded(
               child: ListView(
+                controller: scrollController,
                 padding: EdgeInsets.fromLTRB(
                   16,
                   0,
@@ -172,23 +175,16 @@ class _PanelHandle extends StatelessWidget {
   const _PanelHandle({required this.onClose});
   final VoidCallback onClose;
   @override
-  Widget build(BuildContext context) => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onVerticalDragEnd: (details) {
-      if ((details.primaryVelocity ?? 0) > 200) onClose();
-    },
-    child: SizedBox(
-      height: 22,
-      width: double.infinity,
-      child: Center(
-        child: Container(
-          width: 36,
-          height: 4,
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: .15),
-            borderRadius: BorderRadius.circular(4),
-          ),
+  Widget build(BuildContext context) => SizedBox(
+    height: 22,
+    width: double.infinity,
+    child: Center(
+      child: Container(
+        width: 36,
+        height: 4,
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: .15),
+          borderRadius: BorderRadius.circular(4),
         ),
       ),
     ),

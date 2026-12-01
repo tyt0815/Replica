@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -19,7 +21,11 @@ class InlineVideoSurface extends StatelessWidget {
       ? AndroidView(
           key: ValueKey(session),
           viewType: 'io.replicamedia.replica/inline-video',
-          creationParams: {'video_id': session.track.id},
+          creationParams: {
+            'video_id': session.track.id,
+            if (session.preferredQuality != null)
+              'preferred_quality': session.preferredQuality,
+          },
           creationParamsCodec: const StandardMessageCodec(),
           onPlatformViewCreated: session.bindPlayer,
         )
@@ -39,6 +45,9 @@ class VideoWatchPane extends StatefulWidget {
     required this.onRate,
     required this.onSubscribe,
     this.allowSwipeDown = true,
+    this.onDragMinimizeStart,
+    this.onDragMinimizeUpdate,
+    this.onDragMinimizeEnd,
   });
   final VideoWatchSession session;
   final Widget surface;
@@ -46,29 +55,147 @@ class VideoWatchPane extends StatefulWidget {
   final ValueChanged<TrackItem> onSelectVideo;
   final ValueChanged<String> onRate;
   final bool allowSwipeDown;
+  final VoidCallback? onDragMinimizeStart;
+  final ValueChanged<double>? onDragMinimizeUpdate;
+  final ValueChanged<double>? onDragMinimizeEnd;
   @override
   State<VideoWatchPane> createState() => _VideoWatchPaneState();
 }
 
-class _VideoWatchPaneState extends State<VideoWatchPane> {
+class _VideoWatchPaneState extends State<VideoWatchPane>
+    with SingleTickerProviderStateMixin {
   VideoWatchPanel? _panel;
+  VideoWatchPanel? _renderedPanel;
+  late final AnimationController _panelController;
+  final ScrollController _panelScrollController = ScrollController();
+  bool _canDragSheet = false;
+  bool _draggingSheet = false;
+  Offset? _dragStartPos;
+  VelocityTracker? _dragVelocity;
+
   @override
   void initState() {
     super.initState();
     _panel = widget.session.activePanel;
+    _renderedPanel = _panel;
+    _panelController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+      reverseDuration: const Duration(milliseconds: 200),
+      value: _panel == null ? 0.0 : 1.0,
+    )..addStatusListener(_onPanelAnimationStatus);
     if (_panel != null) widget.session.dismissPanel = _closePanel;
+  }
+
+  void _onPanelAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && _panel == null && mounted) {
+      setState(() => _renderedPanel = null);
+    }
   }
 
   void _closePanel() {
     widget.session.dismissPanel = null;
     widget.session.activePanel = null;
+    if (_panel == null && _renderedPanel == null) return;
     setState(() => _panel = null);
+    if (_panelController.value <= 0.001) {
+      setState(() => _renderedPanel = null);
+      return;
+    }
+    unawaited(
+      _panelController.animateBack(
+        0.0,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeInCubic,
+      ),
+    );
   }
 
   void _openPanel(VideoWatchPanel panel) {
     widget.session.dismissPanel = _closePanel;
     widget.session.activePanel = panel;
-    setState(() => _panel = panel);
+    setState(() {
+      _panel = panel;
+      _renderedPanel = panel;
+    });
+    unawaited(
+      _panelController.animateTo(
+        1.0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  void _onSheetPointerDown(PointerDownEvent event) {
+    _draggingSheet = false;
+    _dragStartPos = event.localPosition;
+    final inHeader = event.localPosition.dy <= 68;
+    final atTop =
+        !_panelScrollController.hasClients ||
+        _panelScrollController.offset <= 0.5;
+    _canDragSheet = inHeader || atTop;
+    _dragVelocity = VelocityTracker.withKind(event.kind);
+    _dragVelocity?.addPosition(event.timeStamp, event.position);
+  }
+
+  void _onSheetPointerMove(PointerMoveEvent event, double sheetHeight) {
+    if (!_canDragSheet || sheetHeight <= 0) return;
+    _dragVelocity?.addPosition(event.timeStamp, event.position);
+    if (!_draggingSheet) {
+      final start = _dragStartPos;
+      if (start == null) return;
+      final totalDx = event.localPosition.dx - start.dx;
+      final totalDy = event.localPosition.dy - start.dy;
+      final inHeader = start.dy <= 68;
+      final atTop =
+          !_panelScrollController.hasClients ||
+          _panelScrollController.offset <= 0.5;
+      if (totalDy > 8 &&
+          totalDy.abs() > totalDx.abs() * 1.15 &&
+          (inHeader || atTop)) {
+        _draggingSheet = true;
+      } else if (totalDy < -8 && !inHeader) {
+        _canDragSheet = false;
+        return;
+      } else {
+        return;
+      }
+    }
+    final next = (_panelController.value - event.delta.dy / sheetHeight).clamp(
+      0.0,
+      1.0,
+    );
+    _panelController.value = next;
+    if (_panelScrollController.hasClients &&
+        _panelScrollController.offset > 0) {
+      _panelScrollController.jumpTo(0);
+    }
+  }
+
+  void _onSheetPointerEnd() {
+    if (!_draggingSheet) {
+      _canDragSheet = false;
+      _dragStartPos = null;
+      _dragVelocity = null;
+      return;
+    }
+    final velocityY = _dragVelocity?.getVelocity().pixelsPerSecond.dy ?? 0.0;
+    _draggingSheet = false;
+    _canDragSheet = false;
+    _dragStartPos = null;
+    _dragVelocity = null;
+    if (_panelController.value < 0.72 || velocityY > 520) {
+      _closePanel();
+    } else {
+      unawaited(
+        _panelController.animateTo(
+          1.0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
   }
 
   @override
@@ -76,6 +203,9 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
     if (widget.session.dismissPanel == _closePanel) {
       widget.session.dismissPanel = null;
     }
+    _panelController.removeStatusListener(_onPanelAnimationStatus);
+    _panelController.dispose();
+    _panelScrollController.dispose();
     super.dispose();
   }
 
@@ -87,9 +217,26 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
         oldWidget.session.dismissPanel = null;
       }
       _panel = widget.session.activePanel;
+      _renderedPanel = _panel;
+      _panelController.value = _panel == null ? 0.0 : 1.0;
       if (_panel != null) widget.session.dismissPanel = _closePanel;
     }
   }
+
+  Widget _buildActivePanel(VideoWatchPanel panel) => switch (panel) {
+    VideoWatchPanel.details => VideoDescriptionPanel(
+      key: ValueKey('details-${widget.session.track.id}'),
+      session: widget.session,
+      onClose: _closePanel,
+      scrollController: _panelScrollController,
+    ),
+    VideoWatchPanel.comments => VideoCommentsPanel(
+      key: ValueKey('comments-${widget.session.track.id}'),
+      session: widget.session,
+      onClose: _closePanel,
+      scrollController: _panelScrollController,
+    ),
+  };
 
   @override
   Widget build(BuildContext context) => Material(
@@ -105,32 +252,45 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
           final available = constraints.maxHeight - keyboard;
           final playerHeight = (constraints.maxWidth * 9 / 16).clamp(
             0.0,
-            available * (_panel == null ? .65 : .4),
+            available * (_panel == null ? .65 : .42),
           );
-          final content = AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            transitionBuilder: (child, animation) => SlideTransition(
-              position: animation.drive(
-                Tween(begin: const Offset(0, .15), end: Offset.zero),
-              ),
-              child: FadeTransition(opacity: animation, child: child),
-            ),
-            child: switch (_panel) {
-              VideoWatchPanel.details => VideoDescriptionPanel(
-                key: ValueKey('details-${widget.session.track.id}'),
-                session: widget.session,
-                onClose: _closePanel,
-              ),
-              VideoWatchPanel.comments => VideoCommentsPanel(
-                key: ValueKey('comments-${widget.session.track.id}'),
-                session: widget.session,
-                onClose: _closePanel,
-              ),
-              null => _buildOverview(context),
-            },
-          );
+          final overview = RepaintBoundary(child: _buildOverview(context));
           final sideBySide =
-              _panel != null && constraints.maxWidth >= 600 && available < 420;
+              _renderedPanel != null &&
+              constraints.maxWidth >= 600 &&
+              available < 420;
+          final lowerArea = LayoutBuilder(
+            builder: (context, areaConstraints) => Stack(
+              fit: StackFit.expand,
+              children: [
+                overview,
+                if (_renderedPanel case final activePanel?)
+                  AnimatedBuilder(
+                    animation: _panelController,
+                    builder: (context, child) {
+                      final offsetY = (1.0 - _panelController.value).clamp(
+                        0.0,
+                        1.0,
+                      );
+                      return FractionalTranslation(
+                        translation: Offset(0, offsetY),
+                        child: child,
+                      );
+                    },
+                    child: Listener(
+                      onPointerDown: _onSheetPointerDown,
+                      onPointerMove: (event) =>
+                          _onSheetPointerMove(event, areaConstraints.maxHeight),
+                      onPointerUp: (_) => _onSheetPointerEnd(),
+                      onPointerCancel: (_) => _onSheetPointerEnd(),
+                      child: RepaintBoundary(
+                        child: _buildActivePanel(activePanel),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
           return Padding(
             padding: EdgeInsets.only(bottom: keyboard.toDouble()),
             child: VideoPlayerViewport(
@@ -139,6 +299,15 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
               onFullscreen: widget.onFullscreen,
               onSwipeDown: widget.allowSwipeDown ? widget.onMinimize : () {},
               onMinimize: widget.onMinimize,
+              onDragMinimizeStart: widget.allowSwipeDown
+                  ? widget.onDragMinimizeStart
+                  : null,
+              onDragMinimizeUpdate: widget.allowSwipeDown
+                  ? widget.onDragMinimizeUpdate
+                  : null,
+              onDragMinimizeEnd: widget.allowSwipeDown
+                  ? widget.onDragMinimizeEnd
+                  : null,
               layoutBuilder: (player, seekBar) => sideBySide
                   ? Row(
                       key: const Key('video-panel-side-by-side'),
@@ -157,7 +326,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                             ],
                           ),
                         ),
-                        Expanded(flex: 6, child: content),
+                        Expanded(flex: 6, child: lowerArea),
                       ],
                     )
                   : Stack(
@@ -166,7 +335,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             SizedBox(height: playerHeight, child: player),
-                            Expanded(child: content),
+                            Expanded(child: lowerArea),
                           ],
                         ),
                         Positioned(
@@ -200,7 +369,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
         ),
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
             child: Text(
               video.displayTitle,
               key: const Key('video-title'),
@@ -208,13 +377,13 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium?.copyWith(
                 fontSize: 19,
-                height: 1.2,
+                height: 1.28,
                 fontWeight: FontWeight.w800,
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 6, 0),
+            padding: const EdgeInsets.fromLTRB(14, 6, 8, 0),
             child: Row(
               children: [
                 Flexible(
@@ -240,11 +409,11 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
             child: Row(
               children: [
-                VideoChannelAvatar(url: video.avatar, size: 32),
-                const SizedBox(width: 10),
+                VideoChannelAvatar(url: video.avatar, size: 36),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Row(
                     children: [
@@ -254,7 +423,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 14,
+                            fontSize: 15,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -279,7 +448,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                         : null,
                     shape: const StadiumBorder(),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    minimumSize: const Size(56, 32),
+                    minimumSize: const Size(56, 36),
                   ),
                   onPressed:
                       video.updatingSubscription || video.subscribed == null
@@ -290,12 +459,12 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
               ],
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 14),
           SizedBox(
             height: 40,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Row(
                 children: [
                   Material(
@@ -357,7 +526,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
             child: Material(
               color: theme.colorScheme.surfaceContainer,
               borderRadius: BorderRadius.circular(14),
@@ -366,7 +535,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                 key: const Key('video-comments-open'),
                 onTap: () => _openPanel(VideoWatchPanel.comments),
                 child: Padding(
-                  padding: const EdgeInsets.all(12),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -387,9 +556,9 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                         children: [
                           VideoChannelAvatar(
                             url: video.comments.firstOrNull?.avatar,
-                            size: 24,
+                            size: 26,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               video.comments.firstOrNull?.text ??
@@ -419,7 +588,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                   video.ensureRelatedAvatar(item.track.channelUrl);
                 }
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.only(bottom: 14),
                   child: VideoFeedCard(
                     track: item.track,
                     channelAvatar: avatar,

@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../models/video_watch_models.dart';
 import 'player_circle_button.dart';
+import 'video_feed_card.dart';
 import 'video_watch_session.dart';
 
 class VideoPlayerViewport extends StatefulWidget {
@@ -15,6 +17,9 @@ class VideoPlayerViewport extends StatefulWidget {
     required this.onSwipeDown,
     this.fullscreen = false,
     this.onMinimize,
+    this.onDragMinimizeStart,
+    this.onDragMinimizeUpdate,
+    this.onDragMinimizeEnd,
     this.layoutBuilder,
   });
 
@@ -24,6 +29,9 @@ class VideoPlayerViewport extends StatefulWidget {
   final VoidCallback onSwipeDown;
   final bool fullscreen;
   final VoidCallback? onMinimize;
+  final VoidCallback? onDragMinimizeStart;
+  final ValueChanged<double>? onDragMinimizeUpdate;
+  final ValueChanged<double>? onDragMinimizeEnd;
   final Widget Function(Widget player, Widget seekBar)? layoutBuilder;
 
   @override
@@ -34,13 +42,16 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
   bool _controlsVisible = false;
   bool _sheetOpen = false;
   double _verticalDrag = 0;
+  bool _draggingMinimize = false;
   double? _dragPosition;
-  double _doubleTapX = 0;
   bool _wasPlaying = false;
-  String? _seekFeedback;
+  int _seekDirection = 0;
+  int _seekAccumulatedSeconds = 0;
+  int _lastTapSide = 0;
   double? _holdOriginalSpeed;
   Timer? _hideTimer;
   Timer? _feedbackTimer;
+  Timer? _singleTapTimer;
 
   @override
   void initState() {
@@ -58,9 +69,12 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
       widget.session.addListener(_onSessionChanged);
       _wasPlaying = widget.session.playing;
       _dragPosition = null;
-      _seekFeedback = null;
+      _seekDirection = 0;
+      _seekAccumulatedSeconds = 0;
       _hideTimer?.cancel();
       _feedbackTimer?.cancel();
+      _singleTapTimer?.cancel();
+      _singleTapTimer = null;
       _armHideTimer();
     }
     if (oldWidget.fullscreen != widget.fullscreen) {
@@ -104,6 +118,8 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
 
   void _startHoldSpeed(LongPressStartDetails _) {
     if (_holdOriginalSpeed != null || _sheetOpen) return;
+    _singleTapTimer?.cancel();
+    _singleTapTimer = null;
     _hideTimer?.cancel();
     setState(() => _holdOriginalSpeed = widget.session.speed);
     unawaited(
@@ -130,20 +146,84 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
     action();
   }
 
-  void _seekBy(int milliseconds) {
+  void _handleSurfaceTapUp(TapUpDetails details, double width) {
+    if (_holdOriginalSpeed != null) return;
+    final side = details.localPosition.dx < width / 2 ? -1 : 1;
+    if (_seekDirection != 0 && side == _seekDirection) {
+      _singleTapTimer?.cancel();
+      _singleTapTimer = null;
+      _seekByStep(side);
+      return;
+    }
+    if (_singleTapTimer != null && _lastTapSide == side) {
+      _singleTapTimer?.cancel();
+      _singleTapTimer = null;
+      _seekByStep(side);
+      return;
+    }
+    _singleTapTimer?.cancel();
+    if (_seekDirection != 0) {
+      _feedbackTimer?.cancel();
+      setState(() {
+        _seekDirection = 0;
+        _seekAccumulatedSeconds = 0;
+      });
+    }
+    _lastTapSide = side;
+    _singleTapTimer = Timer(const Duration(milliseconds: 230), () {
+      _singleTapTimer = null;
+      if (mounted) _toggleControls();
+    });
+  }
+
+  void _seekByStep(int side) {
     final session = widget.session;
     if (!session.seekable) return;
-    unawaited(session.seekTo(session.positionMs + milliseconds));
-    setState(() => _seekFeedback = milliseconds < 0 ? '10초 뒤로' : '10초 앞으로');
+    final nextSeconds = _seekDirection == side
+        ? _seekAccumulatedSeconds + 10
+        : 10;
+    unawaited(session.seekTo(session.positionMs + side * 10000));
+    setState(() {
+      _seekDirection = side;
+      _seekAccumulatedSeconds = nextSeconds;
+    });
     _feedbackTimer?.cancel();
-    _feedbackTimer = Timer(const Duration(milliseconds: 750), () {
-      if (mounted) setState(() => _seekFeedback = null);
+    _feedbackTimer = Timer(const Duration(milliseconds: 850), () {
+      if (mounted) {
+        setState(() {
+          _seekDirection = 0;
+          _seekAccumulatedSeconds = 0;
+        });
+      }
     });
     _armHideTimer();
   }
 
+  void _startVerticalDrag(DragStartDetails _) {
+    _verticalDrag = 0;
+    _draggingMinimize = false;
+  }
+
+  void _updateVerticalDrag(DragUpdateDetails details) {
+    _verticalDrag += details.delta.dy;
+    if (!widget.fullscreen && widget.onDragMinimizeUpdate != null) {
+      if (!_draggingMinimize && _verticalDrag > 8) {
+        _draggingMinimize = true;
+        widget.onDragMinimizeStart?.call();
+      }
+      if (_draggingMinimize) {
+        widget.onDragMinimizeUpdate?.call(_verticalDrag.clamp(0.0, 2000.0));
+      }
+    }
+  }
+
   void _endVerticalDrag(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
+    if (_draggingMinimize) {
+      _draggingMinimize = false;
+      widget.onDragMinimizeEnd?.call(velocity);
+      return;
+    }
     if (_verticalDrag <= -36 || (_verticalDrag < 0 && velocity < -260)) {
       if (!widget.fullscreen) _navigate(widget.onFullscreen);
     } else if (_verticalDrag >= 36 || (_verticalDrag > 0 && velocity > 260)) {
@@ -230,6 +310,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
     widget.session.removeListener(_onSessionChanged);
     _hideTimer?.cancel();
     _feedbackTimer?.cancel();
+    _singleTapTimer?.cancel();
     super.dispose();
   }
 
@@ -239,8 +320,10 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
     builder: (context, _) {
       final session = widget.session;
       final showControls = _controlsVisible && _holdOriginalSpeed == null;
-      final sideInset = widget.fullscreen ? 36.0 : 12.0;
-      final bottomInset = widget.fullscreen ? 48.0 : 8.0;
+      final sideInset = widget.fullscreen ? 16.0 : 12.0;
+      final bottomInset = widget.fullscreen
+          ? 42.0
+          : (widget.layoutBuilder == null ? 30.0 : 12.0);
       final maxPosition = session.durationMs > 0
           ? session.durationMs.toDouble()
           : 1.0;
@@ -253,22 +336,30 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
           : session.track.duration.isNotEmpty
           ? session.track.duration
           : '0:00';
+      final chapterFractions = session.durationMs > 0
+          ? session.chapters
+                .map((c) => c.startMs / session.durationMs)
+                .where((f) => f > 0.005 && f < 0.995)
+                .toList(growable: false)
+          : const <double>[];
       final seekBar = SizedBox(
         height: 30,
         child: SliderTheme(
           data: SliderTheme.of(context).copyWith(
-            trackHeight: 2,
+            trackHeight: showControls ? 5.0 : 3.0,
             activeTrackColor: const Color(0xFFFF0035),
             inactiveTrackColor: Colors.white30,
             secondaryActiveTrackColor: Colors.white54,
             thumbColor: const Color(0xFFFF0035),
             overlayColor: const Color(0x33FF0035),
             thumbShape: RoundSliderThumbShape(
-              enabledThumbRadius: showControls ? 6 : 0,
-              disabledThumbRadius: showControls ? 6 : 0,
+              enabledThumbRadius: showControls ? 7 : 0,
+              disabledThumbRadius: showControls ? 7 : 0,
             ),
             overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-            trackShape: const _VideoSeekTrackShape(),
+            trackShape: _VideoSeekTrackShape(
+              chapterFractions: chapterFractions,
+            ),
           ),
           child: Slider(
             key: const Key('video-seek-slider'),
@@ -300,8 +391,8 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
         ),
       );
       final player = GestureDetector(
-        onVerticalDragStart: (_) => _verticalDrag = 0,
-        onVerticalDragUpdate: (details) => _verticalDrag += details.delta.dy,
+        onVerticalDragStart: _startVerticalDrag,
+        onVerticalDragUpdate: _updateVerticalDrag,
         onVerticalDragEnd: _endVerticalDrag,
         child: Stack(
           fit: StackFit.expand,
@@ -310,19 +401,38 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
             IgnorePointer(child: widget.surface),
             LayoutBuilder(
               builder: (context, constraints) => Listener(
+                onPointerUp: (_) => _restoreHoldSpeed(),
                 onPointerCancel: (_) => _restoreHoldSpeed(),
-                child: GestureDetector(
+                child: RawGestureDetector(
                   key: const Key('video-surface-tap'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: _toggleControls,
-                  onLongPressStart: _startHoldSpeed,
-                  onLongPressEnd: (_) => _restoreHoldSpeed(),
-                  onLongPressCancel: _restoreHoldSpeed,
-                  onDoubleTapDown: (details) =>
-                      _doubleTapX = details.localPosition.dx,
-                  onDoubleTap: () => _seekBy(
-                    _doubleTapX < constraints.maxWidth / 2 ? -10000 : 10000,
-                  ),
+                  gestures: <Type, GestureRecognizerFactory>{
+                    TapGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          TapGestureRecognizer
+                        >(
+                          () => TapGestureRecognizer(),
+                          (instance) => instance.onTapUp = (details) =>
+                              _handleSurfaceTapUp(
+                                details,
+                                constraints.maxWidth,
+                              ),
+                        ),
+                    LongPressGestureRecognizer:
+                        GestureRecognizerFactoryWithHandlers<
+                          LongPressGestureRecognizer
+                        >(
+                          () => LongPressGestureRecognizer(
+                            duration: const Duration(milliseconds: 220),
+                          ),
+                          (instance) {
+                            instance.onLongPressStart = _startHoldSpeed;
+                            instance.onLongPressEnd = (_) =>
+                                _restoreHoldSpeed();
+                            instance.onLongPressCancel = _restoreHoldSpeed;
+                          },
+                        ),
+                  },
                 ),
               ),
             ),
@@ -399,23 +509,54 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
               ),
             if (showControls) ...[
               Positioned(
-                top: widget.fullscreen ? 12 : 4,
+                top: widget.fullscreen ? 24 : 4,
                 left: widget.fullscreen ? sideInset : 4,
                 right: widget.fullscreen ? sideInset : 4,
                 child: Row(
                   children: [
-                    IconButton(
-                      key: const Key('video-minimize'),
-                      tooltip: 'PiP로 내리기',
-                      onPressed: () =>
-                          _navigate(widget.onMinimize ?? widget.onSwipeDown),
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 30,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const Spacer(),
+                    if (widget.fullscreen)
+                      Expanded(
+                        child: Row(
+                          key: const Key('video-fullscreen-header'),
+                          children: [
+                            VideoChannelAvatar(url: session.avatar, size: 36),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    session.displayTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    session.displayChannel,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 12.5,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    const SizedBox(width: 8),
                     _AutoplayToggle(session: session),
                     const SizedBox(width: 8),
                     IconButton(
@@ -540,12 +681,20 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
                         key: const Key('video-fullscreen'),
                         tooltip: widget.fullscreen ? '전체화면 닫기' : '전체화면',
                         onPressed: () => _navigate(widget.onFullscreen),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 34,
+                          height: 34,
+                        ),
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
                         icon: Icon(
                           widget.fullscreen
                               ? Icons.fullscreen_exit_rounded
                               : Icons.fullscreen_rounded,
                           color: Colors.white,
-                          size: 27,
+                          size: 22,
                         ),
                       ),
                     ),
@@ -553,22 +702,60 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
                 ),
               ),
             ],
-            if (_seekFeedback != null)
-              Center(
+            if (_seekDirection != 0 && _seekAccumulatedSeconds > 0)
+              Positioned.fill(
                 child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.black87,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 8,
-                      ),
-                      child: Text(
-                        _seekFeedback!,
-                        style: const TextStyle(color: Colors.white),
+                  child: Align(
+                    alignment: Alignment(_seekDirection < 0 ? -0.58 : 0.58, 0),
+                    child: KeyedSubtree(
+                      key: const Key('video-seek-feedback'),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_seekDirection < 0) ...[
+                            const Icon(
+                              Icons.chevron_left_rounded,
+                              color: Colors.white,
+                              size: 36,
+                              shadows: [
+                                Shadow(color: Colors.black54, blurRadius: 8),
+                              ],
+                            ),
+                            const SizedBox(width: 22),
+                            Text(
+                              '-$_seekAccumulatedSeconds',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                shadows: [
+                                  Shadow(color: Colors.black54, blurRadius: 8),
+                                ],
+                              ),
+                            ),
+                          ] else ...[
+                            Text(
+                              '+$_seekAccumulatedSeconds',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                shadows: [
+                                  Shadow(color: Colors.black54, blurRadius: 8),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 22),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              color: Colors.white,
+                              size: 36,
+                              shadows: [
+                                Shadow(color: Colors.black54, blurRadius: 8),
+                              ],
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),
@@ -631,12 +818,13 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
             clipBehavior: Clip.none,
             children: [
               player,
-              Positioned(
-                left: widget.fullscreen ? sideInset : 0,
-                right: widget.fullscreen ? sideInset : 0,
-                bottom: widget.fullscreen ? 21 : 0,
-                child: seekBar,
-              ),
+              if (!widget.fullscreen || showControls)
+                Positioned(
+                  left: widget.fullscreen ? sideInset : 0,
+                  right: widget.fullscreen ? sideInset : 0,
+                  bottom: widget.fullscreen ? 12 : 0,
+                  child: seekBar,
+                ),
             ],
           );
     },
@@ -656,8 +844,10 @@ class _VideoControlBackground extends StatelessWidget {
   );
 }
 
-class _VideoSeekTrackShape extends RectangularSliderTrackShape {
-  const _VideoSeekTrackShape();
+class _VideoSeekTrackShape extends SliderTrackShape {
+  const _VideoSeekTrackShape({this.chapterFractions = const []});
+
+  final List<double> chapterFractions;
 
   @override
   Rect getPreferredRect({
@@ -666,12 +856,102 @@ class _VideoSeekTrackShape extends RectangularSliderTrackShape {
     required SliderThemeData sliderTheme,
     bool isEnabled = false,
     bool isDiscrete = false,
-  }) => Rect.fromLTWH(
-    offset.dx,
-    offset.dy + (parentBox.size.height - 2) / 2,
-    parentBox.size.width,
-    2,
-  );
+  }) {
+    final trackHeight = sliderTheme.trackHeight ?? 2.5;
+    return Rect.fromLTWH(
+      offset.dx,
+      offset.dy + (parentBox.size.height - trackHeight) / 2,
+      parentBox.size.width,
+      trackHeight,
+    );
+  }
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+  }) {
+    final trackRect = getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+    if (trackRect.width <= 0 || trackRect.height <= 0) return;
+
+    final canvas = context.canvas;
+    final inactivePaint = Paint()
+      ..color = sliderTheme.inactiveTrackColor ?? Colors.white30;
+    final bufferedPaint = Paint()
+      ..color = sliderTheme.secondaryActiveTrackColor ?? Colors.white54;
+    final activePaint = Paint()
+      ..color = sliderTheme.activeTrackColor ?? const Color(0xFFFF0035);
+
+    final activeX = thumbCenter.dx.clamp(trackRect.left, trackRect.right);
+    final bufferedX = (secondaryOffset?.dx ?? trackRect.left).clamp(
+      trackRect.left,
+      trackRect.right,
+    );
+
+    final cuts = <double>[0.0];
+    if (chapterFractions.isNotEmpty) {
+      final sorted = [...chapterFractions]..sort();
+      for (final f in sorted) {
+        if (f > cuts.last + 0.005 && f < 0.995) cuts.add(f);
+      }
+    }
+    cuts.add(1.0);
+
+    const gapHalf = 1.4;
+    final radius = Radius.circular(trackRect.height / 2);
+
+    for (var i = 0; i < cuts.length - 1; i++) {
+      final rawLeft = trackRect.left + trackRect.width * cuts[i];
+      final rawRight = trackRect.left + trackRect.width * cuts[i + 1];
+      final segLeft = i == 0 ? rawLeft : rawLeft + gapHalf;
+      final segRight = i == cuts.length - 2 ? rawRight : rawRight - gapHalf;
+      if (segRight <= segLeft) continue;
+
+      final segRect = Rect.fromLTRB(
+        segLeft,
+        trackRect.top,
+        segRight,
+        trackRect.bottom,
+      );
+      canvas.drawRRect(RRect.fromRectAndRadius(segRect, radius), inactivePaint);
+
+      if (bufferedX > segLeft) {
+        final bRight = bufferedX.clamp(segLeft, segRight);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTRB(segLeft, trackRect.top, bRight, trackRect.bottom),
+            radius,
+          ),
+          bufferedPaint,
+        );
+      }
+
+      if (activeX > segLeft) {
+        final aRight = activeX.clamp(segLeft, segRight);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTRB(segLeft, trackRect.top, aRight, trackRect.bottom),
+            radius,
+          ),
+          activePaint,
+        );
+      }
+    }
+  }
 }
 
 class VideoPlaybackButton extends StatelessWidget {

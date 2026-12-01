@@ -2,17 +2,23 @@ package io.replicamedia.replica
 
 import android.Manifest
 import android.app.Activity
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.database.ContentObserver
+import android.graphics.drawable.Icon
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Rational
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -61,6 +67,8 @@ class MainActivity : AudioServiceActivity() {
     private var volumeChannel: MethodChannel? = null
     private var volumeObserver: ContentObserver? = null
     private var volumeReceiver: BroadcastReceiver? = null
+    private var pipReceiver: BroadcastReceiver? = null
+    private var inPipMode = false
     private var semGetFineVolumeMethod: Method? = null
     private var semSetFineVolumeMethod: Method? = null
     private var lastReportedVolume: Double = -1.0
@@ -129,7 +137,9 @@ class MainActivity : AudioServiceActivity() {
             )
         }
         videoPlayers = players
+        players.onPipStateChanged = { mainHandler.post { updatePipParams() } }
         players.warmUp()
+        registerPipReceiver()
 
         backendChannel = MethodChannel(messenger, "io.replicamedia.replica/backend").also { ch ->
             ch.setMethodCallHandler { call, result ->
@@ -219,6 +229,17 @@ class MainActivity : AudioServiceActivity() {
                         controller.show(systemBars)
                     }
                     result.success(null)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "enterPip") {
+                    val entered = if (canEnterPip() && !isInPictureInPictureMode) {
+                        runCatching { enterPictureInPictureMode(buildPipParams()) }.getOrDefault(false)
+                    } else false
+                    result.success(entered)
+                    return@setMethodCallHandler
+                }
+                if (call.method == "pipState") {
+                    result.success(inPipMode)
                     return@setMethodCallHandler
                 }
                 if (call.method != "share") {
@@ -390,7 +411,86 @@ class MainActivity : AudioServiceActivity() {
         super.onActivityResult(requestCode, resultCode, data)
     }
 
+    private fun canEnterPip(): Boolean =
+        packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
+            videoPlayers?.isPipEligible == true
+
+    private fun buildPipParams(): PictureInPictureParams {
+        val players = videoPlayers
+        val playing = players?.activePlaying == true
+        val rawAspect = players?.activeAspectRatio ?: (16f / 9f)
+        val clampedAspect = rawAspect.coerceIn(100f / 239f, 239f / 100f)
+        val ratio = Rational((clampedAspect * 1000f).roundToInt().coerceAtLeast(1), 1000)
+        val toggleIntent = PendingIntent.getBroadcast(
+            this,
+            REQ_PIP_TOGGLE,
+            Intent(ACTION_PIP_TOGGLE).setPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val icon = Icon.createWithResource(
+            this,
+            if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+        )
+        val title = if (playing) "일시정지" else "재생"
+        val action = RemoteAction(icon, title, title, toggleIntent)
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(ratio)
+            .setActions(listOf(action))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(canEnterPip())
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun updatePipParams() {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
+        runCatching { setPictureInPictureParams(buildPipParams()) }
+    }
+
+    private fun registerPipReceiver() {
+        if (pipReceiver != null) return
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (intent?.action == ACTION_PIP_TOGGLE) {
+                    mainHandler.post { videoPlayers?.togglePlayPause() }
+                }
+            }
+        }
+        pipReceiver = receiver
+        val filter = IntentFilter(ACTION_PIP_TOGGLE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(receiver, filter)
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && canEnterPip() && !isInPictureInPictureMode) {
+            runCatching { enterPictureInPictureMode(buildPipParams()) }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPipMode = isInPictureInPictureMode
+        videoChannel?.invokeMethod("pipChanged", isInPictureInPictureMode)
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        pipReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (_: Throwable) {}
+        }
+        pipReceiver = null
+        videoPlayers?.onPipStateChanged = null
         videoPlayers?.close()
         videoPlayers = null
         volumeReceiver?.let {
@@ -442,5 +542,7 @@ class MainActivity : AudioServiceActivity() {
     companion object {
         private const val REQ_LOGIN = 4091
         private const val REQ_POST_NOTIFICATIONS = 4092
+        private const val REQ_PIP_TOGGLE = 4093
+        private const val ACTION_PIP_TOGGLE = "io.replicamedia.replica.PIP_TOGGLE_PLAY"
     }
 }

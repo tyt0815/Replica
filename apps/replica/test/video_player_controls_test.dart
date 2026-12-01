@@ -142,8 +142,68 @@ void main() {
       expect(find.byTooltip('영상 일시정지'), findsNothing);
       await tester.tap(find.byKey(const Key('video-surface-tap')));
       await tester.pump(const Duration(milliseconds: 350));
-      expect(thumb().enabledThumbRadius, 6);
+      expect(thumb().enabledThumbRadius, 7);
       expect(find.byTooltip('영상 일시정지'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Fullscreen hides seekbar when controls are hidden and shows header without minimize button',
+    (tester) async {
+      final fixture = await tester.runAsync(createSession);
+      final session = fixture!.session;
+      addTearDown(session.dispose);
+      session.chapters = [
+        (title: '인트로', startMs: 0),
+        (title: '본편', startMs: 15000),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerViewport(
+              session: session,
+              surface: const ColoredBox(color: Colors.black),
+              fullscreen: true,
+              onFullscreen: () {},
+              onSwipeDown: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('video-seek-slider')), findsNothing);
+      await tester.tap(find.byKey(const Key('video-surface-tap')));
+      await tester.pump(const Duration(milliseconds: 260));
+      expect(find.byKey(const Key('video-seek-slider')), findsOneWidget);
+      expect(find.byKey(const Key('video-fullscreen-header')), findsOneWidget);
+      expect(find.byKey(const Key('video-minimize')), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Cumulative double, triple, and quadruple taps seek 10, 20, 30 seconds',
+    (tester) async {
+      final fixture = await tester.runAsync(createSession);
+      final session = fixture!.session;
+      addTearDown(session.dispose);
+      await tester.pumpWidget(viewport(session));
+      final surface = find.byKey(const Key('video-surface-tap'));
+      final rect = tester.getRect(surface);
+      final rightTap = Offset(rect.left + rect.width * 0.8, rect.center.dy);
+      await tester.tapAt(rightTap);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(rightTap);
+      await tester.pump();
+      expect(find.text('+10'), findsOneWidget);
+      await tester.tapAt(rightTap);
+      await tester.pump();
+      expect(find.text('+20'), findsOneWidget);
+      await tester.tapAt(rightTap);
+      await tester.pump();
+      expect(find.text('+30'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(find.text('+30'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     },
   );

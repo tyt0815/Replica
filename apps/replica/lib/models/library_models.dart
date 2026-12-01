@@ -17,6 +17,7 @@ class TrackItem {
     this.setVideoId,
     this.bytes = 0,
     this.isDownloaded = false,
+    this.isLive = false,
   });
 
   final String id;
@@ -34,12 +35,14 @@ class TrackItem {
   final String? setVideoId;
   final int bytes;
   final bool isDownloaded;
+  final bool isLive;
 
   TrackItem copyWith({
     String? filePath,
     String? setVideoId,
     int? bytes,
     bool? isDownloaded,
+    bool? isLive,
   }) {
     return TrackItem(
       id: id,
@@ -57,6 +60,7 @@ class TrackItem {
       setVideoId: setVideoId ?? this.setVideoId,
       bytes: bytes ?? this.bytes,
       isDownloaded: isDownloaded ?? this.isDownloaded,
+      isLive: isLive ?? this.isLive,
     );
   }
 
@@ -66,6 +70,7 @@ class TrackItem {
     'artist': artist,
     'duration': duration,
     'thumbnail': thumbnail,
+    if (isLive) 'is_live': true,
     if (includeLocalPlaybackData && filePath != null) 'file_path': filePath,
     if (includeLocalPlaybackData && setVideoId != null)
       'set_video_id': setVideoId,
@@ -92,6 +97,7 @@ class TrackItem {
       setVideoId: json['set_video_id'] as String?,
       bytes: (json['bytes'] as num?)?.toInt() ?? 0,
       isDownloaded: isDownloaded || (json['file_path'] as String?) != null,
+      isLive: json['is_live'] == true,
       coverColor: colorFromId(id),
     );
   }

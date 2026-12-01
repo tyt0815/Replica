@@ -214,6 +214,13 @@ class ReplicaBackend(
                 continuation = req["continuation"]?.jsonPrimitive?.content,
             ))
         }
+        "subscriptions" -> {
+            require(cookieProvider().isNotBlank()) { "YouTube 로그인이 필요합니다." }
+            subscriptionsFeedJson(engineManager.extractChannelDetail(
+                url = "/feed/subscriptions",
+                continuation = req["continuation"]?.jsonPrimitive?.content,
+            ))
+        }
         "account_playlists" -> {
             require(cookieProvider().isNotBlank()) { "YouTube 로그인이 필요합니다." }
             val page = engineManager.extractChannelDetail("/feed/playlists", continuation = req["continuation"]?.jsonPrimitive?.content)
@@ -338,6 +345,29 @@ class ReplicaBackend(
         })
         page.emptyMessage?.let { put("empty_message", it) }
         page.partialErrorCode?.let { put("partial_error", it) }
+    }
+
+    private fun subscriptionsFeedJson(page: YtFeedPage): JsonObject = buildJsonObject {
+        put("channels", buildJsonArray {
+            val seen = mutableSetOf<String>()
+            for (section in page.sections) {
+                for (item in section.items) {
+                    if (item.kind != YtFeedItem.KIND_CHANNEL || !seen.add(item.id)) continue
+                    val avatar = item.thumbs.lastOrNull()?.url.orEmpty()
+                    val url = item.url ?: "/channel/${item.id}"
+                    if (avatar.isNotBlank()) channelAvatarCache[url] = avatar
+                    add(buildJsonObject {
+                        put("id", item.id)
+                        put("title", item.title)
+                        put("url", url)
+                        put("avatar", avatar)
+                        put("is_live", item.live)
+                    })
+                }
+            }
+        })
+        val feed = videoFeedJson(page)
+        for ((key, value) in feed) put(key, value)
     }
 
     private fun videoFeedJson(page: YtFeedPage): JsonObject = buildJsonObject {
@@ -902,6 +932,7 @@ class ReplicaBackend(
         put("artist", item.channelTitle ?: item.subtitleLine1.orEmpty())
         put("duration", item.duration.orEmpty())
         put("thumbnail", item.thumbs.lastOrNull()?.url.orEmpty())
+        put("is_live", item.live)
         PlaylistRules.setVideoId(item.removeToken)?.let { put("set_video_id", it) }
     }
 
