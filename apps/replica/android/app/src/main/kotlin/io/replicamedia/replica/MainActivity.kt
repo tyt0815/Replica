@@ -56,6 +56,7 @@ class MainActivity : AudioServiceActivity() {
     private var updatePlugin: AppUpdatePlugin? = null
     private var accountChannel: MethodChannel? = null
     private var videoChannel: MethodChannel? = null
+    private var previousVideoOrientation: Int? = null
     private var volumeChannel: MethodChannel? = null
     private var volumeObserver: ContentObserver? = null
     private var volumeReceiver: BroadcastReceiver? = null
@@ -191,9 +192,13 @@ class MainActivity : AudioServiceActivity() {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     val systemBars = WindowInsetsCompat.Type.systemBars()
                     if (call.argument<Boolean>("enabled") == true) {
+                        if (previousVideoOrientation == null) previousVideoOrientation = requestedOrientation
+                        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                         controller.hide(systemBars)
                     } else {
+                        previousVideoOrientation?.let { requestedOrientation = it }
+                        previousVideoOrientation = null
                         controller.show(systemBars)
                     }
                     result.success(null)

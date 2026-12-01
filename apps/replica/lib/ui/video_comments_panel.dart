@@ -1,0 +1,749 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../models/video_watch_models.dart';
+import 'video_timestamp_text.dart';
+import 'video_watch_session.dart';
+
+class VideoCommentsPanel extends StatefulWidget {
+  const VideoCommentsPanel({
+    super.key,
+    required this.session,
+    required this.onClose,
+  });
+
+  final VideoWatchSession session;
+  final VoidCallback onClose;
+
+  @override
+  State<VideoCommentsPanel> createState() => _VideoCommentsPanelState();
+}
+
+class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
+  late final ScrollController _scroll;
+  final _text = TextEditingController();
+  final _focus = FocusNode();
+  final _rating = <String>{};
+  VideoComment? _replyTo;
+  String? _replyAuthor;
+  String? _actionError;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll = ScrollController(
+      initialScrollOffset: widget.session.commentsScrollOffset,
+      keepScrollOffset: false,
+    );
+    _text.text = widget.session.commentDraft;
+    _replyTo = widget.session.commentReplyTo;
+    _replyAuthor = widget.session.commentReplyAuthor;
+    widget.session.contentChanges.addListener(_refresh);
+    _scroll.addListener(_maybeLoadMore);
+    _text.addListener(_refreshComposer);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeLoadMore());
+  }
+
+  @override
+  void didUpdateWidget(VideoCommentsPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      oldWidget.session.contentChanges.removeListener(_refresh);
+      widget.session.contentChanges.addListener(_refresh);
+      _replyTo = widget.session.commentReplyTo;
+      _replyAuthor = widget.session.commentReplyAuthor;
+      _actionError = null;
+      _rating.clear();
+      _text.text = widget.session.commentDraft;
+      if (_scroll.hasClients) {
+        _scroll.jumpTo(widget.session.commentsScrollOffset);
+      }
+    }
+  }
+
+  void _refresh() {
+    if (!mounted) return;
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeLoadMore());
+  }
+
+  void _refreshComposer() {
+    widget.session.commentDraft = _text.text;
+    if (mounted) setState(() {});
+  }
+
+  void _maybeLoadMore() {
+    if (_scroll.hasClients) {
+      widget.session.commentsScrollOffset = _scroll.offset;
+    }
+    if (!mounted ||
+        !_scroll.hasClients ||
+        !_scroll.position.hasContentDimensions ||
+        _scroll.position.extentAfter > 240 ||
+        widget.session.loadingComments ||
+        widget.session.commentsError != null ||
+        widget.session.commentsContinuation == null) {
+      return;
+    }
+    unawaited(widget.session.loadMoreComments());
+  }
+
+  @override
+  void dispose() {
+    widget.session.contentChanges.removeListener(_refresh);
+    _scroll.dispose();
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _beginReply(VideoComment root, {String? author}) {
+    if (root.replyToken == null) return;
+    setState(() {
+      _replyTo = root;
+      _replyAuthor = author ?? root.author;
+      widget.session.commentReplyTo = _replyTo;
+      widget.session.commentReplyAuthor = _replyAuthor;
+      _actionError = null;
+    });
+    if (author != null && author.isNotEmpty && _text.text.trim().isEmpty) {
+      _text.text = '${author.startsWith('@') ? author : '@$author'} ';
+      _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    }
+    _focus.requestFocus();
+  }
+
+  Future<void> _send() async {
+    final session = widget.session;
+    final text = _text.text.trim();
+    if (text.isEmpty || widget.session.sendingComment) return;
+    setState(() => _actionError = null);
+    try {
+      await session.sendComment(text, replyTo: _replyTo);
+      if (!mounted || session != widget.session) return;
+      _text.clear();
+      setState(() {
+        _replyTo = null;
+        _replyAuthor = null;
+        session.commentReplyTo = null;
+        session.commentReplyAuthor = null;
+      });
+      _focus.unfocus();
+    } catch (_) {
+      if (mounted && session == widget.session) {
+        setState(() => _actionError = '댓글을 게시하지 못했습니다. 다시 시도해 주세요.');
+      }
+    }
+  }
+
+  Future<void> _rate(VideoComment comment, bool like) async {
+    final session = widget.session;
+    if (!_rating.add(comment.id)) return;
+    setState(() => _actionError = null);
+    try {
+      await session.rateComment(comment, like);
+    } catch (_) {
+      if (mounted && session == widget.session) {
+        setState(() => _actionError = '댓글 반응을 변경하지 못했습니다. 다시 시도해 주세요.');
+      }
+    } finally {
+      _rating.remove(comment.id);
+      if (mounted) setState(() {});
+    }
+  }
+
+  String _sortTitle(String title) {
+    final value = title.toLowerCase();
+    if (value.contains('newest') || value.contains('최신')) return '최신순';
+    if (value.contains('top') || value.contains('인기')) return '인기순';
+    return title;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final session = widget.session;
+    return Material(
+      key: const Key('video-comments-panel'),
+      color: theme.scaffoldBackgroundColor,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          SizedBox(
+            height: 16,
+            child: Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 46,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 16, right: 4),
+              child: Row(
+                children: [
+                  Text(
+                    '댓글',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (session.commentsCount case final count?) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      count,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  IconButton(
+                    tooltip: '댓글 안내',
+                    onPressed: () => ScaffoldMessenger.maybeOf(context)
+                        ?.showSnackBar(
+                          const SnackBar(
+                            content: Text('서로를 존중하는 댓글을 작성해 주세요.'),
+                          ),
+                        ),
+                    icon: const Icon(Icons.info_outline_rounded),
+                  ),
+                  IconButton(
+                    key: const Key('video-comments-close'),
+                    tooltip: '댓글 닫기',
+                    onPressed: widget.onClose,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (session.commentSort.isNotEmpty)
+            SizedBox(
+              height: 49,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                itemCount: session.commentSort.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final sort = session.commentSort[index];
+                  final selected = session.selectedCommentSort == null
+                      ? sort.selected
+                      : session.selectedCommentSort == sort.token;
+                  return ChoiceChip(
+                    key: ValueKey('video-comment-sort-$index'),
+                    label: Text(_sortTitle(sort.title)),
+                    selected: selected,
+                    showCheckmark: false,
+                    side: BorderSide.none,
+                    selectedColor: theme.colorScheme.onSurface,
+                    backgroundColor: theme.colorScheme.surfaceContainer,
+                    labelStyle: TextStyle(
+                      color: selected
+                          ? theme.colorScheme.surface
+                          : theme.colorScheme.onSurface,
+                    ),
+                    onSelected: session.loadingComments
+                        ? null
+                        : (_) {
+                            if (selected) return;
+                            _focus.unfocus();
+                            setState(() {
+                              _replyTo = null;
+                              _replyAuthor = null;
+                              _actionError = null;
+                            });
+                            unawaited(
+                              session.loadMoreComments(sortToken: sort.token),
+                            );
+                            if (_scroll.hasClients) _scroll.jumpTo(0);
+                          },
+                  );
+                },
+              ),
+            ),
+          Divider(
+            height: 1,
+            thickness: 0.5,
+            color: theme.colorScheme.outlineVariant,
+          ),
+          Expanded(
+            child: ListView.builder(
+              key: const Key('video-comments-list'),
+              controller: _scroll,
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              itemCount: session.comments.length + 1,
+              itemBuilder: (context, index) {
+                if (index == session.comments.length) return _footer();
+                final comment = session.comments[index];
+                final thread = session.replies[comment.id];
+                return Column(
+                  key: ValueKey('video-comment-${comment.id}'),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _commentRow(comment, root: comment),
+                    if (comment.repliesContinuation != null ||
+                        comment.replyCount.isNotEmpty ||
+                        thread != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 61, right: 12),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            key: ValueKey(
+                              'video-comment-replies-${comment.id}',
+                            ),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                            ),
+                            onPressed: () => session.toggleReplies(comment),
+                            icon: Icon(
+                              thread?.expanded == true
+                                  ? Icons.keyboard_arrow_up_rounded
+                                  : Icons.keyboard_arrow_down_rounded,
+                              size: 20,
+                            ),
+                            label: Text(
+                              thread?.expanded == true
+                                  ? '답글 접기'
+                                  : _replyCountLabel(comment.replyCount),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (thread?.expanded == true) ...[
+                      for (final reply in thread!.comments)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 48),
+                          child: _commentRow(
+                            reply,
+                            root: comment,
+                            isReply: true,
+                          ),
+                        ),
+                      if (thread.loading)
+                        const Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Center(
+                            child: SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
+                          ),
+                        ),
+                      if (thread.error != null ||
+                          thread.continuation != null && !thread.loading)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 64),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: () =>
+                                  unawaited(session.loadReplies(comment)),
+                              child: Text(
+                                thread.error != null
+                                    ? '답글을 불러오지 못했습니다. 다시 시도'
+                                    : '답글 더보기',
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                    const SizedBox(height: 10),
+                  ],
+                );
+              },
+            ),
+          ),
+          if (_actionError case final error?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+              child: Text(
+                error,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          _composer(),
+        ],
+      ),
+    );
+  }
+
+  String _replyCountLabel(String count) {
+    if (count.isEmpty) return '답글 보기';
+    if (RegExp(r'^\d[\d,.]*$').hasMatch(count)) return '답글 $count개';
+    if (count.contains('답글')) return count;
+    return '답글 $count';
+  }
+
+  Widget _footer() {
+    final session = widget.session;
+    if (session.loadingComments) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (session.commentsError != null) {
+      return Center(
+        child: TextButton(
+          onPressed: () => unawaited(session.loadMoreComments()),
+          child: const Text('댓글을 불러오지 못했습니다. 다시 시도'),
+        ),
+      );
+    }
+    if (session.comments.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: Text('표시할 댓글이 없습니다.')),
+      );
+    }
+    return const SizedBox(height: 12);
+  }
+
+  Widget _avatar(VideoComment comment, double size) => CircleAvatar(
+    radius: size / 2,
+    backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+    child: ClipOval(
+      child: comment.avatar?.isNotEmpty == true
+          ? Image.network(
+              comment.avatar!,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) =>
+                  Icon(Icons.person_outline_rounded, size: size * 0.65),
+            )
+          : Icon(Icons.person_outline_rounded, size: size * 0.65),
+    ),
+  );
+
+  Widget _commentRow(
+    VideoComment comment, {
+    required VideoComment root,
+    bool isReply = false,
+  }) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final busy = _rating.contains(comment.id);
+    final canLike =
+        !busy &&
+        (comment.liked ? comment.unlikeToken : comment.likeToken) != null;
+    final canDislike =
+        !busy &&
+        (comment.disliked ? comment.undislikeToken : comment.dislikeToken) !=
+            null;
+    final likes = comment.liked && comment.likesLiked.isNotEmpty
+        ? comment.likesLiked
+        : comment.likes;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: _avatar(comment, isReply ? 28 : 40),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (comment.pinned)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 5),
+                    child: Row(
+                      children: [
+                        Icon(Icons.push_pin_rounded, size: 13, color: muted),
+                        const SizedBox(width: 4),
+                        Text(
+                          '작성자가 고정함',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 5,
+                        runSpacing: 3,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: comment.byCreator
+                                  ? theme.colorScheme.onSurface
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: comment.byCreator ? 5 : 0,
+                                vertical: 1,
+                              ),
+                              child: Text(
+                                comment.author ?? '사용자',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: comment.byCreator
+                                      ? theme.colorScheme.surface
+                                      : muted,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (comment.verified)
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 12,
+                              color: muted,
+                            ),
+                          if (comment.published.isNotEmpty)
+                            Text(
+                              '· ${comment.published}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: muted,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    SizedBox.square(
+                      dimension: 28,
+                      child: PopupMenuButton<String>(
+                        tooltip: '댓글 메뉴',
+                        padding: EdgeInsets.zero,
+                        icon: const Icon(Icons.more_horiz_rounded, size: 20),
+                        onSelected: (value) {
+                          if (value == 'copy') {
+                            unawaited(
+                              Clipboard.setData(
+                                ClipboardData(text: comment.text),
+                              ),
+                            );
+                          }
+                          if (value == 'reply') {
+                            _beginReply(
+                              root,
+                              author: isReply ? comment.author : null,
+                            );
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(value: 'copy', child: Text('복사')),
+                          if (root.replyToken != null)
+                            const PopupMenuItem(
+                              value: 'reply',
+                              child: Text('답글 작성'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                VideoTimestampText(
+                  text: comment.text,
+                  onSeek: (position) =>
+                      unawaited(widget.session.seekTo(position)),
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+                ),
+                const SizedBox(height: 5),
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    _ratingButton(
+                      key: ValueKey('video-comment-like-${comment.id}'),
+                      tooltip: comment.liked ? '댓글 좋아요 취소' : '댓글 좋아요',
+                      icon: comment.liked
+                          ? Icons.thumb_up_alt_rounded
+                          : Icons.thumb_up_outlined,
+                      label: likes,
+                      selected: comment.liked,
+                      onTap: canLike
+                          ? () => unawaited(_rate(comment, true))
+                          : null,
+                    ),
+                    _ratingButton(
+                      key: ValueKey('video-comment-dislike-${comment.id}'),
+                      tooltip: comment.disliked ? '댓글 싫어요 취소' : '댓글 싫어요',
+                      icon: comment.disliked
+                          ? Icons.thumb_down_alt_rounded
+                          : Icons.thumb_down_outlined,
+                      selected: comment.disliked,
+                      onTap: canDislike
+                          ? () => unawaited(_rate(comment, false))
+                          : null,
+                    ),
+                    IconButton(
+                      tooltip: '답글 작성',
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 20,
+                      onPressed: root.replyToken == null
+                          ? null
+                          : () => _beginReply(
+                              root,
+                              author: isReply ? comment.author : null,
+                            ),
+                      icon: const Icon(Icons.chat_bubble_outline_rounded),
+                    ),
+                    if (comment.hearted)
+                      Icon(
+                        Icons.favorite_rounded,
+                        color: theme.colorScheme.primary,
+                        size: 15,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ratingButton({
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    String label = '',
+    bool selected = false,
+    required VoidCallback? onTap,
+  }) {
+    final theme = Theme.of(context);
+    return Tooltip(
+      message: tooltip,
+      child: TextButton.icon(
+        key: key,
+        onPressed: onTap,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          minimumSize: const Size(32, 36),
+          foregroundColor: selected
+              ? theme.colorScheme.primary
+              : theme.colorScheme.onSurface,
+          disabledForegroundColor: theme.colorScheme.onSurfaceVariant,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        icon: Icon(icon, size: 20),
+        label: label.isEmpty
+            ? const SizedBox.shrink()
+            : Text(label, style: theme.textTheme.bodySmall),
+      ),
+    );
+  }
+
+  Widget _composer() {
+    final session = widget.session;
+    final theme = Theme.of(context);
+    final enabled =
+        (_replyTo?.replyToken ?? session.createCommentToken) != null;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_replyTo != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${_replyAuthor ?? '사용자'}님에게 답글',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '답글 작성 취소',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    onPressed: () => setState(() {
+                      _replyTo = null;
+                      _replyAuthor = null;
+                      session.commentReplyTo = null;
+                      session.commentReplyAuthor = null;
+                    }),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('video-comment-composer'),
+                    controller: _text,
+                    focusNode: _focus,
+                    enabled: enabled && !session.sendingComment,
+                    minLines: 1,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      hintText: enabled
+                          ? session.composerPlaceholder
+                          : '댓글을 작성할 수 없습니다.',
+                      filled: true,
+                      fillColor: theme.colorScheme.surfaceContainer,
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 12,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                session.sendingComment
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    : IconButton(
+                        key: const Key('video-comment-send'),
+                        tooltip: '댓글 게시',
+                        onPressed: enabled && _text.text.trim().isNotEmpty
+                            ? () => unawaited(_send())
+                            : null,
+                        icon: const Icon(Icons.send_rounded),
+                      ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

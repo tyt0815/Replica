@@ -1,0 +1,210 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:replica/core/replica_music_core.dart';
+import 'package:replica/models/library_models.dart';
+import 'package:replica/ui/video_player_controls.dart';
+import 'package:replica/ui/video_watch_session.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('io.replicamedia.replica/inline-video/71');
+
+  Future<({VideoWatchSession session, List<MethodCall> calls})>
+  createSession() async {
+    final calls = <MethodCall>[];
+    final state = <String, dynamic>{
+      'playing': true,
+      'positionMs': 5000,
+      'durationMs': 30000,
+      'bufferedPositionMs': 20000,
+      'seekable': true,
+      'buffering': false,
+      'speed': 1.0,
+      'quality': 'auto',
+      'actualQuality': 'hd1080',
+      'qualities': [
+        {'id': 'auto', 'label': '자동'},
+        {'id': 'hd1080', 'label': '1080p'},
+        {'id': 'hd2160', 'label': '2160p'},
+        {'id': 'highres', 'label': '8K'},
+      ],
+      'captionsEnabled': false,
+      'captionTracks': [
+        {'id': '.ko', 'label': '한국어', 'languageCode': 'ko', 'automatic': false},
+        {'id': 'a.en', 'label': '영어', 'languageCode': 'en', 'automatic': true},
+      ],
+    };
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          calls.add(call);
+          final arguments = call.arguments as Map<dynamic, dynamic>?;
+          switch (call.method) {
+            case 'setSpeed':
+              state['speed'] = arguments!['speed'];
+            case 'setQuality':
+              state['quality'] = arguments!['quality'];
+            case 'setCaption':
+              state['captionId'] = arguments!['id'];
+              state['captionsEnabled'] = arguments['id'] != null;
+            case 'seek':
+              state['positionMs'] = arguments!['positionMs'];
+          }
+          return state;
+        });
+    final session = VideoWatchSession(
+      NativeReplicaMusicCore.openOrFallback(),
+      const TrackItem(
+        id: 'video123456',
+        title: 'Sample',
+        artist: 'Channel',
+        duration: '0:30',
+        coverColor: Colors.red,
+      ),
+      onPlaying: () {},
+    )..bindPlayer(71);
+    await Future<void>.delayed(Duration.zero);
+    return (session: session, calls: calls);
+  }
+
+  Widget viewport(
+    VideoWatchSession session, {
+    bool fullscreen = false,
+    VoidCallback? onFullscreen,
+  }) => MaterialApp(
+    home: Scaffold(
+      body: Center(
+        child: SizedBox(
+          width: 360,
+          height: 203,
+          child: VideoPlayerViewport(
+            session: session,
+            surface: const ColoredBox(color: Colors.black),
+            fullscreen: fullscreen,
+            onFullscreen: onFullscreen ?? () {},
+            onSwipeDown: () {},
+          ),
+        ),
+      ),
+    ),
+  );
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
+  });
+
+  testWidgets(
+    'Hold speed restores the selected speed on release, cancellation and removal',
+    (tester) async {
+      final fixture = await tester.runAsync(createSession);
+      final session = fixture!.session;
+      addTearDown(session.dispose);
+      await session.setSpeed(1.5);
+      await tester.pumpWidget(viewport(session));
+      final surface = find.byKey(const Key('video-surface-tap'));
+      final press = await tester.startGesture(tester.getCenter(surface));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(session.speed, 2);
+      expect(find.text('2배속'), findsOneWidget);
+      await press.up();
+      await tester.pump();
+      expect(session.speed, 1.5);
+      expect(find.text('2배속'), findsNothing);
+      expect(
+        fixture.calls
+            .where((call) => call.method == 'setSpeed')
+            .map((call) => (call.arguments as Map)['speed']),
+        [1.5, 2.0, 1.5],
+      );
+      final cancel = await tester.startGesture(tester.getCenter(surface));
+      await tester.pump(const Duration(milliseconds: 600));
+      await cancel.cancel();
+      await tester.pump();
+      expect(session.speed, 1.5);
+      final remove = await tester.startGesture(tester.getCenter(surface));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await remove.cancel();
+      await tester.pump();
+      expect(session.speed, 1.5);
+      final temporary = fixture.calls
+          .where((call) => call.method == 'setSpeed')
+          .skip(1);
+      expect(
+        temporary.every((call) => (call.arguments as Map)['temporary'] == true),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets(
+    'Video settings use available qualities, speed and caption languages',
+    (tester) async {
+      final fixture = await tester.runAsync(createSession);
+      final session = fixture!.session;
+      addTearDown(session.dispose);
+      session.chapters = [
+        (title: '인트로', startMs: 0),
+        (title: '본편', startMs: 10000),
+      ];
+      await tester.pumpWidget(viewport(session));
+      await tester.tap(find.byKey(const Key('video-surface-tap')));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      expect(find.text('0:05 / 0:30'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('video-autoplay-toggle')));
+      expect(session.autoplay, isFalse);
+      await tester.tap(find.byKey(const Key('video-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('화질'));
+      await tester.pumpAndSettle();
+      expect(find.text('2160p'), findsOneWidget);
+      expect(find.text('8K'), findsNothing);
+      await tester.tap(find.text('2160p'));
+      await tester.pumpAndSettle();
+      expect(session.quality, 'hd2160');
+      await tester.tap(find.byKey(const Key('video-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('재생 속도'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('1.5x'));
+      await tester.pumpAndSettle();
+      expect(session.speed, 1.5);
+      await tester.tap(find.byKey(const Key('video-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('자막'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('한국어'));
+      await tester.pumpAndSettle();
+      expect(session.captionId, '.ko');
+      await tester.tap(find.byKey(const Key('video-chapters')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('본편'));
+      await tester.pumpAndSettle();
+      expect(session.positionMs, 10000);
+    },
+  );
+
+  testWidgets('Vertical gestures enter and leave fullscreen', (tester) async {
+    final fixture = await tester.runAsync(createSession);
+    final session = fixture!.session;
+    addTearDown(session.dispose);
+    var changes = 0;
+    await tester.pumpWidget(viewport(session, onFullscreen: () => changes++));
+    await tester.drag(
+      find.byKey(const Key('video-surface-tap')),
+      const Offset(0, -65),
+    );
+    expect(changes, 1);
+    await tester.pumpWidget(
+      viewport(session, fullscreen: true, onFullscreen: () => changes++),
+    );
+    await tester.drag(
+      find.byKey(const Key('video-surface-tap')),
+      const Offset(0, 65),
+    );
+    expect(changes, 2);
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+}

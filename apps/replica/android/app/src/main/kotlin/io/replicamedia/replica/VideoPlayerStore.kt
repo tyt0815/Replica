@@ -4,9 +4,11 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import io.ymusic.player.PlaybackState
+import io.ymusic.player.PlaybackConfig
 import io.ymusic.player.mse.MsePlayer
 
 internal class VideoPlayerStore(private val create: () -> MsePlayer) {
+    var playbackConfig = PlaybackConfig(audioOnly = false)
     private val main = Handler(Looper.getMainLooper())
     private var player: MsePlayer? = null
     private var owner: Any? = null

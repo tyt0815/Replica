@@ -803,13 +803,15 @@ void main() {
     expect(formatVideoMetadata('2025-02-06T11:59:57Z', now: now), '3초 전');
     expect(formatVideoMetadata('2025-02-06T11:57:31Z', now: now), '2분 전');
     expect(formatVideoMetadata('2025 Feb 3', now: now), '3일 전');
+    expect(formatVideoMetadata('2024-02-06', now: now), '1년 전');
+    expect(formatVideoMetadata('2024-11-06', now: now), '3개월 전');
     expect(formatVideoMetadata('2 hours ago', now: now), '2시간 전');
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.13.1 and enforces .rm rules', () {
+  test('Backend bridge returns 0.14.0 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.13.1');
+    expect(core.coreVersion, '0.14.0');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -2009,7 +2011,10 @@ void main() {
       expect(pane, findsOneWidget);
       expect(handler.playbackState.value.playing, isFalse);
       expect(engine.loadedPaths.single, contains('track-1.m4a'));
-      expect(find.textContaining('@sample'), findsOneWidget);
+      expect(
+        find.descendant(of: pane, matching: find.text('Artist')),
+        findsWidgets,
+      );
       expect(find.textContaining('조회수 1.2만'), findsOneWidget);
       expect(find.textContaining('2일 전'), findsOneWidget);
       final zone = find.byKey(const Key('video-surface-tap'));
@@ -2049,6 +2054,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('영상 재생'), findsNothing);
       await tester.tap(zone);
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       expect(find.byTooltip('영상 재생'), findsOneWidget);
       await tester.tap(find.byTooltip('전체화면'));
@@ -2056,6 +2062,7 @@ void main() {
       expect(find.byKey(const Key('fullscreen-video')), findsOneWidget);
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
       await tester.tap(zone);
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('전체화면 닫기'));
       await tester.pumpAndSettle();
@@ -2069,16 +2076,47 @@ void main() {
       await tester.tap(detailButton);
       await tester.pumpAndSettle();
       expect(find.text('Sample description #example'), findsOneWidget);
-      await tester.tap(find.text('닫기'));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(pane, findsOneWidget);
+      expect(find.byKey(const Key('video-description-panel')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('video-comments-open')));
+      await tester.pumpAndSettle();
+      for (final size in [
+        const Size(840, 360),
+        const Size(710, 840),
+        const Size(840, 710),
+        const Size(360, 840),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('video-comments-panel')), findsOneWidget);
+        if (size == const Size(840, 360)) {
+          expect(
+            find.byKey(const Key('video-panel-side-by-side')),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .getSize(find.byKey(const Key('video-comments-panel')))
+                .height,
+            greaterThan(300),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      }
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('좋아요'));
       await tester.tap(find.text('구독'));
       await tester.pumpAndSettle();
       expect(core.videoActions, ['rate_video', 'subscribe_video_channel']);
-      expect(find.text('구독 중'), findsOneWidget);
+      expect(find.text('구독 해제'), findsOneWidget);
 
       await tester.tap(zone);
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       await tester.dragFrom(tester.getCenter(zone), const Offset(0, 110));
       await tester.pumpAndSettle();
@@ -2156,7 +2194,10 @@ void main() {
       expect(pane, findsOneWidget);
       expect(music, findsOneWidget);
 
-      await tester.tap(find.byTooltip('영상 작게 보기'));
+      await tester.tap(zone);
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('PiP로 내리기'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('PiP 닫기'));
       await tester.pumpAndSettle();

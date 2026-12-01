@@ -10,14 +10,19 @@ import io.ymusic.dynamicengine.yt.YtPlaylistTarget
 import io.ymusic.dynamicengine.yt.YtVideoDetails
 import io.ymusic.dynamicengine.yt.addToPlaylist
 import io.ymusic.dynamicengine.yt.createPlaylist
+import io.ymusic.dynamicengine.yt.createComment
+import io.ymusic.dynamicengine.yt.commentAction
+import io.ymusic.dynamicengine.yt.editComment
 import io.ymusic.dynamicengine.yt.extractAccountLibrary
 import io.ymusic.dynamicengine.yt.extractChannelDetail
 import io.ymusic.dynamicengine.yt.extractComments
 import io.ymusic.dynamicengine.yt.extractHomeFeed
 import io.ymusic.dynamicengine.yt.extractPlaylistDetail
 import io.ymusic.dynamicengine.yt.extractTrendingMusicFeed
+import io.ymusic.dynamicengine.yt.playlistTargets
 import io.ymusic.dynamicengine.yt.extractVideoDetails
 import io.ymusic.dynamicengine.yt.rateVideo
+import io.ymusic.dynamicengine.yt.replyToComment
 import io.ymusic.dynamicengine.yt.removeFromPlaylist
 import io.ymusic.dynamicengine.yt.search
 import io.ymusic.dynamicengine.yt.subscribeChannel
@@ -175,6 +180,19 @@ class ReplicaBackend(
 
     private suspend fun dispatch(op: String, req: JsonObject): JsonObject = when (op) {
         "search" -> handleSearch(req)
+        "video_playlist_targets" -> {
+            require(cookieProvider().isNotBlank()) { "YouTube 로그인이 필요합니다." }
+            val targets = engineManager.playlistTargets(req.getValue("video_id").jsonPrimitive.content)
+            buildJsonObject {
+                put("playlists", buildJsonArray {
+                    for (target in targets) add(buildJsonObject {
+                        put("id", target.playlistId)
+                        put("title", target.title)
+                        put("contains_video", target.containsVideo)
+                    })
+                })
+            }
+        }
         "popular_music" -> musicFeedJson(engineManager.extractTrendingMusicFeed(
             refresh = req["refresh"]?.jsonPrimitive?.boolean == true,
         ))
@@ -225,6 +243,26 @@ class ReplicaBackend(
         "video_details" -> videoDetails(req.getValue("video_id").jsonPrimitive.content)
         "related_videos" -> relatedVideos(req.getValue("video_id").jsonPrimitive.content)
         "video_comments" -> videoComments(req.getValue("continuation").jsonPrimitive.content)
+        "video_comment_create" -> {
+            require(cookieProvider().isNotBlank()) { "댓글을 작성하려면 YouTube 로그인이 필요합니다." }
+            val comment = engineManager.createComment(commentToken(req), commentText(req))
+            buildJsonObject { put("comment", VideoWatchData.comment(comment)) }
+        }
+        "video_comment_reply" -> {
+            require(cookieProvider().isNotBlank()) { "답글을 작성하려면 YouTube 로그인이 필요합니다." }
+            val comment = engineManager.replyToComment(commentToken(req), commentText(req))
+            buildJsonObject { put("comment", VideoWatchData.comment(comment)) }
+        }
+        "video_comment_action" -> {
+            require(cookieProvider().isNotBlank()) { "댓글을 변경하려면 YouTube 로그인이 필요합니다." }
+            engineManager.commentAction(commentToken(req))
+            buildJsonObject {}
+        }
+        "video_comment_edit" -> {
+            require(cookieProvider().isNotBlank()) { "댓글을 수정하려면 YouTube 로그인이 필요합니다." }
+            engineManager.editComment(commentToken(req), commentText(req))
+            buildJsonObject {}
+        }
         "video_channel" -> videoChannel(req.getValue("url").jsonPrimitive.content)
         "rate_video" -> {
             val status = req.getValue("status").jsonPrimitive.content
@@ -327,25 +365,7 @@ class ReplicaBackend(
 
     private suspend fun videoDetails(videoId: String): JsonObject {
         val details = engineManager.extractVideoDetails(videoId)
-        return buildJsonObject {
-            details.title?.let { put("title", it) }
-            details.channelTitle?.let { put("channel_title", it) }
-            details.channelUrl?.let { put("channel_url", it) }
-            details.channelThumbs.lastOrNull()?.let { put("avatar", it.url) }
-            details.likeCount?.let { put("like_count", it) }
-            details.likeCountLiked?.let { put("like_count_liked", it) }
-            put("like_status", details.likeStatus)
-            put("rate_tokens", JsonObject(details.rateTokens.mapValues { JsonPrimitive(it.value) }))
-            details.description?.let { put("description", it) }
-            details.commentsCount?.let { put("comments_count", it) }
-            details.commentsContinuation?.let { put("comments_continuation", it) }
-            put("facts", buildJsonArray {
-                for (fact in details.factoids) add(buildJsonObject {
-                    put("value", fact.value)
-                    put("label", fact.label)
-                })
-            })
-        }
+        return VideoWatchData.details(details)
     }
 
     private suspend fun videoChannel(url: String): JsonObject {
@@ -353,9 +373,12 @@ class ReplicaBackend(
         val avatar = header?.thumbs?.lastOrNull()?.url?.takeIf { it.isNotBlank() }
         if (avatar != null) channelAvatarCache[url] = avatar
         return buildJsonObject {
+            header?.title?.let { put("title", it) }
             header?.channelId?.let { put("id", it) }
             header?.subscribed?.let { put("subscribed", it) }
             header?.subtitleLine1?.takeIf { it.startsWith("@") }?.let { put("handle", it) }
+            header?.subtitleLine1?.let { put("subtitle", it) }
+            header?.subtitleLine2?.let { put("subtitle2", it) }
             avatar?.let { put("avatar", it) }
         }
     }
@@ -366,18 +389,18 @@ class ReplicaBackend(
 
     private suspend fun videoComments(continuation: String): JsonObject {
         val page = engineManager.extractComments(continuation)
-        return buildJsonObject {
-            page.countText?.let { put("count", it) }
-            page.continuation?.let { put("continuation", it) }
-            put("comments", buildJsonArray {
-                for (comment in page.comments) add(buildJsonObject {
-                    put("text", comment.text)
-                    comment.author?.let { put("author", it) }
-                    comment.authorThumbs.lastOrNull()?.let { put("avatar", it.url) }
-                })
-            })
-        }
+        return VideoWatchData.comments(page)
     }
+
+    private fun commentToken(req: JsonObject): String =
+        req.getValue("token").jsonPrimitive.content.also {
+            require(it.isNotBlank()) { "댓글 작업 토큰이 필요합니다." }
+        }
+
+    private fun commentText(req: JsonObject): String =
+        req.getValue("text").jsonPrimitive.content.also {
+            require(it.isNotBlank()) { "댓글 내용을 입력하세요." }
+        }
 
     private suspend fun relatedVideos(videoId: String): JsonObject {
         val page = engineManager.watchNext(videoId)

@@ -1643,11 +1643,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     FocusManager.instance.primaryFocus?.unfocus();
     if (_video?.track.id != track.id) {
+      final autoplay = _video?.autoplay ?? true;
       _video?.dispose();
       late final VideoWatchSession video;
       video = VideoWatchSession(
         widget.core,
         track,
+        autoplay: autoplay,
+        onEnded: () {
+          if (!mounted || !identical(_video, video) || !video.autoplay) return;
+          final next = video.related.firstOrNull;
+          if (next != null) _openSearchVideo(next.track);
+        },
         onPlaying: () {
           if (!mounted || !identical(_video, video)) return;
           unawaited(_playback.pauseForVideo());
@@ -1750,68 +1757,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
-  Future<void> _showVideoDetails(VideoWatchSession video) =>
-      _showPaneDialog<void>(
-        fromNowPlaying: true,
-        builder: (context) => _ReplicaAlertDialog(
-          title: Text(video.displayTitle),
-          content: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(video.displayChannel),
-              if (video.facts.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(video.facts.join(' · ')),
-              ],
-              if (video.description case final description?) ...[
-                const SizedBox(height: 12),
-                SelectableText(description),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('닫기'),
-            ),
-          ],
-        ),
-      );
-
-  Future<void> _showVideoComments(VideoWatchSession video) =>
-      _showPaneDialog<void>(
-        fromNowPlaying: true,
-        builder: (context) => ListenableBuilder(
-          listenable: video,
-          builder: (context, _) => _ReplicaAlertDialog(
-            title: Text(['댓글', ?video.commentsCount].join(' ')),
-            content: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final comment in video.comments)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 16),
-                    child: VideoCommentRow(comment: comment),
-                  ),
-                if (video.loadingComments)
-                  const Center(child: CircularProgressIndicator())
-                else if (video.commentsContinuation != null)
-                  TextButton(
-                    onPressed: video.loadMoreComments,
-                    child: const Text('댓글 더 보기'),
-                  ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('닫기'),
-              ),
-            ],
-          ),
-        ),
-      );
-
   Future<void> _showVideoMenu(VideoWatchSession video) async {
     final action = await _showPaneDialog<String>(
       fromNowPlaying: true,
@@ -1844,6 +1789,117 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
+  Future<void> _showSaveVideo(VideoWatchSession video) async {
+    final generation = _sessionGeneration;
+    if (_webSession == null) {
+      _showSnack('YouTube 로그인 후 재생목록에 저장할 수 있습니다.');
+      return;
+    }
+    try {
+      final data = await widget.core.invoke({
+        'op': 'video_playlist_targets',
+        'video_id': video.track.id,
+        'session': _webSession,
+      });
+      if (!mounted ||
+          !identical(_video, video) ||
+          generation != _sessionGeneration) {
+        return;
+      }
+      final targets = VideoWatchSession.rows(data['playlists']).toList();
+      final selected = <String>{};
+      final confirmed = await showModalBottomSheet<bool>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        constraints: const BoxConstraints(maxWidth: 480),
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) => SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .65,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Text(
+                      '재생목록에 저장',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 18,
+                      ),
+                    ),
+                  ),
+                  if (targets.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('저장할 수 있는 재생목록이 없습니다.'),
+                    ),
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final target in targets)
+                          CheckboxListTile(
+                            title: Text('${target['title'] ?? ''}'),
+                            subtitle: target['contains_video'] == true
+                                ? const Text('이미 저장됨')
+                                : null,
+                            value:
+                                target['contains_video'] == true ||
+                                selected.contains(target['id']),
+                            onChanged: target['contains_video'] == true
+                                ? null
+                                : (value) => update(() {
+                                    final id = target['id'] as String;
+                                    if (value == true) {
+                                      selected.add(id);
+                                    } else {
+                                      selected.remove(id);
+                                    }
+                                  }),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: FilledButton(
+                      onPressed: selected.isEmpty
+                          ? null
+                          : () => Navigator.pop(context, true),
+                      child: const Text('저장'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      if (confirmed != true ||
+          !mounted ||
+          _webSession == null ||
+          generation != _sessionGeneration) {
+        return;
+      }
+      for (final playlistId in selected) {
+        if (generation != _sessionGeneration) return;
+        await widget.core.invoke({
+          'op': 'add_to_playlist',
+          'playlist_id': playlistId,
+          'video_id': video.track.id,
+          'session': _webSession,
+        });
+      }
+      if (mounted) _showSnack('재생목록에 저장했습니다.');
+    } catch (_) {
+      if (mounted) _showSnack('재생목록에 저장하지 못했습니다.');
+    }
+  }
+
   Widget _buildVideoWindow(BuildContext context, VideoWatchSession video) =>
       _playbackTurn(
         VideoWatchPane(
@@ -1856,8 +1912,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           onShare: () =>
               unawaited(_videoAction(() => _adapters.shareVideoUrl(video.url))),
           onMenu: () => unawaited(_showVideoMenu(video)),
-          onDetails: () => unawaited(_showVideoDetails(video)),
-          onComments: () => unawaited(_showVideoComments(video)),
+          onSave: () => unawaited(_showSaveVideo(video)),
           onSelectVideo: _openSearchVideo,
           onRate: (status) => unawaited(_videoAction(() => video.rate(status))),
           onSubscribe: () => unawaited(_videoAction(video.toggleSubscription)),
@@ -4117,6 +4172,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               }
               if (_videoFullscreen) {
                 _setVideoFullscreen(false);
+              } else if (showVideoWindow && video.dismissPanel != null) {
+                video.dismissPanel!();
               } else if (!isSplitMode && showVideoWindow) {
                 _minimizeVideoWindow();
               } else if (!isSplitMode && _isNowPlayingOpen) {
@@ -4374,6 +4431,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                   session: video,
                                 ),
                                 fullscreen: true,
+                                onMinimize: _minimizeVideoWindow,
+                                onNext: () {
+                                  final next = video.related.firstOrNull;
+                                  if (next != null) {
+                                    _openSearchVideo(next.track);
+                                  }
+                                },
                                 onSwipeDown: () => _setVideoFullscreen(false),
                                 onFullscreen: () => _setVideoFullscreen(false),
                               ),

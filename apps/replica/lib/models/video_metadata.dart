@@ -55,7 +55,7 @@ String formatVideoMetadata(
           DateTime.utc(date.time.year, date.time.month, date.time.day),
         )
         .inDays;
-    return days == 0 ? '오늘' : '$days일 전';
+    return days == 0 ? '오늘' : formatVideoAge(Duration(days: days));
   }
   return formatVideoAge(now.difference(date.time));
 }
@@ -72,11 +72,16 @@ String formatVideoViews(int views) {
 }
 
 String formatVideoAge(Duration age) {
+  if (age.inDays >= 365) return '${age.inDays ~/ 365}년 전';
+  if (age.inDays >= 30) return '${age.inDays ~/ 30}개월 전';
   if (age.inDays > 0) return '${age.inDays}일 전';
   if (age.inHours > 0) return '${age.inHours}시간 전';
   if (age.inMinutes > 0) return '${age.inMinutes}분 전';
   return '${age.inSeconds.clamp(0, 59)}초 전';
 }
+
+DateTime? parseVideoPublicationDate(String text) =>
+    _parsePublication(text.trim())?.time;
 
 ({DateTime time, bool dateOnly})? _parsePublication(String text) {
   final numeric = RegExp(

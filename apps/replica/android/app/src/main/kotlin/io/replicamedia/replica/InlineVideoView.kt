@@ -22,6 +22,7 @@ import io.ymusic.mse.MseVideoSurface
 import io.ymusic.player.PlayableItem
 import io.ymusic.player.PlaybackConfig
 import io.ymusic.player.PlaybackState
+import io.ymusic.player.VideoQualityState
 import io.ymusic.player.isPlaying
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,9 @@ internal class InlineVideoView(
     private val openedAt = SystemClock.elapsedRealtime()
     private var framesAtLoad = Int.MAX_VALUE
     private var firstFrameReported = false
+    private var endedReported = false
+    private var config = players.playbackConfig
+    private var settingSequence = maxOf(config.preferVideoQuality.second, config.preferCaptionLanguage.second)
 
     private val textureView = TextureView(context).apply {
         isOpaque = true
@@ -123,9 +127,54 @@ internal class InlineVideoView(
                         result.success(null)
                     }
                     "seek" -> {
-                        val ms = (call.argument<Number>("positionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
-                        msePlayer.seekTo(ms)
+                        val progress = msePlayer.progress.value
+                        if (progress.seekable) {
+                            val requested = (call.argument<Number>("positionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+                            val ms = if (progress.durationMs > 0L) requested.coerceAtMost(progress.durationMs) else requested
+                            msePlayer.seekTo(progress.mediaSeekMs(ms))
+                        }
                         result.success(null)
+                    }
+                    "state" -> result.success(playerState())
+                    "setSpeed" -> {
+                        val speed = call.argument<Number>("speed")?.toFloat()
+                        if (speed == null || !speed.isFinite() || speed !in 0.25f..2f) {
+                            result.error("invalid_speed", "재생 속도는 0.25배에서 2배 사이여야 합니다.", null)
+                        } else {
+                            applyConfig(config.copy(speed = speed), persist = call.argument<Boolean>("temporary") != true)
+                            result.success(playerState())
+                        }
+                    }
+                    "setQuality" -> {
+                        val quality = call.argument<String>("quality").orEmpty()
+                        if (quality != VideoQualityState.AUTO && qualityOptions().none { it.quality == quality }) {
+                            result.error("unavailable_quality", "이 영상에서 지원하지 않는 화질입니다.", null)
+                        } else {
+                            applyConfig(config.copy(preferVideoQuality = quality to ++settingSequence))
+                            result.success(playerState())
+                        }
+                    }
+                    "setCaption" -> {
+                        val id = call.argument<String>("id")
+                        val track = msePlayer.captions.value.tracks.firstOrNull { it.id == id || it.languageCode == id }
+                        if (id != null && track == null) {
+                            result.error("unavailable_caption", "이 영상에서 지원하지 않는 자막입니다.", null)
+                        } else {
+                            applyConfig(if (track == null) config.copy(captionVisible = false) else config.copy(
+                                captionVisible = true,
+                                preferCaptionLanguage = track.id to ++settingSequence,
+                            ))
+                            result.success(playerState())
+                        }
+                    }
+                    "setCaptionsEnabled" -> {
+                        val enabled = call.argument<Boolean>("enabled") == true
+                        if (enabled && msePlayer.captions.value.tracks.isEmpty()) {
+                            result.error("unavailable_caption", "이 영상에는 사용할 수 있는 자막이 없습니다.", null)
+                        } else {
+                            applyConfig(config.copy(captionVisible = enabled))
+                            result.success(playerState())
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -137,10 +186,18 @@ internal class InlineVideoView(
                 if (disposed || !players.owns(this@InlineVideoView)) return@collect
                 val error = (status.state as? PlaybackState.Error)?.error
                 if (error != null) android.util.Log.e("ReplicaVideo", "${error.code}: ${error.message}", error.cause)
-                val next = status.state.isPlaying()
+                val ended = (status.state as? PlaybackState.Prepared)?.ended == true
+                val next = status.state.isPlaying() && !ended
                 if (next != playing) {
                     playing = next
                     channel.invokeMethod("playback", playing)
+                }
+                emitState()
+                if (ended && !endedReported) {
+                    endedReported = true
+                    channel.invokeMethod("ended", null)
+                } else if (!ended) {
+                    endedReported = false
                 }
                 val size = status.videoSize
                 if (size != null && size.width > 0 && size.height > 0) {
@@ -153,6 +210,11 @@ internal class InlineVideoView(
             }
         }
 
+        scope.launch { msePlayer.progress.collect { emitState() } }
+        scope.launch { msePlayer.videoQuality.collect { emitState() } }
+        scope.launch { msePlayer.captions.collect { emitState() } }
+        scope.launch { msePlayer.captionLines.collect { emitState() } }
+
         scope.launch {
             msePlayer.status.first { it.state.readyToLoad }
             if (disposed || !players.owns(this@InlineVideoView)) return@launch
@@ -162,9 +224,56 @@ internal class InlineVideoView(
                 source = PlayableItem.YtMedia(videoId = videoId),
                 startPositionMs = 0L,
                 playWhenReady = true,
-                config = PlaybackConfig(audioOnly = false),
+                config = config,
             )
         }
+    }
+
+    private fun qualityOptions() = msePlayer.videoQuality.value.options.filter {
+        it.quality != VideoQualityState.AUDIO_ONLY &&
+            (VideoQualityState.heightForQuality(it.quality)?.let { height -> height <= 2160 } ?: true)
+    }
+
+    private fun applyConfig(next: PlaybackConfig, persist: Boolean = true) {
+        config = next
+        if (persist) players.playbackConfig = next
+        msePlayer.setConfig(next)
+        emitState()
+    }
+
+    private fun emitState() {
+        if (!disposed && players.owns(this)) channel.invokeMethod("state", playerState())
+    }
+
+    private fun playerState(): Map<String, Any?> {
+        val status = msePlayer.status.value
+        val progress = msePlayer.progress.value
+        val quality = msePlayer.videoQuality.value
+        val captions = msePlayer.captions.value
+        val prepared = status.state as? PlaybackState.Prepared
+        return mapOf(
+            "playing" to (status.state.isPlaying() && prepared?.ended != true),
+            "positionMs" to progress.positionMs,
+            "durationMs" to progress.durationMs.coerceAtLeast(0L),
+            "bufferedPositionMs" to progress.bufferedPositionMs,
+            "seekable" to progress.seekable,
+            "buffering" to (prepared?.buffering ?: (status.state !is PlaybackState.Error && !firstFrameReported)),
+            "ended" to (prepared?.ended == true),
+            "speed" to config.speed.toDouble(),
+            "quality" to config.preferVideoQuality.first,
+            "actualQuality" to quality.actualQuality,
+            "qualities" to qualityOptions().map { mapOf("id" to it.quality, "label" to it.label) },
+            "captionsEnabled" to (config.captionVisible && captions.tracks.isNotEmpty()),
+            "captionId" to captions.selectedLanguage,
+            "captionTracks" to captions.tracks.map { mapOf(
+                "id" to it.id,
+                "languageCode" to it.languageCode,
+                "label" to it.displayName,
+                "automatic" to (it.kind == "asr"),
+            ) },
+            "captionLines" to msePlayer.captionLines.value.map { mapOf("id" to it.id, "text" to it.text) },
+            "error" to status.error?.message,
+        )
     }
 
     private fun reportViewport(width: Int, height: Int) {
