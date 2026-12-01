@@ -10,7 +10,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const channel = MethodChannel('io.replicamedia.replica/inline-video/71');
 
-  Future<({VideoWatchSession session, List<MethodCall> calls})>
+  Future<
+    ({
+      VideoWatchSession session,
+      List<MethodCall> calls,
+      Map<String, dynamic> state,
+    })
+  >
   createSession() async {
     final calls = <MethodCall>[];
     final state = <String, dynamic>{
@@ -64,7 +70,7 @@ void main() {
       onPlaying: () {},
     )..bindPlayer(71);
     await Future<void>.delayed(Duration.zero);
-    return (session: session, calls: calls);
+    return (session: session, calls: calls, state: state);
   }
 
   Widget viewport(
@@ -93,6 +99,41 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
   });
+
+  for (final fullscreen in [false, true]) {
+    testWidgets(
+      'Paused video always shows controls (fullscreen: $fullscreen)',
+      (tester) async {
+        final fixture = await tester.runAsync(createSession);
+        final session = fixture!.session;
+        addTearDown(session.dispose);
+        fixture.state['playing'] = false;
+        session.updatePlaybackState({'playing': false});
+        await tester.pumpWidget(viewport(session, fullscreen: fullscreen));
+        await tester.pump(const Duration(seconds: 4));
+        expect(find.byTooltip('영상 재생'), findsOneWidget);
+        await tester.tapAt(
+          tester
+                  .getRect(find.byKey(const Key('video-surface-tap')))
+                  .centerLeft +
+              const Offset(48, 0),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byTooltip('영상 재생'), findsOneWidget);
+        fixture.state['playing'] = true;
+        session.updatePlaybackState({'playing': true});
+        await tester.pump();
+        expect(find.byTooltip('영상 일시정지'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('영상 일시정지'), findsNothing);
+        fixture.state['playing'] = false;
+        session.updatePlaybackState({'playing': false});
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('영상 재생'), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets(
     'Hidden controls keep seeking available without a visible thumb',

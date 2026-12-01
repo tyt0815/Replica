@@ -221,6 +221,15 @@ class PlatformAdapters {
     }
   }
 
+  Future<void> openShortsExperiment(String videoId) async {
+    if (!Platform.isAndroid) {
+      throw UnsupportedError('쇼츠 재생 검증은 Android에서 지원합니다.');
+    }
+    await accountChannel.invokeMethod<void>('openShortsExperiment', {
+      'videoId': videoId,
+    });
+  }
+
   bool get supportsInlineVideo => Platform.isAndroid;
 
   Future<void> setVideoFullscreen(bool enabled) async {

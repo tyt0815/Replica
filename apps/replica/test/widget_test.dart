@@ -10,6 +10,7 @@ import 'package:replica/models/library_models.dart';
 import 'package:replica/models/video_metadata.dart';
 import 'package:replica/playback/replica_audio_handler.dart';
 import 'package:replica/ui/replica_music_app.dart';
+import 'package:replica/ui/player_circle_button.dart';
 import 'package:replica/ui/video_watch_pane.dart';
 
 class _DelayedStartupAdapters extends _FakeMediaAdapters {
@@ -264,6 +265,103 @@ class _FakeUpdateCore implements ReplicaMusicCoreBridge {
 }
 
 void main() {
+  testWidgets(
+    'Home pull-to-refresh keeps the feed and uses one loading indicator',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      final core = _FakeVideoFeedCore();
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          core: core,
+          adapters: _FakeMediaAdapters(),
+          audioEngine: _FakeAudioEngine(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.home_outlined));
+      await tester.pumpAndSettle();
+      final list = find.byKey(const Key('home-video-feed'));
+      core.pendingHomeRefresh = Completer<Map<String, dynamic>>();
+      final refresh = tester
+          .state<RefreshIndicatorState>(
+            find.ancestor(of: list, matching: find.byType(RefreshIndicator)),
+          )
+          .show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      expect(
+        find.descendant(
+          of: list,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('video-card-home0000001')),
+        findsOneWidget,
+      );
+      core.pendingHomeRefresh!.complete({
+        'tracks': [
+          {'video_id': 'home0000099', 'title': '새 홈 영상', 'artist': '채널'},
+        ],
+      });
+      await tester.pumpAndSettle();
+      await refresh;
+      expect(
+        find.byKey(const ValueKey('video-card-home0000001')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('video-card-home0000099')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('Main tabs display pull-to-refresh below their headers', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 840);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ReplicaMusicApp(
+        core: _FakeWatchableMusicCore(),
+        adapters: _FakeLoggedInAdapters(),
+        audioEngine: _FakeAudioEngine(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final (title, navigation) in [
+      ('홈', find.byIcon(Icons.home_outlined)),
+      ('음악', find.byIcon(Icons.music_note_outlined)),
+      ('내 페이지', find.byKey(const Key('dock-my-page-button'))),
+      ('구독', find.byIcon(Icons.subscriptions_outlined)),
+    ]) {
+      await tester.tap(navigation);
+      await tester.pumpAndSettle();
+      final header = find.byKey(ValueKey('tab-header-$title')).hitTestable();
+      final headerBottom = tester.getBottomLeft(header).dy;
+      final gesture = await tester.startGesture(Offset(180, headerBottom + 80));
+      await gesture.moveBy(const Offset(0, 30));
+      await gesture.moveBy(const Offset(0, 280));
+      await tester.pump(const Duration(milliseconds: 200));
+      final progress = find.byType(RefreshProgressIndicator).hitTestable();
+      expect(progress, findsOneWidget, reason: title);
+      expect(
+        tester.getTopLeft(progress).dy,
+        greaterThanOrEqualTo(headerBottom),
+        reason: title,
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets(
     'Account history streams videos and never uses music history when signed out or failed',
     (tester) async {
@@ -737,7 +835,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Search Video'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('video-surface-tap')));
+      await tester.tapAt(
+        tester.getRect(find.byKey(const Key('video-surface-tap'))).centerLeft +
+            const Offset(48, 0),
+      );
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
     }
@@ -2105,12 +2206,19 @@ void main() {
         tester.view.physicalSize = size;
         await tester.pumpAndSettle();
         if (size == const Size(840, 710)) {
-          await tester.drag(zone, const Offset(0, 110));
+          await tester.dragFrom(
+            tester.getRect(zone).centerLeft + const Offset(48, 0),
+            const Offset(0, 110),
+          );
           await tester.pumpAndSettle();
           expect(pane, findsOneWidget);
         }
         for (final dx in [-180.0, 180.0]) {
-          await tester.fling(zone, Offset(dx, 0), 900);
+          await tester.flingFrom(
+            tester.getRect(zone).centerLeft + const Offset(48, 0),
+            Offset(dx, 0),
+            900,
+          );
           await tester.pumpAndSettle();
           expect(pane, findsOneWidget);
           expect(
@@ -2122,8 +2230,8 @@ void main() {
       }
       tester.view.physicalSize = const Size(360, 840);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('영상 재생'), findsNothing);
-      await tester.tap(zone);
+      expect(find.byTooltip('영상 재생'), findsOneWidget);
+      await tester.tapAt(tester.getRect(zone).centerLeft + const Offset(48, 0));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       expect(find.byTooltip('영상 재생'), findsOneWidget);
@@ -2131,7 +2239,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('fullscreen-video')), findsOneWidget);
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
-      await tester.tap(zone);
+      await tester.tapAt(tester.getRect(zone).centerLeft + const Offset(48, 0));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('전체화면 닫기'));
@@ -2188,7 +2296,7 @@ void main() {
       expect(core.videoActions, ['rate_video', 'subscribe_video_channel']);
       expect(find.text('구독 취소'), findsOneWidget);
 
-      await tester.tap(zone);
+      await tester.tapAt(tester.getRect(zone).centerLeft + const Offset(48, 0));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       await tester.dragFrom(tester.getCenter(zone), const Offset(0, 110));
@@ -2216,24 +2324,97 @@ void main() {
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
       expect(tester.getSize(music).width, closeTo(186, 0.5));
       expect(tester.getSize(pip).aspectRatio, closeTo(16 / 9, 0.001));
-      expect(tester.getTopLeft(pip).dx, lessThan(tester.getTopLeft(music).dx));
+      expect(
+        tester.getTopLeft(pip).dx,
+        greaterThan(tester.getTopLeft(music).dx),
+      );
       expect(find.byKey(const Key('mini-player-toggle')), findsOneWidget);
       expect(find.byKey(const Key('mini-player-next')), findsOneWidget);
       expect(find.byKey(const Key('mini-player-previous')), findsOneWidget);
 
+      final pipPlayback = tester.widget<PlayerCircleButton>(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is PlayerCircleButton && widget.tooltip == 'PiP 재생',
+        ),
+      );
+      expect(pipPlayback.mediaOpacity, .205);
+      final pipCloseButton = tester.widget<IconButton>(
+        find.byWidgetPredicate(
+          (widget) => widget is IconButton && widget.tooltip == 'PiP 닫기',
+        ),
+      );
+      expect(
+        pipCloseButton.style!.backgroundColor!.resolve({})!.a,
+        closeTo(.27, .005),
+      );
+      final navigation = find.byKey(const Key('bottom-nav-bar'));
+      final profile = find.byKey(const Key('dock-my-page-button'));
+      final navigationRect = tester.getRect(navigation);
+      final profileRect = tester.getRect(profile);
+      final musicRect = tester.getRect(music);
+      final pipRect = tester.getRect(pip);
+
+      void expectFixedNavigation() {
+        expect(tester.getRect(navigation), navigationRect);
+        expect(tester.getRect(profile), profileRect);
+      }
+
+      await tester.tap(pip);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expectFixedNavigation();
+      expect(tester.getRect(music), musicRect);
+      expect(tester.getRect(pip).top, greaterThan(pipRect.top));
+      await tester.pumpAndSettle();
+      final hiddenPipTop = tester.getRect(pip).top;
+      final closingVideo = await tester.startGesture(tester.getCenter(zone));
+      await closingVideo.moveBy(const Offset(0, 30));
+      await closingVideo.moveBy(const Offset(0, 90));
+      await tester.pump();
+      expectFixedNavigation();
+      expect(tester.getRect(music), musicRect);
+      expect(tester.getRect(pip).top, lessThan(hiddenPipTop));
+      await closingVideo.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(pip), pipRect);
+
+      final openingMusic = await tester.startGesture(tester.getCenter(music));
+      await openingMusic.moveBy(const Offset(0, -30));
+      await openingMusic.moveBy(const Offset(0, -50));
+      await tester.pump();
+      expectFixedNavigation();
+      expect(tester.getRect(pip), pipRect);
+      expect(tester.getRect(music).top, greaterThan(musicRect.top));
+      await openingMusic.up();
+      await tester.pumpAndSettle();
+      final hiddenMusicTop = tester.getRect(music).top;
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expectFixedNavigation();
+      expect(tester.getRect(pip), pipRect);
+      expect(tester.getRect(music).top, lessThan(hiddenMusicTop));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(music), musicRect);
+      expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
+
       final beforeSwap = tester.getTopLeft(pip).dx;
       final initialMusicLeft = tester.getTopLeft(music).dx;
-      await tester.drag(pip, const Offset(100, 0));
+      await tester.drag(pip, const Offset(-100, 0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       final duringSwap = tester.getTopLeft(pip).dx;
-      expect(duringSwap, greaterThan(beforeSwap));
-      expect(duringSwap, lessThan(initialMusicLeft));
-      await tester.pumpAndSettle();
-      expect(tester.getTopLeft(music).dx, lessThan(tester.getTopLeft(pip).dx));
-      await tester.drag(music, const Offset(100, 0));
+      expect(duringSwap, lessThan(beforeSwap));
+      expect(duringSwap, greaterThan(initialMusicLeft));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(pip).dx, lessThan(tester.getTopLeft(music).dx));
+      await tester.drag(music, const Offset(-100, 0));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(pip).dx,
+        greaterThan(tester.getTopLeft(music).dx),
+      );
 
       await tester.drag(music, const Offset(0, -70));
       await tester.pumpAndSettle();
@@ -2247,6 +2428,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(music, findsNothing);
       expect(pip, findsOneWidget);
+      expect(tester.getSize(pip).width, closeTo(332, 0.5));
       await handler.play();
       await tester.pumpAndSettle();
       expect(music, findsOneWidget);
@@ -2278,7 +2460,7 @@ void main() {
       expect(pane, findsOneWidget);
       expect(music, findsOneWidget);
 
-      await tester.tap(zone);
+      await tester.tapAt(tester.getRect(zone).centerLeft + const Offset(48, 0));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
       expect(find.byTooltip('PiP로 내리기'), findsNothing);
@@ -2726,6 +2908,7 @@ void main() {
 class _FakeVideoFeedCore extends _FakeMediaCore {
   final requests = <(String, String?)>[];
   final channelRequests = <String>[];
+  Completer<Map<String, dynamic>>? pendingHomeRefresh;
 
   @override
   Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
@@ -2739,6 +2922,9 @@ class _FakeVideoFeedCore extends _FakeMediaCore {
     final home = op == 'home_feed';
     final cursor = request['continuation'] as String?;
     requests.add((op as String, cursor));
+    if (home && request['refresh'] == true && pendingHomeRefresh != null) {
+      return pendingHomeRefresh!.future;
+    }
     final prefix = home ? 'home' : 'find';
     final title = home ? '홈' : '검색';
     return {

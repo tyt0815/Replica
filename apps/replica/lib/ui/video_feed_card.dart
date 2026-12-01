@@ -50,7 +50,7 @@ class VideoChannelAvatar extends StatelessWidget {
     );
     if (!isLive) return avatar;
     const liveRed = Color(0xFFFF0035);
-    final ringSize = size + 6;
+    final ringSize = size + 4;
     return SizedBox(
       width: ringSize,
       height: ringSize + 6,
@@ -59,26 +59,14 @@ class VideoChannelAvatar extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Container(
+            key: const Key('video-avatar-live-ring'),
             width: ringSize,
             height: ringSize,
-            padding: const EdgeInsets.all(2),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(color: liveRed, width: 2),
             ),
-            child: ClipOval(
-              child: ColoredBox(
-                color: theme.colorScheme.surfaceContainer,
-                child: url == null || url!.isEmpty
-                    ? Icon(Icons.person_outline, size: size * 0.48)
-                    : Image.network(
-                        url!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) =>
-                            Icon(Icons.person_outline, size: size * 0.48),
-                      ),
-              ),
-            ),
+            child: avatar,
           ),
           Positioned(
             bottom: 0,

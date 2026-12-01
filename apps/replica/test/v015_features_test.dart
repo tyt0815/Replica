@@ -6,6 +6,9 @@ import 'package:replica/ui/channel_page.dart';
 import 'package:replica/ui/video_feed_card.dart';
 
 class _ChannelTestCore extends ReplicaMusicCoreBridge {
+  _ChannelTestCore({this.longList = false});
+
+  final bool longList;
   final List<Map<String, dynamic>> requests = [];
 
   @override
@@ -25,6 +28,7 @@ class _ChannelTestCore extends ReplicaMusicCoreBridge {
     final url = request['url'] as String? ?? '';
     if (request['op'] == 'channel_page') {
       final isVideos = url.contains('videos');
+      final isShorts = url.endsWith('/shorts');
       return {
         'header': {
           'title': '박종윤(축구)',
@@ -38,13 +42,19 @@ class _ChannelTestCore extends ReplicaMusicCoreBridge {
             'title': '홈',
             'url': '/channel/UC1234567890',
             'home': true,
-            'selected': !isVideos,
+            'selected': !isVideos && !isShorts,
           },
           {
             'title': '동영상',
             'url': '/channel/UC1234567890/videos',
             'home': false,
             'selected': isVideos,
+          },
+          {
+            'title': 'Shorts',
+            'url': '/channel/UC1234567890/shorts',
+            'home': false,
+            'selected': isShorts,
           },
         ],
         'chips': [
@@ -55,6 +65,14 @@ class _ChannelTestCore extends ReplicaMusicCoreBridge {
             'title': isVideos ? null : '동영상',
             'layout': 'list',
             'items': [
+              if (longList)
+                for (var index = 0; index < 20; index++)
+                  {
+                    'kind': 'video',
+                    'video_id': 'abc12345678',
+                    'title': '영상 $index',
+                    'artist': '박종윤(축구)',
+                  },
               {
                 'kind': 'video',
                 'video_id': 'abc12345678',
@@ -102,6 +120,9 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const Key('video-avatar-live-badge')), findsOneWidget);
+      final ring = find.byKey(const Key('video-avatar-live-ring'));
+      final photo = find.descendant(of: ring, matching: find.byType(ClipOval));
+      expect(tester.getRect(photo), tester.getRect(ring).deflate(2));
       expect(find.text('라이브'), findsNWidgets(2));
       expect(find.byIcon(Icons.sensors_rounded), findsOneWidget);
 
@@ -147,4 +168,171 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('최신 업로드 영상'), findsOneWidget);
   });
+
+  testWidgets(
+    'Channel tabs follow a drag, retain data, and refresh below tabs',
+    (tester) async {
+      final core = _ChannelTestCore();
+      var selectedShorts = 0;
+      var selectedVideos = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChannelPage(
+            core: core,
+            url: '/channel/UC1234567890',
+            initialTitle: '박종윤(축구)',
+            bottomPadding: 24,
+            onBack: () {},
+            onSelectVideo: (_) => selectedVideos++,
+            onSelectShort: (_) => selectedShorts++,
+            onSelectPlaylist: (_) {},
+            onSelectChannel: (_, _, _) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final pages = find.byKey(const Key('channel-tab-pages'));
+      final gesture = await tester.startGesture(tester.getCenter(pages));
+      await gesture.moveBy(const Offset(-180, 0));
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      final pageView = tester.widget<PageView>(pages);
+      expect(pageView.controller!.page, greaterThan(0));
+      expect(pageView.controller!.page, lessThan(1));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('channel-tab-1')));
+      await tester.pumpAndSettle();
+      expect(
+        core.requests.where((r) => '${r['url']}'.endsWith('/videos')),
+        hasLength(1),
+      );
+      await tester.tap(find.byKey(const ValueKey('channel-tab-0')));
+      await tester.pumpAndSettle();
+      expect(
+        core.requests.where((r) => r['url'] == '/channel/UC1234567890'),
+        hasLength(1),
+      );
+      await tester.tap(find.byKey(const ValueKey('channel-tab-1')));
+      await tester.pumpAndSettle();
+      expect(
+        core.requests.where((r) => '${r['url']}'.endsWith('/videos')),
+        hasLength(1),
+      );
+      final refresh = find.byKey(
+        const ValueKey('channel-refresh-/channel/UC1234567890/videos'),
+      );
+      expect(
+        tester.getTopLeft(refresh).dy,
+        greaterThanOrEqualTo(
+          tester.getBottomLeft(find.byKey(const ValueKey('channel-tab-1'))).dy,
+        ),
+      );
+      await tester.drag(refresh, const Offset(0, 350));
+      await tester.pumpAndSettle();
+      expect(
+        core.requests.where((r) => '${r['url']}'.endsWith('/videos')),
+        hasLength(2),
+      );
+      await tester.tap(find.byKey(const ValueKey('channel-tab-2')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(VideoFeedCard).hitTestable().first);
+      expect(selectedShorts, 1);
+      expect(selectedVideos, 0);
+    },
+  );
+
+  testWidgets('Channel tab restores its scroll after visiting another tab', (
+    tester,
+  ) async {
+    final core = _ChannelTestCore(longList: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChannelPage(
+          core: core,
+          url: '/channel/UC1234567890',
+          initialTitle: '박종윤(축구)',
+          bottomPadding: 24,
+          onBack: () {},
+          onSelectVideo: (_) {},
+          onSelectPlaylist: (_) {},
+          onSelectChannel: (_, _, _) {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final home = find.byKey(
+      const ValueKey('channel-refresh-/channel/UC1234567890'),
+    );
+    Finder innerScroll() =>
+        find.descendant(of: home, matching: find.byType(Scrollable)).first;
+    await tester.drag(home, const Offset(0, -600));
+    await tester.pumpAndSettle();
+    final offset = tester.state<ScrollableState>(innerScroll()).position.pixels;
+    expect(offset, greaterThan(0));
+    await tester.tap(find.byKey(const ValueKey('channel-tab-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('channel-tab-0')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.state<ScrollableState>(innerScroll()).position.pixels,
+      closeTo(offset, 0.1),
+    );
+    expect(
+      core.requests.where((r) => r['url'] == '/channel/UC1234567890'),
+      hasLength(1),
+    );
+  });
+
+  testWidgets(
+    'Channel fits cover and inner screens in both themes and orientations',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final core = _ChannelTestCore();
+      for (final brightness in Brightness.values) {
+        for (final size in [
+          const Size(360, 840),
+          const Size(840, 360),
+          const Size(710, 840),
+          const Size(840, 710),
+        ]) {
+          tester.view.physicalSize = size;
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: ThemeData(brightness: brightness),
+              home: ChannelPage(
+                core: core,
+                url: '/channel/UC1234567890',
+                initialTitle: '박종윤(축구)',
+                bottomPadding: 24,
+                onBack: () {},
+                onSelectVideo: (_) {},
+                onSelectPlaylist: (_) {},
+                onSelectChannel: (_, _, _) {},
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('channel-tab-2')));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$brightness $size');
+          expect(find.byType(VideoFeedCard), findsOneWidget);
+          await tester.drag(
+            find.byKey(const Key('channel-tab-pages')),
+            const Offset(0, -240),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('channel-tab-2')).hitTestable(),
+            findsOneWidget,
+          );
+        }
+      }
+      expect(
+        core.requests.where((r) => '${r['url']}'.endsWith('/shorts')),
+        hasLength(1),
+      );
+    },
+  );
 }

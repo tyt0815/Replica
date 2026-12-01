@@ -169,10 +169,6 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
       1.0,
     );
     _panelController.value = next;
-    if (_panelScrollController.hasClients &&
-        _panelScrollController.offset > 0) {
-      _panelScrollController.jumpTo(0);
-    }
   }
 
   void _onSheetPointerEnd() {

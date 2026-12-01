@@ -6,6 +6,7 @@ import 'package:replica/models/library_models.dart';
 import 'package:replica/models/video_watch_models.dart';
 import 'package:replica/ui/video_comments_panel.dart';
 import 'package:replica/ui/video_timestamp_text.dart';
+import 'package:replica/ui/video_watch_layout.dart';
 import 'package:replica/ui/video_watch_session.dart';
 
 class _PanelCore extends ReplicaMusicCoreBridge {
@@ -144,6 +145,80 @@ Future<void> _mount(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final panel in VideoWatchPanel.values) {
+    testWidgets('$panel header drag preserves the content scroll position', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      final session = _session(_PanelCore(), comments: 30)
+        ..activePanel = panel
+        ..description = List.generate(
+          100,
+          (index) => 'Description line $index',
+        ).join('\n');
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoWatchPane(
+              session: session,
+              surface: const ColoredBox(color: Colors.black),
+              onMinimize: () {},
+              onFullscreen: () {},
+              onShare: () {},
+              onSave: () {},
+              onSelectVideo: (_) {},
+              onRate: (_) {},
+              onSubscribe: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final panelFinder = find.byKey(
+        Key(
+          panel == VideoWatchPanel.comments
+              ? 'video-comments-panel'
+              : 'video-description-panel',
+        ),
+      );
+      final list = panel == VideoWatchPanel.comments
+          ? find.byKey(const Key('video-comments-list'))
+          : find.descendant(of: panelFinder, matching: find.byType(ListView));
+      await tester.drag(list, const Offset(0, -300));
+      await tester.pumpAndSettle();
+      final scroll = tester
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)).first,
+          )
+          .position;
+      final offset = scroll.pixels;
+      expect(offset, greaterThan(0));
+      final top = tester.getTopLeft(panelFinder).dy;
+      final header = tester.getTopLeft(panelFinder) + const Offset(80, 25);
+      final gesture = await tester.startGesture(header);
+      await gesture.moveBy(
+        const Offset(0, 30),
+        timeStamp: const Duration(milliseconds: 100),
+      );
+      await gesture.moveBy(
+        const Offset(0, 40),
+        timeStamp: const Duration(seconds: 1),
+      );
+      await tester.pump();
+      expect(tester.getTopLeft(panelFinder).dy, greaterThan(top));
+      expect(scroll.pixels, closeTo(offset, 0.1));
+      await gesture.up(timeStamp: const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(panelFinder, findsOneWidget);
+      expect(tester.getTopLeft(panelFinder).dy, closeTo(top, 0.1));
+      expect(scroll.pixels, closeTo(offset, 0.1));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('Comment draft and scroll survive panel recreation', (
     tester,

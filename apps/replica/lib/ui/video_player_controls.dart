@@ -57,6 +57,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
   void initState() {
     super.initState();
     _wasPlaying = widget.session.playing;
+    _controlsVisible = !_wasPlaying;
     widget.session.addListener(_onSessionChanged);
   }
 
@@ -68,6 +69,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
       oldWidget.session.removeListener(_onSessionChanged);
       widget.session.addListener(_onSessionChanged);
       _wasPlaying = widget.session.playing;
+      _controlsVisible = !_wasPlaying;
       _dragPosition = null;
       _seekDirection = 0;
       _seekAccumulatedSeconds = 0;
@@ -90,6 +92,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
         _armHideTimer();
       } else {
         _hideTimer?.cancel();
+        setState(() => _controlsVisible = true);
       }
     }
     if (widget.session.ended && !_controlsVisible && mounted) {
@@ -112,7 +115,9 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
   }
 
   void _toggleControls() {
-    setState(() => _controlsVisible = !_controlsVisible);
+    setState(
+      () => _controlsVisible = !widget.session.playing || !_controlsVisible,
+    );
     _armHideTimer();
   }
 
@@ -330,7 +335,8 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
     listenable: widget.session,
     builder: (context, _) {
       final session = widget.session;
-      final showControls = _controlsVisible && _holdOriginalSpeed == null;
+      final showControls =
+          !session.playing || (_controlsVisible && _holdOriginalSpeed == null);
       final sideInset = widget.fullscreen ? 16.0 : 12.0;
       final bottomInset = widget.fullscreen
           ? 42.0
@@ -984,7 +990,7 @@ class VideoPlaybackButton extends StatelessWidget {
           : (session.playing ? '영상 일시정지' : '영상 재생'),
       onTap: () => unawaited(session.togglePlayback()),
       onMedia: true,
-      mediaOpacity: .41,
+      mediaOpacity: compact ? .205 : .41,
       showBorder: false,
       size: compact ? 32 : 64,
       iconSize: compact ? 19 : 42,

@@ -6,6 +6,7 @@ import '../core/replica_music_core.dart';
 import '../models/account_playlist.dart';
 import '../models/library_models.dart';
 import 'account_playlist_card.dart';
+import 'channel_post_images.dart';
 import 'replica_back_button.dart';
 import 'video_feed_card.dart';
 
@@ -29,6 +30,40 @@ typedef _ChannelPost = ({
 
 const String _postsTabSentinel = '__channel_posts__';
 
+typedef _ChannelTabState = ({
+  List<_ChannelChip> chips,
+  List<_ChannelSection> sections,
+  List<_ChannelPost> posts,
+  String? continuation,
+  Set<String> seenCursors,
+  String? error,
+  String? emptyMessage,
+});
+
+class _ChannelTabsHeader extends SliverPersistentHeaderDelegate {
+  _ChannelTabsHeader({required this.color, required this.child});
+
+  final Color color;
+  final Widget child;
+
+  @override
+  double get minExtent => 53;
+
+  @override
+  double get maxExtent => 53;
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) => ColoredBox(color: color, child: child);
+
+  @override
+  bool shouldRebuild(_ChannelTabsHeader oldDelegate) =>
+      color != oldDelegate.color || child != oldDelegate.child;
+}
+
 class ChannelPage extends StatefulWidget {
   const ChannelPage({
     super.key,
@@ -40,6 +75,7 @@ class ChannelPage extends StatefulWidget {
     required this.bottomPadding,
     required this.onBack,
     required this.onSelectVideo,
+    this.onSelectShort,
     required this.onSelectPlaylist,
     required this.onSelectChannel,
     this.onOpenUrl,
@@ -54,6 +90,7 @@ class ChannelPage extends StatefulWidget {
   final double bottomPadding;
   final VoidCallback onBack;
   final ValueChanged<TrackItem> onSelectVideo;
+  final ValueChanged<TrackItem>? onSelectShort;
   final ValueChanged<AccountPlaylist> onSelectPlaylist;
   final void Function(String url, String title, String? avatar) onSelectChannel;
   final ValueChanged<String>? onOpenUrl;
@@ -64,7 +101,61 @@ class ChannelPage extends StatefulWidget {
 }
 
 class _ChannelPageState extends State<ChannelPage> {
-  final ScrollController _scroll = ScrollController();
+  final Map<String, _ChannelTabState> _tabStates = {};
+  PageController? _pages;
+  List<_ChannelTab> get _pageTabs =>
+      _tabs.where((tab) => tab.url != null).toList(growable: false);
+
+  _ChannelTabState get _currentTabState => (
+    chips: _chips,
+    sections: _sections,
+    posts: _posts,
+    continuation: _continuation,
+    seenCursors: Set.of(_seenCursors),
+    error: _error,
+    emptyMessage: _emptyMessage,
+  );
+
+  void _selectTab(String url) {
+    if (url == _activeTabUrl) return;
+    final currentUrl = _activeTabUrl;
+    if (currentUrl != null && !_loading) {
+      _tabStates[currentUrl] = _currentTabState;
+    }
+    final cached = _tabStates[url];
+    if (cached == null) {
+      unawaited(_loadPage(url: url));
+      return;
+    }
+    ++_generation;
+    setState(() {
+      _activeTabUrl = url;
+      _chips = cached.chips;
+      _sections = cached.sections;
+      _posts = cached.posts;
+      _continuation = cached.continuation;
+      _seenCursors
+        ..clear()
+        ..addAll(cached.seenCursors);
+      _error = cached.error;
+      _emptyMessage = cached.emptyMessage;
+      _loading = false;
+      _loadingMore = false;
+    });
+  }
+
+  void _goToTab(String url) {
+    final index = _pageTabs.indexWhere((tab) => tab.url == url);
+    if (index < 0 || _pages == null || !_pages!.hasClients) return;
+    unawaited(
+      _pages!.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
   String? _title;
   String? _line1;
   String? _line2;
@@ -99,7 +190,6 @@ class _ChannelPageState extends State<ChannelPage> {
     _title = widget.initialTitle;
     _avatar = widget.initialAvatar;
     _activeTabUrl = widget.url;
-    _scroll.addListener(_maybeLoadMore);
     unawaited(_loadPage(url: widget.url, resetHeader: true));
   }
 
@@ -107,6 +197,9 @@ class _ChannelPageState extends State<ChannelPage> {
   void didUpdateWidget(ChannelPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.url != widget.url) {
+      _tabStates.clear();
+      _pages?.dispose();
+      _pages = null;
       _title = widget.initialTitle;
       _avatar = widget.initialAvatar;
       _banner = null;
@@ -129,21 +222,8 @@ class _ChannelPageState extends State<ChannelPage> {
 
   @override
   void dispose() {
-    _scroll.dispose();
+    _pages?.dispose();
     super.dispose();
-  }
-
-  void _maybeLoadMore() {
-    if (!_scroll.hasClients ||
-        !_scroll.position.hasContentDimensions ||
-        _scroll.position.extentAfter > 220 ||
-        _loading ||
-        _loadingMore ||
-        _error != null ||
-        _continuation == null) {
-      return;
-    }
-    unawaited(_loadMore());
   }
 
   Future<void> _loadPage({
@@ -162,9 +242,7 @@ class _ChannelPageState extends State<ChannelPage> {
       _posts = const [];
       _continuation = null;
       _seenCursors.clear();
-      if (resetHeader) {
-        _chips = const [];
-      }
+      _chips = const [];
     });
     if (url == _postsTabSentinel) {
       await _loadPosts(gen: gen, append: false);
@@ -373,7 +451,11 @@ class _ChannelPageState extends State<ChannelPage> {
         }
         _tabs = mergedTabs;
         final selectedTab = tabsRaw.where((t) => t.selected).firstOrNull;
-        if (selectedTab?.url != null) _activeTabUrl = selectedTab!.url;
+        if (_pages == null) {
+          if (selectedTab?.url != null) _activeTabUrl = selectedTab!.url;
+          final index = _pageTabs.indexWhere((tab) => tab.url == _activeTabUrl);
+          _pages = PageController(initialPage: index < 0 ? 0 : index);
+        }
       }
       if (!append || chipsParsed.isNotEmpty) {
         if (!append) _chips = chipsParsed;
@@ -455,62 +537,97 @@ class _ChannelPageState extends State<ChannelPage> {
           buttonKey: const Key('channel-page-back'),
           tooltip: '뒤로',
           onBack: widget.onBack,
-          child: CustomScrollView(
-            controller: _scroll,
-            slivers: [
-              SliverToBoxAdapter(child: _buildHeader(theme, isDark)),
-              if (_tabs.isNotEmpty)
-                SliverToBoxAdapter(child: _buildTabs(theme)),
-              if (_chips.isNotEmpty)
-                SliverToBoxAdapter(child: _buildChips(theme)),
-              if (_loading)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                )
-              else if (_error != null)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Center(
-                      child: TextButton(
-                        onPressed: () => unawaited(
-                          _loadPage(url: _activeTabUrl ?? widget.url),
-                        ),
-                        child: Text('$_error 다시 시도'),
-                      ),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 56),
+            child: NestedScrollView(
+              headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                SliverToBoxAdapter(child: _buildHeader(theme, isDark)),
+                if (_tabs.isNotEmpty)
+                  SliverPersistentHeader(
+                    pinned: true,
+                    delegate: _ChannelTabsHeader(
+                      color: theme.scaffoldBackgroundColor,
+                      child: _buildTabs(theme),
                     ),
                   ),
-                )
-              else if (_activeTabUrl == _postsTabSentinel)
-                if (_posts.isEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        '표시할 게시물이 없습니다.',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
+              ],
+              body: _pages == null || _pageTabs.isEmpty
+                  ? _buildTabScroll(context, _activeTabUrl ?? widget.url)
+                  : PageView.builder(
+                      key: const Key('channel-tab-pages'),
+                      controller: _pages,
+                      itemCount: _pageTabs.length,
+                      onPageChanged: (index) =>
+                          _selectTab(_pageTabs[index].url!),
+                      itemBuilder: (context, index) =>
+                          _buildTabScroll(context, _pageTabs[index].url!),
                     ),
-                  )
-                else
-                  SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) => _buildPostCard(theme, _posts[index]),
-                      childCount: _posts.length,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabScroll(BuildContext context, String url) {
+    final theme = Theme.of(context);
+    final active = url == _activeTabUrl;
+    final state = active ? _currentTabState : _tabStates[url];
+    final chips = state?.chips ?? const <_ChannelChip>[];
+    final sections = state?.sections ?? const <_ChannelSection>[];
+    final posts = state?.posts ?? const <_ChannelPost>[];
+    final loading = active ? _loading : state == null;
+    final loadingMore = active && _loadingMore;
+    final error = state?.error;
+    final emptyMessage = state?.emptyMessage;
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (active &&
+            notification.depth == 0 &&
+            notification.metrics.extentAfter < 220 &&
+            !_loading &&
+            !_loadingMore &&
+            _error == null &&
+            _continuation != null) {
+          unawaited(_loadMore());
+        }
+        return false;
+      },
+      child: RefreshIndicator(
+        key: ValueKey('channel-refresh-$url'),
+        onRefresh: () => _loadPage(url: url),
+        child: CustomScrollView(
+          key: PageStorageKey(url),
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            if (chips.isNotEmpty)
+              SliverToBoxAdapter(child: _buildChips(theme, chips, url)),
+            if (loading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              )
+            else if (error != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Center(
+                    child: TextButton(
+                      onPressed: () => unawaited(_loadPage(url: url)),
+                      child: Text('$error 다시 시도'),
                     ),
-                  )
-              else if (_sections.isEmpty)
+                  ),
+                ),
+              )
+            else if (url == _postsTabSentinel)
+              if (posts.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      _emptyMessage ?? '표시할 콘텐츠가 없습니다.',
+                      '표시할 게시물이 없습니다.',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
@@ -519,88 +636,115 @@ class _ChannelPageState extends State<ChannelPage> {
                   ),
                 )
               else
-                for (final section in _sections) ...[
-                  if (section.title?.isNotEmpty == true)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
-                        child: Text(
-                          section.title!,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
+                SliverList(
+                  delegate: SliverChildBuilderDelegate(
+                    (context, index) => _buildPostCard(theme, posts[index]),
+                    childCount: posts.length,
+                  ),
+                )
+            else if (sections.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    emptyMessage ?? '표시할 콘텐츠가 없습니다.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              )
+            else
+              for (final section in sections) ...[
+                if (section.title?.isNotEmpty == true)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
+                      child: Text(
+                        section.title!,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
-                  SliverList(
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      final item = section.items[index];
-                      final kind = item['kind'] as String? ?? 'video';
-                      if (kind == 'playlist') {
-                        final playlist = AccountPlaylist(
-                          id: '${item['id'] ?? ''}',
-                          title: '${item['title'] ?? ''}',
-                          url: '${item['url'] ?? ''}',
-                          subtitle: '${item['subtitle'] ?? ''}',
-                          thumbnail: '${item['thumbnail'] ?? ''}',
-                          itemCount: '${item['item_count'] ?? ''}',
-                        );
-                        return Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                          child: AccountPlaylistCard(
-                            playlist: playlist,
-                            title: playlist.title,
-                            radius: VideoAppearance.radiusOf(context),
-                            trailing: const SizedBox.shrink(),
-                            onTap: () => widget.onSelectPlaylist(playlist),
-                          ),
-                        );
-                      }
-                      if (kind == 'channel') {
-                        final chUrl = '${item['url'] ?? ''}';
-                        final chTitle = '${item['title'] ?? ''}';
-                        final chAvatar = '${item['avatar'] ?? ''}';
-                        return ListTile(
-                          leading: VideoChannelAvatar(url: chAvatar, size: 42),
-                          title: Text(chTitle),
-                          subtitle:
-                              (item['subtitle'] as String?)?.isNotEmpty == true
-                              ? Text(item['subtitle'] as String)
-                              : null,
-                          onTap: chUrl.startsWith('/channel/')
-                              ? () => widget.onSelectChannel(
-                                  chUrl,
-                                  chTitle,
-                                  chAvatar,
-                                )
-                              : null,
-                        );
-                      }
-                      final track = TrackItem.fromCoreJson(item);
+                  ),
+                SliverList(
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final item = section.items[index];
+                    final kind = item['kind'] as String? ?? 'video';
+                    if (kind == 'playlist') {
+                      final playlist = AccountPlaylist(
+                        id: '${item['id'] ?? ''}',
+                        title: '${item['title'] ?? ''}',
+                        url: '${item['url'] ?? ''}',
+                        subtitle: '${item['subtitle'] ?? ''}',
+                        thumbnail: '${item['thumbnail'] ?? ''}',
+                        itemCount: '${item['item_count'] ?? ''}',
+                      );
                       return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: VideoFeedCard(
-                          track: track,
-                          channelAvatar: track.channelAvatar ?? _avatar,
-                          line1: track.videoLine1,
-                          line2: track.videoLine2,
-                          onTap: () => widget.onSelectVideo(track),
+                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                        child: AccountPlaylistCard(
+                          playlist: playlist,
+                          title: playlist.title,
+                          radius: VideoAppearance.radiusOf(context),
+                          trailing: const SizedBox.shrink(),
+                          onTap: () => widget.onSelectPlaylist(playlist),
                         ),
                       );
-                    }, childCount: section.items.length),
-                  ),
-                ],
-              if (_loadingMore)
-                const SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.all(20),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
+                    }
+                    if (kind == 'channel') {
+                      final chUrl = '${item['url'] ?? ''}';
+                      final chTitle = '${item['title'] ?? ''}';
+                      final chAvatar = '${item['avatar'] ?? ''}';
+                      return ListTile(
+                        leading: VideoChannelAvatar(url: chAvatar, size: 42),
+                        title: Text(chTitle),
+                        subtitle:
+                            (item['subtitle'] as String?)?.isNotEmpty == true
+                            ? Text(item['subtitle'] as String)
+                            : null,
+                        onTap: chUrl.startsWith('/channel/')
+                            ? () => widget.onSelectChannel(
+                                chUrl,
+                                chTitle,
+                                chAvatar,
+                              )
+                            : null,
+                      );
+                    }
+                    final track = TrackItem.fromCoreJson(item);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: VideoFeedCard(
+                        track: track,
+                        channelAvatar: track.channelAvatar ?? _avatar,
+                        line1: track.videoLine1,
+                        line2: track.videoLine2,
+                        onTap: () {
+                          final isShorts =
+                              Uri.tryParse(url)?.pathSegments.lastOrNull ==
+                              'shorts';
+                          final select = isShorts
+                              ? widget.onSelectShort ?? widget.onSelectVideo
+                              : widget.onSelectVideo;
+                          select(track);
+                        },
+                      ),
+                    );
+                  }, childCount: section.items.length),
                 ),
-              SliverToBoxAdapter(child: SizedBox(height: widget.bottomPadding)),
-            ],
-          ),
+              ],
+            if (loadingMore)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ),
+            SliverToBoxAdapter(child: SizedBox(height: widget.bottomPadding)),
+          ],
         ),
       ),
     );
@@ -610,7 +754,7 @@ class _ChannelPageState extends State<ChannelPage> {
     final muted = theme.colorScheme.onSurfaceVariant;
     final hasBanner = _banner != null && _banner!.isNotEmpty;
     return Padding(
-      padding: EdgeInsets.fromLTRB(14, hasBanner ? 8 : 62, 14, 8),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -619,7 +763,7 @@ class _ChannelPageState extends State<ChannelPage> {
               key: const Key('channel-banner'),
               borderRadius: BorderRadius.circular(12),
               child: AspectRatio(
-                aspectRatio: 16 / 4.2,
+                aspectRatio: 6,
                 child: Image.network(
                   _banner!,
                   fit: BoxFit.cover,
@@ -632,7 +776,7 @@ class _ChannelPageState extends State<ChannelPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              VideoChannelAvatar(url: _avatar, size: 68),
+              VideoChannelAvatar(url: _avatar, size: 64),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -644,7 +788,7 @@ class _ChannelPageState extends State<ChannelPage> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleLarge?.copyWith(
-                        fontSize: 20,
+                        fontSize: 24,
                         fontWeight: FontWeight.w800,
                         height: 1.2,
                       ),
@@ -656,7 +800,7 @@ class _ChannelPageState extends State<ChannelPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: theme.colorScheme.onSurface,
                         ),
@@ -669,7 +813,7 @@ class _ChannelPageState extends State<ChannelPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 12.5,
+                          fontSize: 14,
                           color: muted,
                         ),
                       ),
@@ -698,7 +842,7 @@ class _ChannelPageState extends State<ChannelPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: 13,
+                            fontSize: 14,
                             color: muted,
                           ),
                         ),
@@ -707,7 +851,7 @@ class _ChannelPageState extends State<ChannelPage> {
                       Text(
                         '더보기',
                         style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                           color: theme.colorScheme.onSurface,
                         ),
@@ -730,7 +874,7 @@ class _ChannelPageState extends State<ChannelPage> {
                   children: [
                     Icon(
                       Icons.link_rounded,
-                      size: 16,
+                      size: 18,
                       color: theme.colorScheme.onSurface,
                     ),
                     const SizedBox(width: 6),
@@ -740,7 +884,7 @@ class _ChannelPageState extends State<ChannelPage> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: theme.colorScheme.onSurface,
                         ),
@@ -754,7 +898,7 @@ class _ChannelPageState extends State<ChannelPage> {
           if (_channelId != null) ...[
             const SizedBox(height: 12),
             SizedBox(
-              height: 36,
+              height: 40,
               child: FilledButton(
                 key: const Key('channel-page-subscribe'),
                 style: FilledButton.styleFrom(
@@ -772,7 +916,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 child: Text(
                   _subscribed == true ? '구독중' : '구독',
                   style: const TextStyle(
-                    fontSize: 13.5,
+                    fontSize: 15,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -787,7 +931,7 @@ class _ChannelPageState extends State<ChannelPage> {
   Widget _buildTabs(ThemeData theme) => Column(
     children: [
       SizedBox(
-        height: 42,
+        height: 52,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -802,7 +946,7 @@ class _ChannelPageState extends State<ChannelPage> {
               key: ValueKey('channel-tab-$index'),
               onTap: tab.url == null || selected
                   ? null
-                  : () => unawaited(_loadPage(url: tab.url!)),
+                  : () => _goToTab(tab.url!),
               child: Container(
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
@@ -819,7 +963,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 child: Text(
                   tab.title,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 16,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     color: selected
                         ? theme.colorScheme.onSurface
@@ -839,43 +983,41 @@ class _ChannelPageState extends State<ChannelPage> {
     ],
   );
 
-  Widget _buildChips(ThemeData theme) => SizedBox(
-    height: 44,
-    child: ListView.separated(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
-      itemCount: _chips.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 8),
-      itemBuilder: (context, index) {
-        final chip = _chips[index];
-        return ChoiceChip(
-          key: ValueKey('channel-chip-$index'),
-          label: Text(chip.title),
-          selected: chip.selected,
-          showCheckmark: false,
-          visualDensity: VisualDensity.compact,
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          side: BorderSide.none,
-          selectedColor: theme.colorScheme.onSurface,
-          backgroundColor: theme.colorScheme.surfaceContainer,
-          labelStyle: TextStyle(
-            fontSize: 12.5,
-            color: chip.selected
-                ? theme.colorScheme.surface
-                : theme.colorScheme.onSurface,
-          ),
-          onSelected: chip.token == null || chip.selected
-              ? null
-              : (_) => unawaited(
-                  _loadPage(
-                    url: _activeTabUrl ?? widget.url,
-                    continuation: chip.token,
-                  ),
-                ),
-        );
-      },
-    ),
-  );
+  Widget _buildChips(ThemeData theme, List<_ChannelChip> chips, String url) =>
+      SizedBox(
+        height: 44,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
+          itemCount: chips.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final chip = chips[index];
+            return ChoiceChip(
+              key: ValueKey('channel-chip-$index'),
+              label: Text(chip.title),
+              selected: chip.selected,
+              showCheckmark: false,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              side: BorderSide.none,
+              selectedColor: theme.colorScheme.onSurface,
+              backgroundColor: theme.colorScheme.surfaceContainer,
+              labelStyle: TextStyle(
+                fontSize: 12.5,
+                color: chip.selected
+                    ? theme.colorScheme.surface
+                    : theme.colorScheme.onSurface,
+              ),
+              onSelected: chip.token == null || chip.selected
+                  ? null
+                  : (_) => unawaited(
+                      _loadPage(url: url, continuation: chip.token),
+                    ),
+            );
+          },
+        ),
+      );
 
   Widget _buildPostCard(ThemeData theme, _ChannelPost post) {
     final muted = theme.colorScheme.onSurfaceVariant;
@@ -886,13 +1028,13 @@ class _ChannelPageState extends State<ChannelPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+          padding: const EdgeInsets.fromLTRB(14, 20, 14, 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 children: [
-                  VideoChannelAvatar(url: post.avatar, size: 32),
+                  VideoChannelAvatar(url: post.avatar, size: 36),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -903,7 +1045,7 @@ class _ChannelPageState extends State<ChannelPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 15,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -911,7 +1053,7 @@ class _ChannelPageState extends State<ChannelPage> {
                           Text(
                             post.published,
                             style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12,
+                              fontSize: 14,
                               color: muted,
                             ),
                           ),
@@ -921,13 +1063,13 @@ class _ChannelPageState extends State<ChannelPage> {
                 ],
               ),
               if (post.text.isNotEmpty) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 14),
                 Text(
                   post.text,
                   maxLines: expanded ? null : 4,
                   overflow: expanded ? null : TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    fontSize: 14,
+                    fontSize: 16,
                     height: 1.4,
                   ),
                 ),
@@ -952,37 +1094,18 @@ class _ChannelPageState extends State<ChannelPage> {
                     ),
                   ),
               ],
-              if (post.images.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                if (post.images.length == 1)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.network(
-                      post.images.first,
-                      fit: BoxFit.cover,
-                      width: double.infinity,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                  )
-                else
-                  SizedBox(
-                    height: 220,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: post.images.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (_, idx) => ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.network(
-                          post.images[idx],
-                          height: 220,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+            ],
+          ),
+        ),
+        if (post.images.isNotEmpty)
+          ChannelPostImages(
+            key: PageStorageKey('post-images-${post.id}'),
+            images: post.images,
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          child: Column(
+            children: [
               if (post.likes.isNotEmpty || post.commentsCount.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 Row(

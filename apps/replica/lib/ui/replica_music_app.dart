@@ -103,7 +103,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _videoExpanded = false;
   bool _videoFullscreen = false;
   bool _inSystemPip = false;
-  bool _videoOnLeft = true;
+  static const bool _defaultVideoOnLeft = false;
+  bool _videoOnLeft = _defaultVideoOnLeft;
   bool _draggingFromPip = false;
   bool _draggingFromMusicDock = false;
   double? _pipWidthOverride;
@@ -291,7 +292,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _mediaSwapController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 260),
-      value: 0.0,
+      value: _defaultVideoOnLeft ? 0.0 : 1.0,
     );
     _splitSwapController = AnimationController(
       vsync: this,
@@ -1713,6 +1714,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _VideoFeed feed, {
     bool reset = false,
     bool refresh = false,
+    bool pullToRefresh = false,
   }) async {
     final home = identical(feed, _homeFeed);
     final subscriptions = identical(feed, _subscriptionsFeed);
@@ -1735,12 +1737,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     if (!reset && (feed.loading || feed.continuation == null)) return;
     setState(() {
-      if (reset) feed.reset();
+      if (reset) feed.reset(keepResults: pullToRefresh);
       feed.requested = true;
       feed.loading = true;
+      feed.refreshing = pullToRefresh;
       feed.error = null;
     });
-    if (reset && feed.scroll.hasClients) feed.scroll.jumpTo(0);
+    if (reset && !pullToRefresh && feed.scroll.hasClients) {
+      feed.scroll.jumpTo(0);
+    }
     final generation = feed.generation;
     final cursor = feed.continuation;
     try {
@@ -1775,7 +1780,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       final items = (data['tracks'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(TrackItem.fromCoreJson);
-      final combined = {for (final track in feed.results) track.id: track};
+      final combined = {
+        if (!reset)
+          for (final track in feed.results) track.id: track,
+      };
       for (final track in items) {
         if (track.id.isEmpty) continue;
         final cached = downloaded[track.id];
@@ -1827,7 +1835,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       }
     } finally {
       if (mounted && feed.generation == generation) {
-        setState(() => feed.loading = false);
+        setState(() {
+          feed.loading = false;
+          feed.refreshing = false;
+        });
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted || feed.generation != generation) return;
           _maybeLoadMoreVideos(feed);
@@ -1845,6 +1856,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   void _onTrackRowTap(TrackItem track, {required List<TrackItem> queue}) {
     unawaited(_downloadAndPlay(track, queue: queue));
+  }
+
+  Future<void> _openShortsExperiment(TrackItem track) async {
+    try {
+      await _playback.pauseForVideo();
+      final video = _video;
+      if (video != null && video.playing) await video.togglePlayback();
+      if (!mounted) return;
+      await _adapters.openShortsExperiment(track.id);
+    } catch (error) {
+      if (mounted) _showSnack('쇼츠 재생 검증을 열지 못했습니다: $error');
+    }
   }
 
   Future<void> _openSearchVideo(TrackItem track) async {
@@ -1955,13 +1978,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (_videoFullscreen) _setVideoFullscreen(false);
     video.dispose();
     _videoSheetController.value = 0.0;
-    _mediaSwapController.value = 0.0;
+    _mediaSwapController.value = _defaultVideoOnLeft ? 0.0 : 1.0;
     _draggingFromPip = false;
     setState(() {
       _video = null;
       _videoExpanded = false;
       _preferredMedia = _MediaWindow.music;
-      _videoOnLeft = true;
+      _videoOnLeft = _defaultVideoOnLeft;
       _pipWidthOverride = null;
       _pipPinchStartWidth = null;
       _pipPinching = false;
@@ -2218,6 +2241,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             bottomPadding: _dockBottomPadding(context),
             onBack: () => _popChannel(tabIndex),
             onSelectVideo: _openSearchVideo,
+            onSelectShort: _openShortsExperiment,
             onSelectPlaylist: (playlist) {
               setState(() => _tabIndex = 0);
               _openAccountPlaylist(playlist);
@@ -4814,36 +4838,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   else
                     Builder(
                       builder: (context) {
-                        final overlayListenable = Listenable.merge([
-                          _nowPlayingSheetController,
-                          _videoSheetController,
-                        ]);
-                        Widget wrapDock(Widget child) => AnimatedBuilder(
-                          animation: overlayListenable,
-                          child: RepaintBoundary(child: child),
-                          builder: (context, cachedChild) {
-                            final nowPlayingT =
-                                _nowPlayingSheetController.value;
-                            final videoSheetT = video == null
-                                ? 0.0
-                                : _videoSheetController.value;
-                            final overlayT = nowPlayingT > videoSheetT
-                                ? nowPlayingT
-                                : videoSheetT;
-                            final ignoring =
-                                overlayT > 0.05 &&
-                                !_draggingFromPip &&
-                                !_draggingFromMusicDock;
-                            return IgnorePointer(
-                              ignoring: ignoring,
-                              child: FractionalTranslation(
-                                translation: Offset(0, overlayT * 1.15),
-                                child: cachedChild,
-                              ),
-                            );
-                          },
-                        );
-
                         return Stack(
                           children: [
                             Positioned.fill(
@@ -4856,32 +4850,26 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 left: 14,
                                 width: (halfWidth - 28).clamp(120.0, 800.0),
                                 bottom: 0,
-                                child: wrapDock(
-                                  SafeArea(
-                                    top: false,
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(
-                                        bottom: 10,
-                                      ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (_toastMessage != null) ...[
-                                            _buildFloatingToast(
-                                              context,
-                                              _toastMessage!,
-                                            ),
-                                            const SizedBox(height: 12),
-                                          ],
-                                          _slideDock(
-                                            _tabIndex == 1 && _isEditingPlaylist
-                                                ? _buildPlaylistEditDock(
-                                                    context,
-                                                  )
-                                                : _buildBottomNavStrip(context),
+                                child: SafeArea(
+                                  top: false,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (_toastMessage != null) ...[
+                                          _buildFloatingToast(
+                                            context,
+                                            _toastMessage!,
                                           ),
+                                          const SizedBox(height: 12),
                                         ],
-                                      ),
+                                        _slideDock(
+                                          _tabIndex == 1 && _isEditingPlaylist
+                                              ? _buildPlaylistEditDock(context)
+                                              : _buildBottomNavStrip(context),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -4890,27 +4878,23 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 left: halfWidth + 14,
                                 width: (halfWidth - 28).clamp(120.0, 800.0),
                                 bottom: 0,
-                                child: wrapDock(
-                                  SafeArea(
-                                    top: false,
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(
-                                        bottom: 10,
-                                      ),
-                                      child: ValueListenableBuilder<bool>(
-                                        valueListenable: _videoOverlayMounted,
-                                        builder:
-                                            (context, videoOverlayVisible, _) =>
-                                                _buildMediaDock(
-                                                  context,
-                                                  showVideoWindow:
-                                                      videoOverlayVisible,
-                                                  aboveTabs: false,
-                                                  showEmptyMusic:
-                                                      !_musicDockDismissed &&
-                                                      !_isEditingPlaylist,
-                                                ),
-                                      ),
+                                child: SafeArea(
+                                  top: false,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: ValueListenableBuilder<bool>(
+                                      valueListenable: _videoOverlayMounted,
+                                      builder:
+                                          (context, videoOverlayVisible, _) =>
+                                              _buildMediaDock(
+                                                context,
+                                                showVideoWindow:
+                                                    videoOverlayVisible,
+                                                aboveTabs: false,
+                                                showEmptyMusic:
+                                                    !_musicDockDismissed &&
+                                                    !_isEditingPlaylist,
+                                              ),
                                     ),
                                   ),
                                 ),
@@ -4920,46 +4904,39 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 left: 14,
                                 right: 14,
                                 bottom: 0,
-                                child: wrapDock(
-                                  SafeArea(
-                                    top: false,
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(
-                                        bottom: 10,
-                                      ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (_toastMessage != null) ...[
-                                            _buildFloatingToast(
-                                              context,
-                                              _toastMessage!,
-                                            ),
-                                            const SizedBox(height: 12),
-                                          ],
-                                          ValueListenableBuilder<bool>(
-                                            valueListenable:
-                                                _videoOverlayMounted,
-                                            builder:
-                                                (
-                                                  context,
-                                                  videoOverlayVisible,
-                                                  _,
-                                                ) => _buildMediaDock(
-                                                  context,
-                                                  showVideoWindow:
-                                                      videoOverlayVisible,
-                                                ),
+                                child: SafeArea(
+                                  top: false,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        if (_toastMessage != null) ...[
+                                          _buildFloatingToast(
+                                            context,
+                                            _toastMessage!,
                                           ),
-                                          _slideDock(
-                                            _tabIndex == 1 && _isEditingPlaylist
-                                                ? _buildPlaylistEditDock(
-                                                    context,
-                                                  )
-                                                : _buildBottomNavStrip(context),
-                                          ),
+                                          const SizedBox(height: 12),
                                         ],
-                                      ),
+                                        ValueListenableBuilder<bool>(
+                                          valueListenable: _videoOverlayMounted,
+                                          builder:
+                                              (
+                                                context,
+                                                videoOverlayVisible,
+                                                _,
+                                              ) => _buildMediaDock(
+                                                context,
+                                                showVideoWindow:
+                                                    videoOverlayVisible,
+                                              ),
+                                        ),
+                                        _slideDock(
+                                          _tabIndex == 1 && _isEditingPlaylist
+                                              ? _buildPlaylistEditDock(context)
+                                              : _buildBottomNavStrip(context),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
@@ -5071,6 +5048,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   bool get _hasMusicDock => _activeTrack != null && !_musicDockDismissed;
 
+  ({double min, double max}) _pipWidthLimits(
+    double width, {
+    required bool music,
+  }) {
+    final halfWidth = (width - 8) / 2;
+    final maxWithMusic = (width - 8 - _musicDockMinWidth).clamp(110.0, width);
+    final min = music && maxWithMusic < halfWidth ? maxWithMusic : halfWidth;
+    return (min: min, max: music ? maxWithMusic.clamp(min, width) : width);
+  }
+
   double _dockBottomPadding(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
     final split = _isSplitLayout(size, _splitGap(context));
@@ -5085,16 +5072,46 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           : sideBySide
           ? size.width / 2
           : size.width;
-      final defaultPipWidth = (dockWidth - 36) / 2;
-      final pipWidth = (_pipWidthOverride ?? defaultPipWidth).clamp(
-        defaultPipWidth,
-        (dockWidth - 28).clamp(defaultPipWidth, double.infinity),
+      final limits = _pipWidthLimits(
+        dockWidth - 28,
+        music: _hasMusicDock && !split,
+      );
+      final pipWidth = (_pipWidthOverride ?? limits.max).clamp(
+        limits.min,
+        limits.max,
       );
       final mediaHeight = (pipWidth * 9 / 16).clamp(62.0, 420.0);
       return (sideBySide ? 35 : 102) + mediaHeight;
     }
     return _hasMusicDock && (!split || showVideoWindow) ? 166 : 96;
   }
+
+  Widget _animateMediaDock(
+    BuildContext context, {
+    required Widget child,
+    required AnimationController controller,
+    required double height,
+    required bool aboveTabs,
+    required bool video,
+  }) => AnimatedBuilder(
+    animation: controller,
+    child: child,
+    builder: (context, child) {
+      final dragging = video ? _draggingFromPip : _draggingFromMusicDock;
+      final travel =
+          height +
+          (aboveTabs ? _dockHeight : 0) +
+          MediaQuery.viewPaddingOf(context).bottom +
+          20;
+      return IgnorePointer(
+        ignoring: controller.value > .05 && !dragging,
+        child: Transform.translate(
+          offset: Offset(0, travel * controller.value),
+          child: child,
+        ),
+      );
+    },
+  );
 
   Widget _buildMediaDock(
     BuildContext context, {
@@ -5103,10 +5120,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     bool showEmptyMusic = false,
     bool aboveTabs = true,
   }) {
-    final video =
-        (showVideoWindow && !_draggingFromPip) ||
-            _videoFullscreen ||
-            _inSystemPip
+    final video = (split && showVideoWindow) || _videoFullscreen || _inSystemPip
         ? null
         : _video;
     final isEditing = _tabIndex == 1 && _isEditingPlaylist;
@@ -5137,16 +5151,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       child: LayoutBuilder(
         builder: (context, constraints) {
           const gap = 8.0;
-          final halfWidth = (constraints.maxWidth - gap) / 2;
-          final maxWithMusic = (constraints.maxWidth - gap - _musicDockMinWidth)
-              .clamp(110.0, constraints.maxWidth);
-          final minPipWidth = music
-              ? (halfWidth < maxWithMusic ? halfWidth : maxWithMusic)
-              : halfWidth;
-          final maxPipWidth = music
-              ? maxWithMusic.clamp(minPipWidth, constraints.maxWidth)
-              : constraints.maxWidth;
-          final pipWidth = (_pipWidthOverride ?? minPipWidth).clamp(
+          final limits = _pipWidthLimits(constraints.maxWidth, music: music);
+          final minPipWidth = limits.min;
+          final maxPipWidth = limits.max;
+          final pipWidth = (_pipWidthOverride ?? maxPipWidth).clamp(
             minPipWidth,
             maxPipWidth,
           );
@@ -5198,7 +5206,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             );
           }
 
-          final musicDock = RepaintBoundary(
+          Widget musicDock = RepaintBoundary(
             child: _buildMiniPlayerCard(
               context,
               compact: video != null,
@@ -5213,12 +5221,26 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                         onMediaDragEnd(distance, velocity, fromVideo: false),
             ),
           );
+          if (!split) {
+            musicDock = _animateMediaDock(
+              context,
+              child: musicDock,
+              controller: _nowPlayingSheetController,
+              height: _dockHeight,
+              aboveTabs: aboveTabs,
+              video: false,
+            );
+          }
           if (video == null) return musicDock;
 
           final pipSurface = showVideoWindow
-              ? const ColoredBox(color: Colors.black)
+              ? CachedCoverImage(
+                  imageUrl: video.track.thumbnail,
+                  fit: BoxFit.cover,
+                  fallback: ColoredBox(color: video.track.coverColor),
+                )
               : InlineVideoSurface(key: _videoSurfaceKey, session: video);
-          final pip = RepaintBoundary(
+          Widget pip = RepaintBoundary(
             child: _VideoPictureInPicture(
               session: video,
               surface: pipSurface,
@@ -5288,6 +5310,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     },
             ),
           );
+          if (!split) {
+            pip = _animateMediaDock(
+              context,
+              child: pip,
+              controller: _videoSheetController,
+              height: pipWidth * 9 / 16,
+              aboveTabs: aboveTabs,
+              video: true,
+            );
+          }
           if (!music) {
             return Align(
               alignment: _videoOnLeft
@@ -5599,6 +5631,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ),
   );
 
+  double _tabHeaderHeight(BuildContext context) =>
+      26 +
+      (MediaQuery.textScalerOf(context).scale(34) * 1.15).clamp(
+        42,
+        double.infinity,
+      );
+
   Widget _buildTabHeader(
     BuildContext context,
     ThemeData theme,
@@ -5607,35 +5646,38 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     bool reserveBackSpace = false,
     List<Widget> actions = const [],
   }) {
-    return Padding(
-      key: ValueKey('tab-header-$title'),
-      padding: EdgeInsets.fromLTRB(
-        reserveBackSpace && leading == null ? 68 : 20,
-        14,
-        16,
-        12,
-      ),
-      child: Row(
-        children: [
-          if (leading != null) ...[leading, const SizedBox(width: 8)],
-          Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.headlineLarge?.copyWith(
-                fontSize: 34,
-                height: 1.15,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.6,
+    return SizedBox(
+      height: _tabHeaderHeight(context),
+      child: Padding(
+        key: ValueKey('tab-header-$title'),
+        padding: EdgeInsets.fromLTRB(
+          reserveBackSpace && leading == null ? 68 : 20,
+          14,
+          16,
+          12,
+        ),
+        child: Row(
+          children: [
+            if (leading != null) ...[leading, const SizedBox(width: 8)],
+            Expanded(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.headlineLarge?.copyWith(
+                  fontSize: 34,
+                  height: 1.15,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.6,
+                ),
               ),
             ),
-          ),
-          for (var i = 0; i < actions.length; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            actions[i],
+            for (var i = 0; i < actions.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              actions[i],
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -5910,6 +5952,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     tooltip: '뒤로',
     onBack: _closeAccountPlaylist,
     child: RefreshIndicator(
+      edgeOffset: _tabHeaderHeight(context),
       onRefresh: () => _loadVideoFeed(_accountPlaylistVideos, reset: true),
       child: _buildVideoFeed(
         context,
@@ -5963,6 +6006,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return Stack(
       children: [
         RefreshIndicator(
+          edgeOffset: _tabHeaderHeight(context),
           onRefresh: _refreshMyPage,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -6178,6 +6222,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         tooltip: '뒤로',
         onBack: () => setState(() => _showWatchHistory = false),
         child: RefreshIndicator(
+          edgeOffset: _tabHeaderHeight(context),
           onRefresh: () => _loadVideoFeed(_watchHistoryFeed, reset: true),
           child: _webSession == null
               ? ListView(
@@ -6830,7 +6875,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   Widget _buildHomePane(BuildContext context) => RefreshIndicator(
-    onRefresh: () => _loadVideoFeed(_homeFeed, reset: true, refresh: true),
+    edgeOffset: _tabHeaderHeight(context),
+    onRefresh: () => _loadVideoFeed(
+      _homeFeed,
+      reset: true,
+      refresh: true,
+      pullToRefresh: true,
+    ),
     child: _buildVideoFeed(
       context,
       _homeFeed,
@@ -6982,6 +7033,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         ? _subscriptionChannelFeed
         : _subscriptionsFeed;
     final feedView = RefreshIndicator(
+      edgeOffset: _tabHeaderHeight(context),
       onRefresh: () => _loadVideoFeed(activeFeed, reset: true, refresh: true),
       child: _buildVideoFeed(
         context,
@@ -7227,7 +7279,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       reset: feed.results.isEmpty,
       refresh: (home || subscriptions) && feed.results.isEmpty,
     );
-    final footer = feed.loading
+    final footer = feed.refreshing
+        ? null
+        : feed.loading
         ? const Padding(
             padding: EdgeInsets.all(24),
             child: Center(
@@ -7261,7 +7315,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             : 'search-video-feed',
       ),
       controller: feed.scroll,
-      physics: home || history || accountPlaylist
+      physics: home || history || accountPlaylist || subscriptions
           ? const AlwaysScrollableScrollPhysics()
           : null,
       padding: EdgeInsets.fromLTRB(0, 0, 0, bottomPadding),
@@ -7660,6 +7714,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       tooltip: '뒤로',
       onBack: _closeMusicPlaylist,
       child: RefreshIndicator(
+        edgeOffset: _tabHeaderHeight(context),
         onRefresh: () => _loadMusicPlaylist(reset: true),
         child: ListView.builder(
           key: const Key('popular-music-playlist-tracks'),
@@ -7733,6 +7788,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return Stack(
       children: [
         RefreshIndicator(
+          edgeOffset: _tabHeaderHeight(context),
           key: const Key('library-refresh-indicator'),
           color: replicaAccentColor,
           onRefresh: _refreshLibrary,
@@ -9067,16 +9123,18 @@ class _VideoFeed {
   String? emptyMessage;
   int generation = 0;
   bool loading = false;
+  bool refreshing = false;
   bool requested = false;
 
-  void reset() {
+  void reset({bool keepResults = false}) {
     generation++;
-    results = const [];
+    if (!keepResults) results = const [];
     continuation = null;
     seenCursors.clear();
     error = null;
     emptyMessage = null;
     loading = false;
+    refreshing = false;
     requested = false;
   }
 }
@@ -9211,7 +9269,7 @@ class _VideoPictureInPictureState extends State<_VideoPictureInPicture> {
                     tooltip: 'PiP 닫기',
                     onPressed: widget.onClose,
                     style: IconButton.styleFrom(
-                      backgroundColor: Colors.black54,
+                      backgroundColor: Colors.black.withValues(alpha: .27),
                       foregroundColor: Colors.white,
                       minimumSize: const Size.square(32),
                       padding: EdgeInsets.zero,

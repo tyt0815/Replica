@@ -270,6 +270,17 @@ class MainActivity : AudioServiceActivity() {
             ch.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "session" -> result.success(WebLoginActivity.readSession(applicationContext))
+                    "openShortsExperiment" -> {
+                        val videoId = call.argument<String>("videoId").orEmpty()
+                        if (!Regex("[A-Za-z0-9_-]{11}").matches(videoId)) {
+                            result.error("invalid_video", "올바른 YouTube 영상 ID가 필요합니다.", null)
+                        } else {
+                            startActivity(Intent(this, ShortsExperimentActivity::class.java).apply {
+                                putExtra("videoId", videoId)
+                            })
+                            result.success(null)
+                        }
+                    }
                     "logout" -> {
                         WebLoginActivity.clearSession(applicationContext)
                         backendScope.launch { runCatching { engineManager.ytRefreshSession() } }
