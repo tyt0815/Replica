@@ -44,6 +44,7 @@ class VideoWatchPane extends StatefulWidget {
     required this.onSelectVideo,
     required this.onRate,
     required this.onSubscribe,
+    this.onOpenChannel,
     this.allowSwipeDown = true,
     this.onDragMinimizeStart,
     this.onDragMinimizeUpdate,
@@ -54,6 +55,7 @@ class VideoWatchPane extends StatefulWidget {
   final VoidCallback onMinimize, onFullscreen, onShare, onSave, onSubscribe;
   final ValueChanged<TrackItem> onSelectVideo;
   final ValueChanged<String> onRate;
+  final void Function(String url, String title, String? avatar)? onOpenChannel;
   final bool allowSwipeDown;
   final VoidCallback? onDragMinimizeStart;
   final ValueChanged<double>? onDragMinimizeUpdate;
@@ -360,30 +362,34 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
       final video = widget.session;
       final theme = Theme.of(context);
       final caption = theme.textTheme.bodySmall?.copyWith(
+        fontSize: 12,
         color: theme.colorScheme.onSurfaceVariant,
       );
+      final channelUrl = video.channelId != null && video.channelId!.isNotEmpty
+          ? '/channel/${video.channelId}'
+          : video.track.channelUrl;
       return ListView(
         key: PageStorageKey('watch-details-${video.track.id}'),
         padding: EdgeInsets.only(
-          bottom: MediaQuery.viewPaddingOf(context).bottom + 16,
+          bottom: MediaQuery.viewPaddingOf(context).bottom + 14,
         ),
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Text(
               video.displayTitle,
               key: const Key('video-title'),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: 19,
-                height: 1.28,
+                fontSize: 16.5,
+                height: 1.22,
                 fontWeight: FontWeight.w800,
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 6, 8, 0),
+            padding: const EdgeInsets.fromLTRB(12, 2, 6, 0),
             child: Row(
               children: [
                 Flexible(
@@ -400,8 +406,12 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                   style: TextButton.styleFrom(
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     foregroundColor: theme.colorScheme.onSurface,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(48, 30),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    minimumSize: const Size(40, 24),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   child: const Text('더보기'),
                 ),
@@ -409,30 +419,47 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 0),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: Row(
               children: [
-                VideoChannelAvatar(url: video.avatar, size: 36),
-                const SizedBox(width: 12),
                 Expanded(
-                  child: Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          video.displayChannel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: channelUrl != null && widget.onOpenChannel != null
+                        ? () => widget.onOpenChannel!(
+                            channelUrl,
+                            video.displayChannel,
+                            video.avatar,
+                          )
+                        : null,
+                    child: Row(
+                      children: [
+                        VideoChannelAvatar(url: video.avatar, size: 32),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  video.displayChannel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (video.displaySubscribers?.isNotEmpty ==
+                                  true) ...[
+                                const SizedBox(width: 6),
+                                Text(video.displaySubscribers!, style: caption),
+                              ],
+                            ],
                           ),
                         ),
-                      ),
-                      if (video.displaySubscribers?.isNotEmpty == true) ...[
-                        const SizedBox(width: 8),
-                        Text(video.displaySubscribers!, style: caption),
                       ],
-                    ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -447,8 +474,12 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                         ? theme.colorScheme.onSurface
                         : null,
                     shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    minimumSize: const Size(56, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    minimumSize: const Size(50, 30),
+                    textStyle: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                   onPressed:
                       video.updatingSubscription || video.subscribed == null
@@ -459,17 +490,17 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
               ],
             ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
           SizedBox(
-            height: 40,
+            height: 34,
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 children: [
                   Material(
                     color: theme.colorScheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(20),
                     clipBehavior: Clip.antiAlias,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -486,7 +517,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                               : () => widget.onRate('LIKE'),
                         ),
                         SizedBox(
-                          height: 18,
+                          height: 15,
                           child: VerticalDivider(
                             width: 1,
                             color: theme.dividerColor,
@@ -494,6 +525,11 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                         ),
                         IconButton(
                           tooltip: '싫어요',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 34,
+                            height: 34,
+                          ),
                           onPressed:
                               video.updatingRating || !video.canRate('DISLIKE')
                               ? null
@@ -502,19 +538,19 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                             video.rating == 'DISLIKE'
                                 ? Icons.thumb_down_rounded
                                 : Icons.thumb_down_outlined,
-                            size: 20,
+                            size: 17,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   _VideoPill(
                     icon: Icons.reply_rounded,
                     label: '공유',
                     onTap: widget.onShare,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   _VideoPill(
                     key: const Key('video-save-button'),
                     icon: Icons.bookmark_border_rounded,
@@ -526,16 +562,16 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 18),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
             child: Material(
               color: theme.colorScheme.surfaceContainer,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 key: const Key('video-comments-open'),
                 onTap: () => _openPanel(VideoWatchPanel.comments),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -543,22 +579,25 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                         children: [
                           const Text(
                             '댓글',
-                            style: TextStyle(fontWeight: FontWeight.w700),
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 5),
                           Text(video.commentsCount ?? '', style: caption),
                           const Spacer(),
-                          const Icon(Icons.unfold_more_rounded, size: 18),
+                          const Icon(Icons.unfold_more_rounded, size: 16),
                         ],
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 6),
                       Row(
                         children: [
                           VideoChannelAvatar(
                             url: video.comments.firstOrNull?.avatar,
-                            size: 26,
+                            size: 22,
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               video.comments.firstOrNull?.text ??
@@ -567,7 +606,9 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                                       : '댓글 보기'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                         ],
@@ -588,13 +629,22 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                   video.ensureRelatedAvatar(item.track.channelUrl);
                 }
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.only(bottom: 10),
                   child: VideoFeedCard(
                     track: item.track,
                     channelAvatar: avatar,
                     line1: item.line1,
                     line2: item.line2,
                     onTap: () => widget.onSelectVideo(item.track),
+                    onChannelTap:
+                        item.track.channelUrl != null &&
+                            widget.onOpenChannel != null
+                        ? () => widget.onOpenChannel!(
+                            item.track.channelUrl!,
+                            item.track.artist,
+                            avatar,
+                          )
+                        : null,
                   ),
                 );
               },
@@ -631,20 +681,20 @@ class _VideoPill extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 icon,
-                size: 20,
+                size: 17,
                 color: onTap == null ? Theme.of(context).disabledColor : null,
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: onTap == null ? Theme.of(context).disabledColor : null,
                 ),

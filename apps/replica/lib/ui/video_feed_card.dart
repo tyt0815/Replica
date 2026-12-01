@@ -115,6 +115,7 @@ class VideoFeedCard extends StatelessWidget {
     super.key,
     required this.track,
     required this.onTap,
+    this.onChannelTap,
     this.channelAvatar,
     this.line1,
     this.line2,
@@ -126,6 +127,7 @@ class VideoFeedCard extends StatelessWidget {
   final String? line1;
   final String? line2;
   final VoidCallback onTap;
+  final VoidCallback? onChannelTap;
   final Widget? trailing;
 
   @override
@@ -279,11 +281,15 @@ class VideoFeedCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  VideoChannelAvatar(
-                    key: ValueKey('video-avatar-${track.id}'),
-                    url: avatarUrl,
-                    size: 36,
-                    isLive: isLive,
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onChannelTap,
+                    child: VideoChannelAvatar(
+                      key: ValueKey('video-avatar-${track.id}'),
+                      url: avatarUrl,
+                      size: 36,
+                      isLive: isLive,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(

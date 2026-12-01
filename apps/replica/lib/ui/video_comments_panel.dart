@@ -191,11 +191,11 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
       child: Column(
         children: [
           SizedBox(
-            height: 16,
+            height: 12,
             child: Center(
               child: Container(
-                width: 36,
-                height: 4,
+                width: 34,
+                height: 3.5,
                 decoration: BoxDecoration(
                   color: theme.colorScheme.onSurface.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(3),
@@ -204,22 +204,24 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
             ),
           ),
           SizedBox(
-            height: 46,
+            height: 38,
             child: Padding(
-              padding: const EdgeInsets.only(left: 16, right: 4),
+              padding: const EdgeInsets.only(left: 14, right: 4),
               child: Row(
                 children: [
                   Text(
                     '댓글',
-                    style: theme.textTheme.titleLarge?.copyWith(
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontSize: 16.5,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   if (session.commentsCount case final count?) ...[
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     Text(
                       count,
-                      style: theme.textTheme.bodyMedium?.copyWith(
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 13,
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
@@ -227,6 +229,8 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                   const Spacer(),
                   IconButton(
                     tooltip: '댓글 안내',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 20,
                     onPressed: () => ScaffoldMessenger.maybeOf(context)
                         ?.showSnackBar(
                           const SnackBar(
@@ -238,6 +242,8 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                   IconButton(
                     key: const Key('video-comments-close'),
                     tooltip: '댓글 닫기',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 20,
                     onPressed: widget.onClose,
                     icon: const Icon(Icons.close_rounded),
                   ),
@@ -247,12 +253,12 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
           ),
           if (session.commentSort.isNotEmpty)
             SizedBox(
-              height: 49,
+              height: 38,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
                 itemCount: session.commentSort.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
                 itemBuilder: (context, index) {
                   final sort = session.commentSort[index];
                   final selected = session.selectedCommentSort == null
@@ -263,10 +269,18 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                     label: Text(_sortTitle(sort.title)),
                     selected: selected,
                     showCheckmark: false,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 0,
+                    ),
                     side: BorderSide.none,
                     selectedColor: theme.colorScheme.onSurface,
                     backgroundColor: theme.colorScheme.surfaceContainer,
                     labelStyle: TextStyle(
+                      fontSize: 12.5,
                       color: selected
                           ? theme.colorScheme.surface
                           : theme.colorScheme.onSurface,
@@ -299,7 +313,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
             child: ListView.builder(
               key: const Key('video-comments-list'),
               controller: _scroll,
-              padding: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.symmetric(vertical: 6),
               itemCount: session.comments.length + 1,
               itemBuilder: (context, index) {
                 if (index == session.comments.length) return _footer();
@@ -314,7 +328,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                         comment.replyCount.isNotEmpty ||
                         thread != null)
                       Padding(
-                        padding: const EdgeInsets.only(left: 61, right: 12),
+                        padding: const EdgeInsets.only(left: 46, right: 12),
                         child: Align(
                           alignment: Alignment.centerLeft,
                           child: TextButton.icon(
@@ -469,29 +483,30 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
         ? comment.likesLiked
         : comment.likes;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 4, 0),
+      padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 2),
-            child: _avatar(comment, isReply ? 28 : 40),
+            child: _avatar(comment, isReply ? 20 : 26),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (comment.pinned)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 5),
+                    padding: const EdgeInsets.only(bottom: 3),
                     child: Row(
                       children: [
-                        Icon(Icons.push_pin_rounded, size: 13, color: muted),
+                        Icon(Icons.push_pin_rounded, size: 12, color: muted),
                         const SizedBox(width: 4),
                         Text(
                           '작성자가 고정함',
                           style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 11.5,
                             color: muted,
                           ),
                         ),
@@ -503,8 +518,8 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                   children: [
                     Expanded(
                       child: Wrap(
-                        spacing: 5,
-                        runSpacing: 3,
+                        spacing: 4,
+                        runSpacing: 2,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           DecoratedBox(
@@ -512,7 +527,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                               color: comment.byCreator
                                   ? theme.colorScheme.onSurface
                                   : Colors.transparent,
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(10),
                             ),
                             child: Padding(
                               padding: EdgeInsets.symmetric(
@@ -522,6 +537,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                               child: Text(
                                 comment.author ?? '사용자',
                                 style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 11.5,
                                   color: comment.byCreator
                                       ? theme.colorScheme.surface
                                       : muted,
@@ -533,13 +549,14 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                           if (comment.verified)
                             Icon(
                               Icons.check_circle_rounded,
-                              size: 12,
+                              size: 11,
                               color: muted,
                             ),
                           if (comment.published.isNotEmpty)
                             Text(
                               '· ${comment.published}',
                               style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 11.5,
                                 color: muted,
                               ),
                             ),
@@ -547,11 +564,11 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                       ),
                     ),
                     SizedBox.square(
-                      dimension: 28,
+                      dimension: 24,
                       child: PopupMenuButton<String>(
                         tooltip: '댓글 메뉴',
                         padding: EdgeInsets.zero,
-                        icon: const Icon(Icons.more_horiz_rounded, size: 20),
+                        icon: const Icon(Icons.more_horiz_rounded, size: 17),
                         onSelected: (value) {
                           if (value == 'copy') {
                             unawaited(
@@ -579,16 +596,19 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 VideoTimestampText(
                   text: comment.text,
                   onSeek: (position) =>
                       unawaited(widget.session.seekTo(position)),
-                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontSize: 13,
+                    height: 1.32,
+                  ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 2),
                 Wrap(
-                  spacing: 8,
+                  spacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     _ratingButton(
@@ -616,8 +636,13 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                     ),
                     IconButton(
                       tooltip: '답글 작성',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 28,
+                        height: 28,
+                      ),
                       visualDensity: VisualDensity.compact,
-                      iconSize: 20,
+                      iconSize: 16,
                       onPressed: root.replyToken == null
                           ? null
                           : () => _beginReply(
@@ -630,7 +655,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                       Icon(
                         Icons.favorite_rounded,
                         color: theme.colorScheme.primary,
-                        size: 15,
+                        size: 14,
                       ),
                   ],
                 ),
@@ -658,17 +683,20 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
         onPressed: onTap,
         style: TextButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 2),
-          minimumSize: const Size(32, 36),
+          minimumSize: const Size(26, 28),
           foregroundColor: selected
               ? theme.colorScheme.primary
               : theme.colorScheme.onSurface,
           disabledForegroundColor: theme.colorScheme.onSurfaceVariant,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        icon: Icon(icon, size: 20),
+        icon: Icon(icon, size: 16),
         label: label.isEmpty
             ? const SizedBox.shrink()
-            : Text(label, style: theme.textTheme.bodySmall),
+            : Text(
+                label,
+                style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
+              ),
       ),
     );
   }
@@ -681,7 +709,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
     return SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+        padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -730,8 +758,8 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                       fillColor: theme.colorScheme.surfaceContainer,
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
+                        horizontal: 14,
+                        vertical: 8,
                       ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(24),

@@ -221,6 +221,36 @@ class ReplicaBackend(
                 continuation = req["continuation"]?.jsonPrimitive?.content,
             ))
         }
+        "channel_page" -> {
+            val url = req.getValue("url").jsonPrimitive.content
+            require(url.startsWith("/channel/")) { "올바른 채널 주소가 필요합니다." }
+            channelPageJson(engineManager.extractChannelDetail(
+                url = url,
+                continuation = req["continuation"]?.jsonPrimitive?.content,
+            ))
+        }
+        "channel_latest_videos" -> {
+            val url = req.getValue("url").jsonPrimitive.content
+            require(url.startsWith("/channel/")) { "올바른 채널 주소가 필요합니다." }
+            val continuation = req["continuation"]?.jsonPrimitive?.content
+            if (continuation != null) {
+                videoFeedJson(engineManager.extractChannelDetail(url = url, continuation = continuation))
+            } else {
+                val rootPage = engineManager.extractChannelDetail(url = url)
+                val videosTabUrl = rootPage.pageTabs.firstOrNull { tab ->
+                    val tabUrl = tab.url.orEmpty()
+                    tabUrl.contains("/videos") ||
+                        tab.title.equals("동영상", ignoreCase = true) ||
+                        tab.title.equals("Videos", ignoreCase = true)
+                }?.url
+                val targetPage = if (videosTabUrl != null) {
+                    runCatching { engineManager.extractChannelDetail(url = videosTabUrl) }.getOrDefault(rootPage)
+                } else {
+                    rootPage
+                }
+                videoFeedJson(targetPage)
+            }
+        }
         "account_playlists" -> {
             require(cookieProvider().isNotBlank()) { "YouTube 로그인이 필요합니다." }
             val page = engineManager.extractChannelDetail("/feed/playlists", continuation = req["continuation"]?.jsonPrimitive?.content)
@@ -345,6 +375,98 @@ class ReplicaBackend(
         })
         page.emptyMessage?.let { put("empty_message", it) }
         page.partialErrorCode?.let { put("partial_error", it) }
+    }
+
+    private fun channelPageJson(page: YtFeedPage): JsonObject = buildJsonObject {
+        page.pageHeader?.let { header ->
+            val avatar = header.thumbs.lastOrNull()?.url.orEmpty()
+            val banner = header.banner.lastOrNull()?.url.orEmpty()
+            header.channelId?.let { id ->
+                if (avatar.isNotBlank()) channelAvatarCache["/channel/$id"] = avatar
+            }
+            put("header", buildJsonObject {
+                header.title?.let { put("title", it) }
+                header.subtitleLine1?.let { put("line1", it) }
+                header.subtitleLine2?.let { put("line2", it) }
+                if (avatar.isNotBlank()) put("avatar", avatar)
+                if (banner.isNotBlank()) put("banner", banner)
+                header.channelId?.let { put("channel_id", it) }
+                header.subscribed?.let { put("subscribed", it) }
+            })
+        }
+        put("tabs", buildJsonArray {
+            for (tab in page.pageTabs) {
+                add(buildJsonObject {
+                    put("title", tab.title)
+                    tab.url?.let { put("url", it) }
+                    put("home", tab.home)
+                    put("selected", tab.selected)
+                })
+            }
+        })
+        put("chips", buildJsonArray {
+            for (chip in page.chips) {
+                add(buildJsonObject {
+                    put("title", chip.title)
+                    chip.token?.let { put("token", it) }
+                    put("selected", chip.selected)
+                })
+            }
+        })
+        put("sort", buildJsonArray {
+            for (chip in page.sort) {
+                add(buildJsonObject {
+                    put("title", chip.title)
+                    chip.token?.let { put("token", it) }
+                    put("selected", chip.selected)
+                })
+            }
+        })
+        put("sections", buildJsonArray {
+            for (section in page.sections) {
+                if (section.items.isEmpty()) continue
+                add(buildJsonObject {
+                    section.header?.title?.let { put("title", it) }
+                    put("layout", section.layout)
+                    put("items", buildJsonArray {
+                        for (item in section.items) {
+                            when (item.kind) {
+                                YtFeedItem.KIND_VIDEO -> add(buildJsonObject {
+                                    put("kind", "video")
+                                    for ((key, value) in trackJson(item)) put(key, value)
+                                    item.subtitleLine1?.let { put("line1", it) }
+                                    item.subtitleLine2?.let { put("line2", it) }
+                                    item.watchedPercent?.let { put("watched_percent", it) }
+                                    channelUrlFor(item)?.let { url ->
+                                        put("channel_url", url)
+                                        channelAvatarCache[url]?.let { put("channel_avatar", it) }
+                                    }
+                                })
+                                YtFeedItem.KIND_PLAYLIST -> add(buildJsonObject {
+                                    put("kind", "playlist")
+                                    put("id", item.id)
+                                    put("title", item.title)
+                                    put("url", item.url ?: "/playlist?list=${item.id}")
+                                    put("subtitle", listOfNotNull(item.subtitleLine1, item.subtitleLine2).distinct().joinToString(" · "))
+                                    put("thumbnail", item.thumbs.lastOrNull()?.url.orEmpty())
+                                    put("item_count", item.itemCount.orEmpty())
+                                })
+                                YtFeedItem.KIND_CHANNEL -> add(buildJsonObject {
+                                    put("kind", "channel")
+                                    put("id", item.id)
+                                    put("title", item.title)
+                                    put("url", item.url ?: "/channel/${item.id}")
+                                    put("avatar", item.thumbs.lastOrNull()?.url.orEmpty())
+                                    put("subtitle", listOfNotNull(item.subtitleLine1, item.subtitleLine2).distinct().joinToString(" · "))
+                                })
+                            }
+                        }
+                    })
+                })
+            }
+        })
+        page.continuation?.let { put("continuation", it) }
+        page.emptyMessage?.let { put("empty_message", it) }
     }
 
     private fun subscriptionsFeedJson(page: YtFeedPage): JsonObject = buildJsonObject {

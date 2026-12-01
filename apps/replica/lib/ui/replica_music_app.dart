@@ -20,6 +20,7 @@ import 'coss_components.dart';
 import 'now_playing_sheet.dart';
 import 'video_watch_pane.dart';
 import 'account_playlist_card.dart';
+import 'channel_page.dart';
 import 'music_discovery_shelf.dart';
 
 enum _SettingsSection { appInfo, display, quality, storage, advanced }
@@ -122,8 +123,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final _searchFeed = _VideoFeed();
   final _homeFeed = _VideoFeed();
   final _subscriptionsFeed = _VideoFeed();
+  final _subscriptionChannelFeed = _VideoFeed();
   List<({String id, String title, String url, String avatar, bool isLive})>
   _subscribedChannels = const [];
+  ({String id, String title, String url, String avatar, bool isLive})?
+  _selectedSubscriptionChannel;
+  bool _showAllSubscriptions = false;
+  ({String url, String title, String? avatar})? _openChannel;
   final _watchHistoryFeed = _VideoFeed();
   final Map<String, String> _channelAvatars = {};
   final Set<String> _pendingChannelAvatars = {};
@@ -240,6 +246,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _homeFeed.scroll.addListener(() => _maybeLoadMoreVideos(_homeFeed));
     _subscriptionsFeed.scroll.addListener(
       () => _maybeLoadMoreVideos(_subscriptionsFeed),
+    );
+    _subscriptionChannelFeed.scroll.addListener(
+      () => _maybeLoadMoreVideos(_subscriptionChannelFeed),
     );
     _watchHistoryFeed.scroll.addListener(
       () => _maybeLoadMoreVideos(_watchHistoryFeed),
@@ -397,6 +406,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   void _selectTab(int index) {
+    if (_openChannel != null) {
+      setState(() => _openChannel = null);
+    }
     if (_tabIndex == index) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _tabIndex = index);
@@ -420,8 +432,23 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   void _onDockTabPressed(int index) {
+    if (_openChannel != null) {
+      setState(() => _openChannel = null);
+      if (_tabIndex != index) {
+        _selectTab(index);
+      }
+      return;
+    }
     if (_tabIndex != index) {
       _selectTab(index);
+      return;
+    }
+    if (index == 4 &&
+        (_showAllSubscriptions || _selectedSubscriptionChannel != null)) {
+      setState(() {
+        _showAllSubscriptions = false;
+        _selectedSubscriptionChannel = null;
+      });
       return;
     }
     if (index == 0 && _showSettings) {
@@ -458,7 +485,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       0 => _myPageScrollController,
       1 => _libraryScrollController,
       2 => _searchFeed.scroll,
-      4 => _subscriptionsFeed.scroll,
+      4 =>
+        _selectedSubscriptionChannel != null
+            ? _subscriptionChannelFeed.scroll
+            : _subscriptionsFeed.scroll,
       _ => _homeFeed.scroll,
     };
     if (!controller.hasClients ||
@@ -501,6 +531,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _searchFeed.scroll.dispose();
     _homeFeed.scroll.dispose();
     _subscriptionsFeed.scroll.dispose();
+    _subscriptionChannelFeed.scroll.dispose();
     _watchHistoryFeed.scroll.dispose();
     _accountPlaylistVideos.scroll.dispose();
     _musicPlaylistFeed.scroll.dispose();
@@ -1499,7 +1530,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _webSession = null;
         _homeFeed.reset();
         _subscriptionsFeed.reset();
+        _subscriptionChannelFeed.reset();
         _subscribedChannels = const [];
+        _selectedSubscriptionChannel = null;
+        _showAllSubscriptions = false;
         _watchHistoryFeed.reset();
         _accountPlaylists.reset();
         _accountPlaylistVideos.reset();
@@ -1530,7 +1564,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _webSession = session;
         _homeFeed.reset();
         _subscriptionsFeed.reset();
+        _subscriptionChannelFeed.reset();
         _subscribedChannels = const [];
+        _selectedSubscriptionChannel = null;
+        _showAllSubscriptions = false;
         _watchHistoryFeed.reset();
         _accountPlaylists.reset();
         _accountPlaylistVideos.reset();
@@ -1565,7 +1602,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             (identical(feed, _watchHistoryFeed) ||
                     identical(feed, _accountPlaylistVideos)
                 ? 0
-                : identical(feed, _subscriptionsFeed)
+                : identical(feed, _subscriptionsFeed) ||
+                      identical(feed, _subscriptionChannelFeed)
                 ? 4
                 : identical(feed, _homeFeed)
                 ? 3
@@ -1614,6 +1652,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }) async {
     final home = identical(feed, _homeFeed);
     final subscriptions = identical(feed, _subscriptionsFeed);
+    final subChannel = identical(feed, _subscriptionChannelFeed);
     final history = identical(feed, _watchHistoryFeed);
     final accountPlaylist = identical(feed, _accountPlaylistVideos);
     final query = _searchQuery;
@@ -1621,8 +1660,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return;
     }
     if (accountPlaylist && _selectedAccountPlaylist == null) return;
+    if (subChannel && _selectedSubscriptionChannel == null) return;
     if (!home &&
         !subscriptions &&
+        !subChannel &&
         !history &&
         !accountPlaylist &&
         query == null) {
@@ -1642,6 +1683,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       final data = await widget.core.invoke({
         'op': accountPlaylist
             ? 'account_playlist_videos'
+            : subChannel
+            ? 'channel_latest_videos'
             : subscriptions
             ? 'subscriptions'
             : history
@@ -1650,7 +1693,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             ? 'home_feed'
             : 'search',
         if (accountPlaylist) 'url': _selectedAccountPlaylist!.url,
-        if (!home && !subscriptions && !history && !accountPlaylist)
+        if (subChannel) 'url': _selectedSubscriptionChannel!.url,
+        if (!home &&
+            !subscriptions &&
+            !subChannel &&
+            !history &&
+            !accountPlaylist)
           'query': query,
         'continuation': ?cursor,
         if (refresh) 'refresh': true,
@@ -1971,6 +2019,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
+  void _openChannelPage(String url, String title, String? avatar) {
+    if (!url.startsWith('/channel/')) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _openChannel = (url: url, title: title, avatar: avatar);
+    });
+  }
+
   Widget _buildVideoWindow(BuildContext context, VideoWatchSession video) {
     final allowSwipeDown = !_isSplitLayout(MediaQuery.sizeOf(context));
     return VideoWatchPane(
@@ -1988,6 +2044,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       onSelectVideo: _openSearchVideo,
       onRate: (status) => unawaited(_videoAction(() => video.rate(status))),
       onSubscribe: () => unawaited(_videoAction(video.toggleSubscription)),
+      onOpenChannel: (url, title, avatar) {
+        if (allowSwipeDown) _minimizeVideoWindow();
+        _openChannelPage(url, title, avatar);
+      },
     );
   }
 
@@ -4203,6 +4263,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   : _videoExpanded);
           final canExit =
               !_videoFullscreen &&
+              _openChannel == null &&
               (isSplitMode || (!_isNowPlayingOpen && !showVideoWindow)) &&
               !_isEditingPlaylist &&
               _selectedPlaylistId == null &&
@@ -4222,17 +4283,44 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   ),
                 ),
               Expanded(
-                child: IndexedStack(
-                  index: _tabIndex,
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    _buildMyPageNavigator(context),
-                    _buildLibraryNavigator(context, visiblePlaylists),
-                    SafeArea(bottom: false, child: _buildSearchPane(context)),
-                    SafeArea(bottom: false, child: _buildHomePane(context)),
-                    SafeArea(
-                      bottom: false,
-                      child: _buildSubscriptionsPane(context),
+                    IndexedStack(
+                      index: _tabIndex,
+                      children: [
+                        _buildMyPageNavigator(context),
+                        _buildLibraryNavigator(context, visiblePlaylists),
+                        SafeArea(
+                          bottom: false,
+                          child: _buildSearchPane(context),
+                        ),
+                        SafeArea(bottom: false, child: _buildHomePane(context)),
+                        SafeArea(
+                          bottom: false,
+                          child: _buildSubscriptionsPane(context),
+                        ),
+                      ],
                     ),
+                    if (_openChannel case final channel?)
+                      ChannelPage(
+                        core: widget.core,
+                        url: channel.url,
+                        initialTitle: channel.title,
+                        initialAvatar: channel.avatar,
+                        webSession: _webSession,
+                        bottomPadding: _dockBottomPadding(context),
+                        onBack: () => setState(() => _openChannel = null),
+                        onSelectVideo: _openSearchVideo,
+                        onSelectPlaylist: (playlist) {
+                          setState(() {
+                            _openChannel = null;
+                            _tabIndex = 0;
+                          });
+                          _openAccountPlaylist(playlist);
+                        },
+                        onSelectChannel: _openChannelPage,
+                      ),
                   ],
                 ),
               ),
@@ -4253,6 +4341,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 _minimizeVideoWindow();
               } else if (!isSplitMode && _isNowPlayingOpen) {
                 _closeNowPlayingSheet();
+              } else if (_openChannel != null) {
+                setState(() => _openChannel = null);
+              } else if (_tabIndex == 4 && _showAllSubscriptions) {
+                setState(() => _showAllSubscriptions = false);
+              } else if (_tabIndex == 4 &&
+                  _selectedSubscriptionChannel != null) {
+                setState(() => _selectedSubscriptionChannel = null);
               } else if (_tabIndex == 0 && _settingsSection != null) {
                 setState(() => _settingsSection = null);
               } else if (_tabIndex == 0 && _showSettings) {
@@ -6297,75 +6392,269 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         ],
       );
     }
+    if (_showAllSubscriptions) {
+      return ListView(
+        key: const Key('all-subscriptions-page'),
+        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
+        children: [
+          _buildTabHeader(
+            context,
+            theme,
+            '모든 구독 채널',
+            leading: IconButton(
+              key: const Key('all-subscriptions-back'),
+              tooltip: '뒤로',
+              icon: const Icon(Icons.arrow_back_rounded),
+              onPressed: () => setState(() => _showAllSubscriptions = false),
+            ),
+          ),
+          if (_subscribedChannels.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Text('구독한 채널이 없습니다.', textAlign: TextAlign.center),
+            )
+          else
+            for (final channel in _subscribedChannels)
+              ListTile(
+                key: ValueKey('all-subscribed-channel-${channel.id}'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 2,
+                ),
+                leading: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    VideoChannelAvatar(url: channel.avatar, size: 44),
+                    if (channel.isLive)
+                      Positioned(
+                        right: 0,
+                        bottom: 0,
+                        child: Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(
+                            color: replicaAccentColor,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: theme.scaffoldBackgroundColor,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                title: Text(
+                  channel.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                onTap: () => _openChannelPage(
+                  channel.url,
+                  channel.title,
+                  channel.avatar,
+                ),
+              ),
+        ],
+      );
+    }
+    final selectedChannel = _selectedSubscriptionChannel;
+    final activeFeed = selectedChannel != null
+        ? _subscriptionChannelFeed
+        : _subscriptionsFeed;
     return RefreshIndicator(
-      onRefresh: () =>
-          _loadVideoFeed(_subscriptionsFeed, reset: true, refresh: true),
+      onRefresh: () => _loadVideoFeed(activeFeed, reset: true, refresh: true),
       child: _buildVideoFeed(
         context,
-        _subscriptionsFeed,
+        activeFeed,
         bottomPadding: _dockBottomPadding(context),
         header: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildTabHeader(context, theme, '구독'),
+            _buildTabHeader(
+              context,
+              theme,
+              selectedChannel?.title ?? '구독',
+              leading: selectedChannel == null
+                  ? null
+                  : IconButton(
+                      key: const Key('subscriptions-channel-back'),
+                      tooltip: '전체 구독으로 돌아가기',
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      onPressed: () =>
+                          setState(() => _selectedSubscriptionChannel = null),
+                    ),
+            ),
             if (_subscribedChannels.isNotEmpty)
               SizedBox(
                 key: const Key('subscribed-channels-strip'),
                 height: 98,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 4,
-                  ),
-                  itemCount: _subscribedChannels.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
-                  itemBuilder: (context, index) {
-                    final channel = _subscribedChannels[index];
-                    return SizedBox(
-                      key: ValueKey('subscribed-channel-${channel.id}'),
-                      width: 68,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              VideoChannelAvatar(url: channel.avatar, size: 56),
-                              if (channel.isLive)
-                                Positioned(
-                                  right: 1,
-                                  bottom: 1,
-                                  child: Container(
-                                    width: 14,
-                                    height: 14,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+                        itemCount: _subscribedChannels.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 12),
+                        itemBuilder: (context, index) {
+                          final channel = _subscribedChannels[index];
+                          final isSelected = selectedChannel?.id == channel.id;
+                          return GestureDetector(
+                            key: ValueKey('subscribed-channel-${channel.id}'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              if (isSelected) {
+                                setState(
+                                  () => _selectedSubscriptionChannel = null,
+                                );
+                              } else {
+                                setState(
+                                  () => _selectedSubscriptionChannel = channel,
+                                );
+                                unawaited(
+                                  _loadVideoFeed(
+                                    _subscriptionChannelFeed,
+                                    reset: true,
+                                  ),
+                                );
+                              }
+                            },
+                            child: SizedBox(
+                              width: 68,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(2),
                                     decoration: BoxDecoration(
-                                      color: replicaAccentColor,
                                       shape: BoxShape.circle,
                                       border: Border.all(
-                                        color: theme.scaffoldBackgroundColor,
+                                        color: isSelected
+                                            ? theme.colorScheme.onSurface
+                                            : Colors.transparent,
                                         width: 2,
                                       ),
                                     ),
+                                    child: Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        VideoChannelAvatar(
+                                          url: channel.avatar,
+                                          size: 52,
+                                        ),
+                                        if (channel.isLive)
+                                          Positioned(
+                                            right: 1,
+                                            bottom: 1,
+                                            child: Container(
+                                              width: 13,
+                                              height: 13,
+                                              decoration: BoxDecoration(
+                                                color: replicaAccentColor,
+                                                shape: BoxShape.circle,
+                                                border: Border.all(
+                                                  color: theme
+                                                      .scaffoldBackgroundColor,
+                                                  width: 2,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            channel.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 12,
-                              color: theme.colorScheme.onSurface,
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    channel.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontSize: 12,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w700
+                                          : FontWeight.w400,
+                                      color: theme.colorScheme.onSurface,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
+                          );
+                        },
                       ),
-                    );
-                  },
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6, bottom: 20),
+                      child: TextButton(
+                        key: const Key('subscriptions-all-button'),
+                        onPressed: () =>
+                            setState(() => _showAllSubscriptions = true),
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFF065FD4),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(44, 36),
+                        ),
+                        child: const Text(
+                          '전체',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (selectedChannel != null)
+              InkWell(
+                key: const Key('subscriptions-view-channel'),
+                onTap: () => _openChannelPage(
+                  selectedChannel.url,
+                  selectedChannel.title,
+                  selectedChannel.avatar,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: Row(
+                    children: [
+                      VideoChannelAvatar(url: selectedChannel.avatar, size: 48),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              selectedChannel.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '채널 보기',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ),
                 ),
               ),
           ],
@@ -6452,6 +6741,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             line1: track.videoLine1,
             line2: track.videoLine2,
             onTap: () => _openSearchVideo(track),
+            onChannelTap:
+                track.channelUrl != null &&
+                    track.channelUrl!.startsWith('/channel/')
+                ? () => _openChannelPage(
+                    track.channelUrl!,
+                    track.artist,
+                    channelAvatar,
+                  )
+                : null,
             trailing: _isTrackDownloading(track.id)
                 ? _buildTrackDownloadProgressIndicator(track.id)
                 : _buildTrackContextMenuButton(
