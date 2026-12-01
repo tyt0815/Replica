@@ -872,9 +872,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.14.1 and enforces .rm rules', () {
+  test('Backend bridge returns 0.14.2 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.14.1');
+    expect(core.coreVersion, '0.14.2');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');
@@ -2081,6 +2081,16 @@ void main() {
       expect(find.textContaining('조회수 1.2만'), findsOneWidget);
       expect(find.textContaining('2일 전'), findsOneWidget);
       final zone = find.byKey(const Key('video-surface-tap'));
+      final seekRect = tester.getRect(
+        find.byKey(const Key('video-seek-slider')),
+      );
+      expect(seekRect.height, 30);
+      expect(seekRect.center.dy, tester.getRect(zone).bottom);
+      expect(
+        tester.getRect(find.byKey(const Key('video-subscription'))).top -
+            tester.getRect(find.byKey(const Key('video-title'))).bottom,
+        lessThanOrEqualTo(32),
+      );
       for (final size in [
         const Size(360, 840),
         const Size(840, 360),
@@ -2096,14 +2106,6 @@ void main() {
         }
         for (final dx in [-180.0, 180.0]) {
           await tester.fling(zone, Offset(dx, 0), 900);
-          await tester.pumpAndSettle();
-          expect(pane, findsNothing);
-          expect(find.byKey(const Key('now-playing-title')), findsOneWidget);
-          await tester.fling(
-            find.byKey(const Key('now-playing-title')),
-            Offset(dx, 0),
-            900,
-          );
           await tester.pumpAndSettle();
           expect(pane, findsOneWidget);
           expect(
@@ -2132,6 +2134,9 @@ void main() {
       expect(pane, findsOneWidget);
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
       expect(find.textContaining('Fixture comment'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('video-title')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('video-description-panel')), findsNothing);
       final detailButton = find.descendant(
         of: pane,
         matching: find.text('더보기'),
@@ -2176,7 +2181,7 @@ void main() {
       await tester.tap(find.text('구독'));
       await tester.pumpAndSettle();
       expect(core.videoActions, ['rate_video', 'subscribe_video_channel']);
-      expect(find.text('구독 해제'), findsOneWidget);
+      expect(find.text('구독 취소'), findsOneWidget);
 
       await tester.tap(zone);
       await tester.pump(const Duration(milliseconds: 350));
@@ -2252,6 +2257,16 @@ void main() {
       expect(pane, findsNothing);
       expect(find.byKey(const Key('now-playing-title')), findsOneWidget);
       expect(pip, findsOneWidget);
+      for (final dx in [-180.0, 180.0]) {
+        await tester.fling(
+          find.byKey(const Key('now-playing-title')),
+          Offset(dx, 0),
+          900,
+        );
+        await tester.pumpAndSettle();
+        expect(pane, findsNothing);
+        expect(find.byKey(const Key('now-playing-title')), findsOneWidget);
+      }
       await tester.tap(pip);
       await tester.pumpAndSettle();
       expect(pane, findsOneWidget);

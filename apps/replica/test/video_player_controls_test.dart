@@ -112,7 +112,26 @@ void main() {
               as RoundSliderThumbShape;
       expect(thumb().enabledThumbRadius, 0);
       final rect = tester.getRect(slider);
-      await tester.tapAt(Offset(rect.left + rect.width * .75, rect.bottom - 2));
+      expect(rect.height, 30);
+      final theme = tester.widget<SliderTheme>(themeFinder).data;
+      final trackRect = theme.trackShape!.getPreferredRect(
+        parentBox: tester.renderObject<RenderBox>(slider),
+        sliderTheme: theme,
+      );
+      expect(trackRect.center.dy, rect.height / 2);
+      await tester.tapAt(
+        Offset(rect.left + rect.width * .25, rect.center.dy - 14),
+      );
+      await tester.pump();
+      expect(
+        fixture.calls
+            .lastWhere((call) => call.method == 'seek')
+            .arguments['positionMs'],
+        closeTo(7500, 1000),
+      );
+      await tester.tapAt(
+        Offset(rect.left + rect.width * .75, rect.center.dy + 14),
+      );
       await tester.pump();
       expect(
         fixture.calls

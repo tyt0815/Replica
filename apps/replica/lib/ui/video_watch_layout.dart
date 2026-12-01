@@ -107,13 +107,6 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
             0.0,
             available * (_panel == null ? .65 : .4),
           );
-          final player = VideoPlayerViewport(
-            session: widget.session,
-            surface: widget.surface,
-            onFullscreen: widget.onFullscreen,
-            onSwipeDown: widget.allowSwipeDown ? widget.onMinimize : () {},
-            onMinimize: widget.onMinimize,
-          );
           final content = AnimatedSwitcher(
             duration: const Duration(milliseconds: 180),
             transitionBuilder: (child, animation) => SlideTransition(
@@ -140,21 +133,51 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
               _panel != null && constraints.maxWidth >= 600 && available < 420;
           return Padding(
             padding: EdgeInsets.only(bottom: keyboard.toDouble()),
-            child: sideBySide
-                ? Row(
-                    key: const Key('video-panel-side-by-side'),
-                    children: [
-                      Expanded(flex: 5, child: player),
-                      Expanded(flex: 6, child: content),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(height: playerHeight, child: player),
-                      Expanded(child: content),
-                    ],
-                  ),
+            child: VideoPlayerViewport(
+              session: widget.session,
+              surface: widget.surface,
+              onFullscreen: widget.onFullscreen,
+              onSwipeDown: widget.allowSwipeDown ? widget.onMinimize : () {},
+              onMinimize: widget.onMinimize,
+              layoutBuilder: (player, seekBar) => sideBySide
+                  ? Row(
+                      key: const Key('video-panel-side-by-side'),
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: Stack(
+                            children: [
+                              Positioned.fill(bottom: 15, child: player),
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                child: seekBar,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Expanded(flex: 6, child: content),
+                      ],
+                    )
+                  : Stack(
+                      children: [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            SizedBox(height: playerHeight, child: player),
+                            Expanded(child: content),
+                          ],
+                        ),
+                        Positioned(
+                          top: playerHeight - 15,
+                          left: 0,
+                          right: 0,
+                          child: seekBar,
+                        ),
+                      ],
+                    ),
+            ),
           );
         },
       ),
@@ -176,25 +199,22 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
           bottom: MediaQuery.viewPaddingOf(context).bottom + 16,
         ),
         children: [
-          InkWell(
-            key: const Key('video-title-details'),
-            onTap: () => _openPanel(VideoWatchPanel.details),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 2),
-              child: Text(
-                video.displayTitle,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontSize: 19,
-                  height: 1.3,
-                  fontWeight: FontWeight.w800,
-                ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 0),
+            child: Text(
+              video.displayTitle,
+              key: const Key('video-title'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: 19,
+                height: 1.2,
+                fontWeight: FontWeight.w800,
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 6, 6),
+            padding: const EdgeInsets.fromLTRB(12, 0, 6, 0),
             child: Row(
               children: [
                 Flexible(
@@ -209,9 +229,10 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                   key: const Key('video-details-more'),
                   onPressed: () => _openPanel(VideoWatchPanel.details),
                   style: TextButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     foregroundColor: theme.colorScheme.onSurface,
                     padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(48, 36),
+                    minimumSize: const Size(48, 30),
                   ),
                   child: const Text('더보기'),
                 ),
@@ -249,20 +270,27 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                 FilledButton.tonal(
                   key: const Key('video-subscription'),
                   style: FilledButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    backgroundColor: video.subscribed == true
+                        ? theme.colorScheme.surfaceContainerHigh
+                        : null,
+                    foregroundColor: video.subscribed == true
+                        ? theme.colorScheme.onSurface
+                        : null,
                     shape: const StadiumBorder(),
                     padding: const EdgeInsets.symmetric(horizontal: 14),
-                    minimumSize: const Size(56, 34),
+                    minimumSize: const Size(56, 32),
                   ),
                   onPressed:
                       video.updatingSubscription || video.subscribed == null
                       ? null
                       : widget.onSubscribe,
-                  child: Text(video.subscribed == true ? '구독 해제' : '구독'),
+                  child: Text(video.subscribed == true ? '구독 취소' : '구독'),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           SizedBox(
             height: 40,
             child: SingleChildScrollView(
@@ -329,7 +357,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 16, 12, 22),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 16),
             child: Material(
               color: theme.colorScheme.surfaceContainer,
               borderRadius: BorderRadius.circular(14),

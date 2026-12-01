@@ -76,8 +76,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   MusicFeedPlaylist? _selectedMusicPlaylist;
   final _musicPlaylistFeed = _VideoFeed();
   int _thumbnailRadius = 10;
-  int _mediaTurn = 0;
-  double _mediaTurnDirection = 1;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -1696,50 +1694,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     });
   }
 
-  void _switchPlaybackWindow(double direction) {
-    if (_video == null) {
-      final track = _activeTrack;
-      if (track == null) return;
-      _openSearchVideo(track);
-    } else if (_preferredMedia == _MediaWindow.video) {
-      setState(() {
-        _preferredMedia = _MediaWindow.music;
-        _videoExpanded = false;
-        _isNowPlayingOpen = true;
-      });
-      _nowPlayingSheetController.value = 1;
-    } else {
-      _openVideoWindow();
-    }
-    setState(() {
-      _mediaTurn++;
-      _mediaTurnDirection = direction.sign;
-    });
-  }
-
-  Widget _playbackTurn(Widget child) => _HorizontalSwipeArea(
-    onSwipe: _switchPlaybackWindow,
-    child: TweenAnimationBuilder<double>(
-      key: ValueKey(_mediaTurn),
-      tween: Tween(
-        begin: _mediaTurn == 0 ? 0 : _mediaTurnDirection * 1.45,
-        end: 0,
-      ),
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      child: child,
-      builder: (_, angle, child) => Transform(
-        alignment: _mediaTurnDirection > 0
-            ? Alignment.centerLeft
-            : Alignment.centerRight,
-        transform: Matrix4.identity()
-          ..setEntry(3, 2, 0.001)
-          ..rotateY(angle),
-        child: child,
-      ),
-    ),
-  );
-
   void _closeVideo() {
     final video = _video;
     if (video == null) return;
@@ -1878,21 +1832,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   Widget _buildVideoWindow(BuildContext context, VideoWatchSession video) =>
-      _playbackTurn(
-        VideoWatchPane(
-          allowSwipeDown: !_isSplitLayout(MediaQuery.sizeOf(context)),
-          key: const Key('video-watch-pane'),
-          session: video,
-          surface: InlineVideoSurface(key: _videoSurfaceKey, session: video),
-          onMinimize: _minimizeVideoWindow,
-          onFullscreen: () => _setVideoFullscreen(true),
-          onShare: () =>
-              unawaited(_videoAction(() => _adapters.shareVideoUrl(video.url))),
-          onSave: () => unawaited(_showSaveVideo(video)),
-          onSelectVideo: _openSearchVideo,
-          onRate: (status) => unawaited(_videoAction(() => video.rate(status))),
-          onSubscribe: () => unawaited(_videoAction(video.toggleSubscription)),
-        ),
+      VideoWatchPane(
+        allowSwipeDown: !_isSplitLayout(MediaQuery.sizeOf(context)),
+        key: const Key('video-watch-pane'),
+        session: video,
+        surface: InlineVideoSurface(key: _videoSurfaceKey, session: video),
+        onMinimize: _minimizeVideoWindow,
+        onFullscreen: () => _setVideoFullscreen(true),
+        onShare: () =>
+            unawaited(_videoAction(() => _adapters.shareVideoUrl(video.url))),
+        onSave: () => unawaited(_showSaveVideo(video)),
+        onSelectVideo: _openSearchVideo,
+        onRate: (status) => unawaited(_videoAction(() => video.rate(status))),
+        onSubscribe: () => unawaited(_videoAction(video.toggleSubscription)),
       );
 
   Future<void> _skipToNextTrack() async {
@@ -2132,12 +2084,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Widget _buildMusicPlaybackPane(
     BuildContext context, {
     bool allowDismiss = true,
-  }) => _playbackTurn(
-    Semantics(
-      container: true,
-      label: '음악 재생창',
-      child: _buildMusicPlaybackContent(context, allowDismiss: allowDismiss),
-    ),
+  }) => Semantics(
+    container: true,
+    label: '음악 재생창',
+    child: _buildMusicPlaybackContent(context, allowDismiss: allowDismiss),
   );
 
   Widget _buildMusicPlaybackContent(

@@ -15,6 +15,7 @@ class VideoPlayerViewport extends StatefulWidget {
     required this.onSwipeDown,
     this.fullscreen = false,
     this.onMinimize,
+    this.layoutBuilder,
   });
 
   final VideoWatchSession session;
@@ -23,6 +24,7 @@ class VideoPlayerViewport extends StatefulWidget {
   final VoidCallback onSwipeDown;
   final bool fullscreen;
   final VoidCallback? onMinimize;
+  final Widget Function(Widget player, Widget seekBar)? layoutBuilder;
 
   @override
   State<VideoPlayerViewport> createState() => _VideoPlayerViewportState();
@@ -238,7 +240,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
       final session = widget.session;
       final showControls = _controlsVisible && _holdOriginalSpeed == null;
       final sideInset = widget.fullscreen ? 36.0 : 12.0;
-      final bottomInset = widget.fullscreen ? 51.0 : 17.0;
+      final bottomInset = widget.fullscreen ? 48.0 : 8.0;
       final maxPosition = session.durationMs > 0
           ? session.durationMs.toDouble()
           : 1.0;
@@ -251,7 +253,53 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
           : session.track.duration.isNotEmpty
           ? session.track.duration
           : '0:00';
-      return GestureDetector(
+      final seekBar = SizedBox(
+        height: 30,
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 2,
+            activeTrackColor: const Color(0xFFFF0035),
+            inactiveTrackColor: Colors.white30,
+            secondaryActiveTrackColor: Colors.white54,
+            thumbColor: const Color(0xFFFF0035),
+            overlayColor: const Color(0x33FF0035),
+            thumbShape: RoundSliderThumbShape(
+              enabledThumbRadius: showControls ? 6 : 0,
+              disabledThumbRadius: showControls ? 6 : 0,
+            ),
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            trackShape: const _VideoSeekTrackShape(),
+          ),
+          child: Slider(
+            key: const Key('video-seek-slider'),
+            padding: EdgeInsets.zero,
+            min: 0,
+            max: maxPosition,
+            value: position,
+            secondaryTrackValue: session.bufferedPositionMs.toDouble().clamp(
+              0.0,
+              maxPosition,
+            ),
+            onChangeStart: !session.seekable
+                ? null
+                : (value) {
+                    _hideTimer?.cancel();
+                    setState(() => _dragPosition = value);
+                  },
+            onChanged: !session.seekable
+                ? null
+                : (value) => setState(() => _dragPosition = value),
+            onChangeEnd: !session.seekable
+                ? null
+                : (value) {
+                    setState(() => _dragPosition = null);
+                    unawaited(session.seekTo(value.round()));
+                    _armHideTimer();
+                  },
+          ),
+        ),
+      );
+      final player = GestureDetector(
         onVerticalDragStart: (_) => _verticalDrag = 0,
         onVerticalDragUpdate: (details) => _verticalDrag += details.delta.dy,
         onVerticalDragEnd: _endVerticalDrag,
@@ -279,18 +327,24 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
               ),
             ),
             if (showControls)
-              const IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0x99000000),
-                        Color(0x11000000),
-                        Colors.transparent,
-                      ],
-                      stops: [0, .45, 1],
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: widget.fullscreen ? 76 : 68,
+                child: const IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x99000000),
+                          Color(0x11000000),
+                          Colors.transparent,
+                        ],
+                        stops: [0, .45, 1],
+                      ),
                     ),
                   ),
                 ),
@@ -499,56 +553,6 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
                 ),
               ),
             ],
-            Positioned(
-              left: widget.fullscreen ? sideInset : 0,
-              right: widget.fullscreen ? sideInset : 0,
-              bottom: widget.fullscreen ? 12 : 0,
-              height: 24,
-              child: SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 2,
-                  activeTrackColor: const Color(0xFFFF0035),
-                  inactiveTrackColor: Colors.white30,
-                  secondaryActiveTrackColor: Colors.white54,
-                  thumbColor: const Color(0xFFFF0035),
-                  overlayColor: const Color(0x33FF0035),
-                  thumbShape: RoundSliderThumbShape(
-                    enabledThumbRadius: showControls ? 6 : 0,
-                    disabledThumbRadius: showControls ? 6 : 0,
-                  ),
-                  overlayShape: const RoundSliderOverlayShape(
-                    overlayRadius: 12,
-                  ),
-                  trackShape: const _VideoSeekTrackShape(),
-                ),
-                child: Slider(
-                  key: const Key('video-seek-slider'),
-                  padding: EdgeInsets.zero,
-                  min: 0,
-                  max: maxPosition,
-                  value: position,
-                  secondaryTrackValue: session.bufferedPositionMs
-                      .toDouble()
-                      .clamp(0.0, maxPosition),
-                  onChangeStart: !session.seekable
-                      ? null
-                      : (value) {
-                          _hideTimer?.cancel();
-                          setState(() => _dragPosition = value);
-                        },
-                  onChanged: !session.seekable
-                      ? null
-                      : (value) => setState(() => _dragPosition = value),
-                  onChangeEnd: !session.seekable
-                      ? null
-                      : (value) {
-                          setState(() => _dragPosition = null);
-                          unawaited(session.seekTo(value.round()));
-                          _armHideTimer();
-                        },
-                ),
-              ),
-            ),
             if (_seekFeedback != null)
               Center(
                 child: IgnorePointer(
@@ -621,6 +625,20 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
           ],
         ),
       );
+      return widget.layoutBuilder?.call(player, seekBar) ??
+          Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.none,
+            children: [
+              player,
+              Positioned(
+                left: widget.fullscreen ? sideInset : 0,
+                right: widget.fullscreen ? sideInset : 0,
+                bottom: widget.fullscreen ? 21 : 0,
+                child: seekBar,
+              ),
+            ],
+          );
     },
   );
 }
@@ -631,7 +649,7 @@ class _VideoControlBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.black.withValues(alpha: .28),
+    color: Colors.black.withValues(alpha: .41),
     borderRadius: BorderRadius.circular(24),
     clipBehavior: Clip.antiAlias,
     child: child,
@@ -650,7 +668,7 @@ class _VideoSeekTrackShape extends RectangularSliderTrackShape {
     bool isDiscrete = false,
   }) => Rect.fromLTWH(
     offset.dx,
-    offset.dy + parentBox.size.height - 2,
+    offset.dy + (parentBox.size.height - 2) / 2,
     parentBox.size.width,
     2,
   );
@@ -675,7 +693,7 @@ class VideoPlaybackButton extends StatelessWidget {
           : (session.playing ? '영상 일시정지' : '영상 재생'),
       onTap: () => unawaited(session.togglePlayback()),
       onMedia: true,
-      mediaOpacity: .28,
+      mediaOpacity: .41,
       showBorder: false,
       size: compact ? 32 : 64,
       iconSize: compact ? 19 : 42,
