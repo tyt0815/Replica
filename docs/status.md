@@ -1,5 +1,18 @@
 # 개발 상태
 
+## 0.19.0 배포 결과
+
+- [v0.19.0](https://github.com/tyt0815/Replica/releases/tag/v0.19.0)을 최신 정식 릴리스로 게시했습니다. 태그 커밋은 `ac6918630caa95b75ff967ceeee862df275e5ccd`, 앱 버전은 `0.19.0+39`입니다.
+- `scripts/release-android.ps1 -NotesFile docs/releases/0.19.0.md`로 포맷·정적 분석·테스트 52개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 검증을 완료했습니다. 최종 스크립트 종료 코드는 0입니다.
+- 첨부물은 `Replica-0.19.0-release.apk`(27,647,075바이트)와 해당 `.sha256`입니다. 게시 후 내려받은 APK의 SHA-256은 `d21ac556007e84a869676ee05fd20bcef72c92ec38e702c3a6663251200bac35`로 일치했습니다.
+- 이번 버전에 추가된 주요 변경:
+  - 분할 화면에서 댓글창을 열 때 영상 높이가 줄어들던 문제 수정, 홈 피드 채널 프로필 탭 시 `video_details` 폴백 조회로 채널 이동(영상 오재생 방지), 라이브 썸네일 배지 우하단 이동.
+  - [replica_back_button.dart](apps/replica/lib/ui/replica_back_button.dart) 추가 및 앱 내 모든 페이지 뒤로가기 버튼을 플로팅 원형 버튼 스타일로 통일.
+  - 음악 독의 제목·아티스트를 PiP 공존 시에도 제거하지 않고 남은 너비에 맞춰 축소 표시, 인앱 PiP 두 손가락 핀치 실시간 크기 조절(최소: 기본 크기, 최대: 음악 독 텍스트 0 너비 또는 음악 독 부재 시 하단 독+내 페이지 버튼 전체 너비), 기본 위치 좌하단·최소 크기 적용 및 PiP 완전 종료 시 초기화(세션 유지 중에는 크기·위치 유지).
+  - 음악 독 ↔ PiP 위치 변경, 음악창 열기/닫기(`from/to 음악독`), 분할 화면 좌우 변경의 실시간 제스처 추종 애니메이션 구현 및 `RepaintBoundary`·`ValueListenableBuilder` 분리(`Opacity`+`BackdropFilter` 제거)로 프레임당 리빌드 최적화.
+  - PiP 위로 스와이프 시 사라지던 버그 수정 및 음악 독 아래로 스와이프 닫기 시 오디오 일시정지 연동.
+- Fold8·ARM64 실기기와 실제 로그인 계정의 실시간 제스처·핀치 리사이즈·px 분할 여백·커뮤니티 게시물·앱 내 업데이트 설치는 미검증입니다. 채널 멤버십 가입은 YouTube 결제·멤버십 API 부재로 구현하지 않았습니다. 다음 시작점은 해당 실기기·계정 검증입니다.
+
 ## Android 0.18.0 채널 소개·링크·게시물, 탭독 순서·아이콘, px 분할 여백 및 영상 다이얼로그
 
 - `InnertubeSupplement`와 `ReplicaBackend`에 `channel_page` 보조 정보(`extra`), `channel_about`, `channel_posts` 작업을 추가했습니다. [channel_page.dart](apps/replica/lib/ui/channel_page.dart)에 채널 소개 미리보기(`...더보기`), 외부 링크 요약과 클릭 가능한 채널 정보 시트(외부 브라우저 열기), 커뮤니티 `게시물` 탭(본문 펼치기·이미지·좋아요/댓글 수·무한 스크롤)을 구현했습니다.
