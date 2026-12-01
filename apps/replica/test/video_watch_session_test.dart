@@ -69,6 +69,28 @@ Future<void> _nativeEvent(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test(
+    'Watch facts put views first and use feed-style relative dates',
+    () async {
+      final session = _session(
+        _SessionCore(
+          (_) async => {
+            'facts': [
+              {'value': '135,663', 'label': '조회수'},
+              {'value': '2026년 8월 24일', 'label': '게시일'},
+              {'value': '1천', 'label': '좋아요'},
+            ],
+          },
+        ),
+      );
+      addTearDown(session.dispose);
+      await session.loadDetails();
+      expect(session.displayMetadata.first, '조회수 13.5만');
+      expect(session.displayMetadata[1], matches(RegExp(r'^\d+(개월|년|일) 전$')));
+      expect(session.displayMetadata.length, 2);
+    },
+  );
+
   test('Timestamps parse clock bounds and keep long running video clocks', () {
     expect(videoTimestampMs('0:00'), 0);
     expect(videoTimestampMs('13:29'), 809000);

@@ -57,6 +57,7 @@ class MainActivity : AudioServiceActivity() {
     private var accountChannel: MethodChannel? = null
     private var videoChannel: MethodChannel? = null
     private var previousVideoOrientation: Int? = null
+    private var previousVideoCutoutMode: Int? = null
     private var volumeChannel: MethodChannel? = null
     private var volumeObserver: ContentObserver? = null
     private var volumeReceiver: BroadcastReceiver? = null
@@ -192,11 +193,27 @@ class MainActivity : AudioServiceActivity() {
                     val controller = WindowCompat.getInsetsController(window, window.decorView)
                     val systemBars = WindowInsetsCompat.Type.systemBars()
                     if (call.argument<Boolean>("enabled") == true) {
+                        if (Build.VERSION.SDK_INT >= 28) {
+                            val attributes = window.attributes
+                            if (previousVideoCutoutMode == null) previousVideoCutoutMode = attributes.layoutInDisplayCutoutMode
+                            attributes.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30)
+                                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                            else android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                            window.attributes = attributes
+                        }
                         if (previousVideoOrientation == null) previousVideoOrientation = requestedOrientation
                         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                         controller.hide(systemBars)
                     } else {
+                        if (Build.VERSION.SDK_INT >= 28) {
+                            previousVideoCutoutMode?.let { mode ->
+                                val attributes = window.attributes
+                                attributes.layoutInDisplayCutoutMode = mode
+                                window.attributes = attributes
+                            }
+                            previousVideoCutoutMode = null
+                        }
                         previousVideoOrientation?.let { requestedOrientation = it }
                         previousVideoOrientation = null
                         controller.show(systemBars)

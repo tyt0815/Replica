@@ -713,6 +713,69 @@ void main() {
     );
   }
 
+  testWidgets('Video autoplay setting survives a full app restart', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 840);
+    addTearDown(tester.view.reset);
+    final directory = Directory.systemTemp.createTempSync('replica-autoplay-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    Future<void> openVideo() async {
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          core: _FakeSearchVideoCore(),
+          adapters: _FakeLoggedInAdapters(dataDir: directory.path),
+          audioEngine: _FakeAudioEngine(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.search_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('search-input')), 'demo');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Search Video'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-surface-tap')));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
+    }
+
+    await openVideo();
+    expect(find.byTooltip('자동재생 켜짐'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('video-autoplay-toggle')));
+    await tester.pumpAndSettle();
+    final settingsFile = File('${directory.path}/app_settings.json');
+    for (var attempt = 0; attempt < 100; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+      if (settingsFile.existsSync() &&
+          jsonDecode(settingsFile.readAsStringSync())['video_autoplay'] ==
+              false) {
+        break;
+      }
+    }
+    expect(
+      jsonDecode(settingsFile.readAsStringSync())['video_autoplay'],
+      false,
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    await openVideo();
+    expect(find.byTooltip('자동재생 꺼짐'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    for (var attempt = 0; attempt < 10; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+  });
+
   test(
     'formatTotalTracksDuration computes hh:mm:ss across m:ss and h:mm:ss',
     () {
@@ -809,9 +872,9 @@ void main() {
     expect(formatVideoMetadata('48K Likes', now: now), '48K Likes');
   });
 
-  test('Backend bridge returns 0.14.0 and enforces .rm rules', () {
+  test('Backend bridge returns 0.14.1 and enforces .rm rules', () {
     final core = NativeReplicaMusicCore.openOrFallback();
-    expect(core.coreVersion, '0.14.0');
+    expect(core.coreVersion, '0.14.1');
     expect(core.isReplicaPlaylist('Chill.rm'), isTrue);
     expect(core.isReplicaPlaylist('Chill'), isFalse);
     expect(core.toRemotePlaylistTitle('Chill'), 'Chill.rm');

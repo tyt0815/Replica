@@ -10,6 +10,8 @@ class PlayerCircleButton extends StatelessWidget {
     this.selected = false,
     this.size = 42,
     this.iconSize = 22,
+    this.mediaOpacity = 0.54,
+    this.showBorder = true,
   });
 
   final IconData icon;
@@ -19,6 +21,8 @@ class PlayerCircleButton extends StatelessWidget {
   final bool selected;
   final double size;
   final double iconSize;
+  final double mediaOpacity;
+  final bool showBorder;
 
   @override
   Widget build(BuildContext context) {
@@ -32,17 +36,19 @@ class PlayerCircleButton extends StatelessWidget {
         selected: selected,
         child: Material(
           color: onMedia
-              ? Colors.black54
+              ? Colors.black.withValues(alpha: mediaOpacity)
               : selected
               ? colors.primaryContainer
               : colors.surfaceContainer,
           shape: CircleBorder(
-            side: BorderSide(
-              color: onMedia
-                  ? Colors.white.withValues(alpha: 0.26)
-                  : colors.outlineVariant.withValues(alpha: 0.5),
-              width: 0.8,
-            ),
+            side: !showBorder
+                ? BorderSide.none
+                : BorderSide(
+                    color: onMedia
+                        ? Colors.white.withValues(alpha: 0.26)
+                        : colors.outlineVariant.withValues(alpha: 0.5),
+                    width: 0.8,
+                  ),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(

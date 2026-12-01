@@ -95,6 +95,41 @@ void main() {
   });
 
   testWidgets(
+    'Hidden controls keep seeking available without a visible thumb',
+    (tester) async {
+      final fixture = await tester.runAsync(createSession);
+      final session = fixture!.session;
+      addTearDown(session.dispose);
+      await tester.pumpWidget(viewport(session));
+      final slider = find.byKey(const Key('video-seek-slider'));
+      expect(slider, findsOneWidget);
+      expect(find.byTooltip('다음 영상'), findsNothing);
+      final themeFinder = find
+          .ancestor(of: slider, matching: find.byType(SliderTheme))
+          .first;
+      RoundSliderThumbShape thumb() =>
+          tester.widget<SliderTheme>(themeFinder).data.thumbShape!
+              as RoundSliderThumbShape;
+      expect(thumb().enabledThumbRadius, 0);
+      final rect = tester.getRect(slider);
+      await tester.tapAt(Offset(rect.left + rect.width * .75, rect.bottom - 2));
+      await tester.pump();
+      expect(
+        fixture.calls
+            .lastWhere((call) => call.method == 'seek')
+            .arguments['positionMs'],
+        closeTo(22500, 1000),
+      );
+      expect(find.byTooltip('영상 일시정지'), findsNothing);
+      await tester.tap(find.byKey(const Key('video-surface-tap')));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(thumb().enabledThumbRadius, 6);
+      expect(find.byTooltip('영상 일시정지'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
     'Hold speed restores the selected speed on release, cancellation and removal',
     (tester) async {
       final fixture = await tester.runAsync(createSession);

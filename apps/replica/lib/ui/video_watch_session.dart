@@ -23,12 +23,14 @@ class VideoWatchSession extends ChangeNotifier {
     required this.onPlaying,
     this.onEnded,
     this.autoplay = true,
+    this.onAutoplayChanged,
   });
 
   final ReplicaMusicCoreBridge core;
   final TrackItem track;
   final VoidCallback onPlaying;
   final VoidCallback? onEnded;
+  final ValueChanged<bool>? onAutoplayChanged;
   VoidCallback? dismissPanel;
   VideoWatchPanel? activePanel;
   double commentsScrollOffset = 0;
@@ -143,6 +145,18 @@ class VideoWatchSession extends ChangeNotifier {
       final now = DateTime.now();
       facts = rawFacts
           .map((fact) {
+            if (RegExp(
+              r'views?|조회수',
+              caseSensitive: false,
+            ).hasMatch(fact.label)) {
+              return formatVideoMetadata(
+                fact.value,
+                now: now,
+                allowBareViews: true,
+              );
+            }
+            final date = parseVideoPublicationDate(fact.value);
+            if (date != null) return formatVideoMetadata(fact.value, now: now);
             final combined = [
               fact.value,
               fact.label,
@@ -543,6 +557,7 @@ class VideoWatchSession extends ChangeNotifier {
 
   void toggleAutoplay() {
     autoplay = !autoplay;
+    onAutoplayChanged?.call(autoplay);
     notifyListeners();
   }
 

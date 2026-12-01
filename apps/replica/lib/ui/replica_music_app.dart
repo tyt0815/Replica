@@ -85,6 +85,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   static const String _localHistoryPlaylistId = '__local_history_rm__';
   static const String _historyTitle = '기록';
 
+  bool _videoAutoplay = true;
   ThemeMode _themeMode = ThemeMode.system;
   bool _initialUiReady = false;
   bool _firstFrameDeferred = false;
@@ -489,6 +490,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (mounted) {
         setState(() {
           _themeMode = parsedTheme;
+          _videoAutoplay = raw['video_autoplay'] is bool
+              ? raw['video_autoplay'] as bool
+              : true;
           _thumbnailRadius = _readIntSetting(
             raw,
             'thumbnail_radius',
@@ -580,6 +584,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     await _writeJsonFileAtomic(file, {
       'theme_mode': _themeMode.name,
+      'video_autoplay': _videoAutoplay,
       'thumbnail_radius': _thumbnailRadius,
       'audio_format': _audioFormat,
       'playlist_auto_download': _autoDownloadByPlaylist.map(
@@ -1643,13 +1648,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     FocusManager.instance.primaryFocus?.unfocus();
     if (_video?.track.id != track.id) {
-      final autoplay = _video?.autoplay ?? true;
+      final autoplay = _videoAutoplay;
       _video?.dispose();
       late final VideoWatchSession video;
       video = VideoWatchSession(
         widget.core,
         track,
         autoplay: autoplay,
+        onAutoplayChanged: (value) {
+          _videoAutoplay = value;
+          unawaited(_saveAppSettings());
+        },
         onEnded: () {
           if (!mounted || !identical(_video, video) || !video.autoplay) return;
           final next = video.related.firstOrNull;
@@ -1754,38 +1763,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       await action();
     } catch (_) {
       if (mounted) _showSnack('영상 작업을 완료하지 못했습니다.');
-    }
-  }
-
-  Future<void> _showVideoMenu(VideoWatchSession video) async {
-    final action = await _showPaneDialog<String>(
-      fromNowPlaying: true,
-      builder: (context) => _ReplicaAlertDialog(
-        title: const Text('영상 메뉴'),
-        content: Column(
-          children: [
-            ListTile(
-              title: const Text('YouTube에서 열기'),
-              onTap: () => Navigator.of(context).pop('youtube'),
-            ),
-            ListTile(
-              title: const Text('영상 닫기'),
-              onTap: () => Navigator.of(context).pop('close'),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('취소'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted || !identical(_video, video)) return;
-    if (action == 'close') _closeVideo();
-    if (action == 'youtube') {
-      await _videoAction(() => _adapters.openExternalUrl(video.url));
     }
   }
 
@@ -1911,7 +1888,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           onFullscreen: () => _setVideoFullscreen(true),
           onShare: () =>
               unawaited(_videoAction(() => _adapters.shareVideoUrl(video.url))),
-          onMenu: () => unawaited(_showVideoMenu(video)),
           onSave: () => unawaited(_showSaveVideo(video)),
           onSelectVideo: _openSearchVideo,
           onRate: (status) => unawaited(_videoAction(() => video.rate(status))),
@@ -4419,30 +4395,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     BlockSemantics(
                       child: ColoredBox(
                         color: Colors.black,
-                        child: SafeArea(
-                          child: Center(
-                            child: AspectRatio(
-                              aspectRatio: 16 / 9,
-                              child: VideoPlayerViewport(
-                                key: const Key('fullscreen-video'),
-                                session: video,
-                                surface: InlineVideoSurface(
-                                  key: _videoSurfaceKey,
-                                  session: video,
-                                ),
-                                fullscreen: true,
-                                onMinimize: _minimizeVideoWindow,
-                                onNext: () {
-                                  final next = video.related.firstOrNull;
-                                  if (next != null) {
-                                    _openSearchVideo(next.track);
-                                  }
-                                },
-                                onSwipeDown: () => _setVideoFullscreen(false),
-                                onFullscreen: () => _setVideoFullscreen(false),
-                              ),
-                            ),
+                        child: VideoPlayerViewport(
+                          key: const Key('fullscreen-video'),
+                          session: video,
+                          surface: InlineVideoSurface(
+                            key: _videoSurfaceKey,
+                            session: video,
                           ),
+                          fullscreen: true,
+                          onMinimize: _minimizeVideoWindow,
+                          onSwipeDown: () => _setVideoFullscreen(false),
+                          onFullscreen: () => _setVideoFullscreen(false),
                         ),
                       ),
                     ),

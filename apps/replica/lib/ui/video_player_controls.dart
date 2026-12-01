@@ -15,7 +15,6 @@ class VideoPlayerViewport extends StatefulWidget {
     required this.onSwipeDown,
     this.fullscreen = false,
     this.onMinimize,
-    this.onNext,
   });
 
   final VideoWatchSession session;
@@ -24,7 +23,6 @@ class VideoPlayerViewport extends StatefulWidget {
   final VoidCallback onSwipeDown;
   final bool fullscreen;
   final VoidCallback? onMinimize;
-  final VoidCallback? onNext;
 
   @override
   State<VideoPlayerViewport> createState() => _VideoPlayerViewportState();
@@ -239,6 +237,8 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
     builder: (context, _) {
       final session = widget.session;
       final showControls = _controlsVisible && _holdOriginalSpeed == null;
+      final sideInset = widget.fullscreen ? 36.0 : 12.0;
+      final bottomInset = widget.fullscreen ? 51.0 : 17.0;
       final maxPosition = session.durationMs > 0
           ? session.durationMs.toDouble()
           : 1.0;
@@ -257,6 +257,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
         onVerticalDragEnd: _endVerticalDrag,
         child: Stack(
           fit: StackFit.expand,
+          clipBehavior: Clip.none,
           children: [
             IgnorePointer(child: widget.surface),
             LayoutBuilder(
@@ -278,7 +279,22 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
               ),
             ),
             if (showControls)
-              const IgnorePointer(child: ColoredBox(color: Color(0x55000000))),
+              const IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x99000000),
+                        Color(0x11000000),
+                        Colors.transparent,
+                      ],
+                      stops: [0, .45, 1],
+                    ),
+                  ),
+                ),
+              ),
             if (!showControls && session.buffering)
               const Center(
                 child: SizedBox.square(
@@ -293,7 +309,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
               Positioned(
                 left: 12,
                 right: 12,
-                bottom: showControls ? 64 : 14,
+                bottom: showControls ? (widget.fullscreen ? 112 : 70) : 14,
                 child: IgnorePointer(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -329,9 +345,9 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
               ),
             if (showControls) ...[
               Positioned(
-                top: 4,
-                left: 4,
-                right: 4,
+                top: widget.fullscreen ? 12 : 4,
+                left: widget.fullscreen ? sideInset : 4,
+                right: widget.fullscreen ? sideInset : 4,
                 child: Row(
                   children: [
                     IconButton(
@@ -399,131 +415,140 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
                   ],
                 ),
               ),
-              if (widget.onNext != null && session.related.isNotEmpty)
-                Align(
-                  alignment: const Alignment(0.6, 0),
-                  child: PlayerCircleButton(
-                    tooltip: '다음 영상',
-                    onTap: () => _navigate(widget.onNext!),
-                    onMedia: true,
-                    size: 44,
-                    iconSize: 30,
-                    icon: Icons.skip_next_rounded,
-                  ),
-                ),
               Positioned(
-                left: 12,
-                right: 4,
-                bottom: 17,
+                left: sideInset,
+                right: sideInset,
+                bottom: bottomInset,
                 child: Row(
                   children: [
-                    Text(
-                      '${videoClock(position.round())} / $durationLabel',
-                      key: const Key('video-progress-time'),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
+                    _VideoControlBackground(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          '${videoClock(position.round())} / $durationLabel',
+                          key: const Key('video-progress-time'),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: session.chapters.isEmpty
-                          ? const SizedBox.shrink()
-                          : InkWell(
-                              key: const Key('video-chapters'),
-                              onTap: _openChapters,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 10,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        session.currentChapter?.title ?? '챕터',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12.5,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: session.chapters.isEmpty
+                            ? const SizedBox.shrink()
+                            : _VideoControlBackground(
+                                child: InkWell(
+                                  key: const Key('video-chapters'),
+                                  onTap: _openChapters,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                      horizontal: 10,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            session.currentChapter?.title ??
+                                                '챕터',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12.5,
+                                            ),
+                                          ),
                                         ),
-                                      ),
+                                        const Icon(
+                                          Icons.chevron_right_rounded,
+                                          color: Colors.white,
+                                          size: 18,
+                                        ),
+                                      ],
                                     ),
-                                    const Icon(
-                                      Icons.chevron_right_rounded,
-                                      color: Colors.white,
-                                      size: 18,
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ),
-                            ),
+                      ),
                     ),
-                    IconButton(
-                      key: const Key('video-fullscreen'),
-                      tooltip: widget.fullscreen ? '전체화면 닫기' : '전체화면',
-                      onPressed: () => _navigate(widget.onFullscreen),
-                      icon: Icon(
-                        widget.fullscreen
-                            ? Icons.fullscreen_exit_rounded
-                            : Icons.fullscreen_rounded,
-                        color: Colors.white,
-                        size: 27,
+                    const SizedBox(width: 8),
+                    _VideoControlBackground(
+                      child: IconButton(
+                        key: const Key('video-fullscreen'),
+                        tooltip: widget.fullscreen ? '전체화면 닫기' : '전체화면',
+                        onPressed: () => _navigate(widget.onFullscreen),
+                        icon: Icon(
+                          widget.fullscreen
+                              ? Icons.fullscreen_exit_rounded
+                              : Icons.fullscreen_rounded,
+                          color: Colors.white,
+                          size: 27,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: -9,
-                height: 32,
-                child: SliderTheme(
-                  data: SliderTheme.of(context).copyWith(
-                    trackHeight: 2,
-                    activeTrackColor: const Color(0xFFFF0035),
-                    inactiveTrackColor: Colors.white30,
-                    secondaryActiveTrackColor: Colors.white54,
-                    thumbColor: const Color(0xFFFF0035),
-                    overlayColor: const Color(0x33FF0035),
-                    thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 6,
-                    ),
-                    overlayShape: const RoundSliderOverlayShape(
-                      overlayRadius: 12,
-                    ),
-                    trackShape: const RectangularSliderTrackShape(),
+            ],
+            Positioned(
+              left: widget.fullscreen ? sideInset : 0,
+              right: widget.fullscreen ? sideInset : 0,
+              bottom: widget.fullscreen ? 12 : 0,
+              height: 24,
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 2,
+                  activeTrackColor: const Color(0xFFFF0035),
+                  inactiveTrackColor: Colors.white30,
+                  secondaryActiveTrackColor: Colors.white54,
+                  thumbColor: const Color(0xFFFF0035),
+                  overlayColor: const Color(0x33FF0035),
+                  thumbShape: RoundSliderThumbShape(
+                    enabledThumbRadius: showControls ? 6 : 0,
+                    disabledThumbRadius: showControls ? 6 : 0,
                   ),
-                  child: Slider(
-                    key: const Key('video-seek-slider'),
-                    min: 0,
-                    max: maxPosition,
-                    value: position,
-                    secondaryTrackValue: session.bufferedPositionMs
-                        .toDouble()
-                        .clamp(0.0, maxPosition),
-                    onChangeStart: !session.seekable
-                        ? null
-                        : (value) {
-                            _hideTimer?.cancel();
-                            setState(() => _dragPosition = value);
-                          },
-                    onChanged: !session.seekable
-                        ? null
-                        : (value) => setState(() => _dragPosition = value),
-                    onChangeEnd: !session.seekable
-                        ? null
-                        : (value) {
-                            setState(() => _dragPosition = null);
-                            unawaited(session.seekTo(value.round()));
-                            _armHideTimer();
-                          },
+                  overlayShape: const RoundSliderOverlayShape(
+                    overlayRadius: 12,
                   ),
+                  trackShape: const _VideoSeekTrackShape(),
+                ),
+                child: Slider(
+                  key: const Key('video-seek-slider'),
+                  padding: EdgeInsets.zero,
+                  min: 0,
+                  max: maxPosition,
+                  value: position,
+                  secondaryTrackValue: session.bufferedPositionMs
+                      .toDouble()
+                      .clamp(0.0, maxPosition),
+                  onChangeStart: !session.seekable
+                      ? null
+                      : (value) {
+                          _hideTimer?.cancel();
+                          setState(() => _dragPosition = value);
+                        },
+                  onChanged: !session.seekable
+                      ? null
+                      : (value) => setState(() => _dragPosition = value),
+                  onChangeEnd: !session.seekable
+                      ? null
+                      : (value) {
+                          setState(() => _dragPosition = null);
+                          unawaited(session.seekTo(value.round()));
+                          _armHideTimer();
+                        },
                 ),
               ),
-            ],
+            ),
             if (_seekFeedback != null)
               Center(
                 child: IgnorePointer(
@@ -600,6 +625,37 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport> {
   );
 }
 
+class _VideoControlBackground extends StatelessWidget {
+  const _VideoControlBackground({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.black.withValues(alpha: .28),
+    borderRadius: BorderRadius.circular(24),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
+}
+
+class _VideoSeekTrackShape extends RectangularSliderTrackShape {
+  const _VideoSeekTrackShape();
+
+  @override
+  Rect getPreferredRect({
+    required RenderBox parentBox,
+    Offset offset = Offset.zero,
+    required SliderThemeData sliderTheme,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+  }) => Rect.fromLTWH(
+    offset.dx,
+    offset.dy + parentBox.size.height - 2,
+    parentBox.size.width,
+    2,
+  );
+}
+
 class VideoPlaybackButton extends StatelessWidget {
   const VideoPlaybackButton({
     super.key,
@@ -619,6 +675,8 @@ class VideoPlaybackButton extends StatelessWidget {
           : (session.playing ? '영상 일시정지' : '영상 재생'),
       onTap: () => unawaited(session.togglePlayback()),
       onMedia: true,
+      mediaOpacity: .28,
+      showBorder: false,
       size: compact ? 32 : 64,
       iconSize: compact ? 19 : 42,
       icon: session.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,

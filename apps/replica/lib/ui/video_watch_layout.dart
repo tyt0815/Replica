@@ -34,7 +34,6 @@ class VideoWatchPane extends StatefulWidget {
     required this.onMinimize,
     required this.onFullscreen,
     required this.onShare,
-    required this.onMenu,
     required this.onSave,
     required this.onSelectVideo,
     required this.onRate,
@@ -43,12 +42,7 @@ class VideoWatchPane extends StatefulWidget {
   });
   final VideoWatchSession session;
   final Widget surface;
-  final VoidCallback onMinimize,
-      onFullscreen,
-      onShare,
-      onMenu,
-      onSave,
-      onSubscribe;
+  final VoidCallback onMinimize, onFullscreen, onShare, onSave, onSubscribe;
   final ValueChanged<TrackItem> onSelectVideo;
   final ValueChanged<String> onRate;
   final bool allowSwipeDown;
@@ -119,10 +113,6 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
             onFullscreen: widget.onFullscreen,
             onSwipeDown: widget.allowSwipeDown ? widget.onMinimize : () {},
             onMinimize: widget.onMinimize,
-            onNext: () {
-              final next = widget.session.related.firstOrNull;
-              if (next != null) widget.onSelectVideo(next.track);
-            },
           );
           final content = AnimatedSwitcher(
             duration: const Duration(milliseconds: 180),
@@ -207,7 +197,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
             padding: const EdgeInsets.fromLTRB(12, 0, 6, 6),
             child: Row(
               children: [
-                Expanded(
+                Flexible(
                   child: Text(
                     [...video.displayMetadata, ...video.tags].join('  '),
                     maxLines: 1,
@@ -234,29 +224,27 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
               children: [
                 VideoChannelAvatar(url: video.avatar, size: 32),
                 const SizedBox(width: 10),
-                Flexible(
-                  child: Text(
-                    video.displayChannel,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          video.displayChannel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      if (video.displaySubscribers?.isNotEmpty == true) ...[
+                        const SizedBox(width: 8),
+                        Text(video.displaySubscribers!, style: caption),
+                      ],
+                    ],
                   ),
                 ),
-                if (video.displaySubscribers?.isNotEmpty == true) ...[
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      video.displaySubscribers!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: caption,
-                    ),
-                  ),
-                ],
-                const Spacer(),
                 const SizedBox(width: 8),
                 FilledButton.tonal(
                   key: const Key('video-subscription'),
@@ -336,12 +324,6 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                     label: '저장',
                     onTap: widget.onSave,
                   ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: '영상 메뉴',
-                    onPressed: widget.onMenu,
-                    icon: const Icon(Icons.more_vert_rounded),
-                  ),
                 ],
               ),
             ),
@@ -409,7 +391,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane> {
                   video.ensureRelatedAvatar(item.track.channelUrl);
                 }
                 return Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+                  padding: const EdgeInsets.only(bottom: 8),
                   child: VideoFeedCard(
                     track: item.track,
                     channelAvatar: avatar,
