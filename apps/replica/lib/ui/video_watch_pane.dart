@@ -814,8 +814,11 @@ class VideoFeedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final now = DateTime.now();
+    final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     final subtitle = [track.artist, ?line1, ?line2]
-        .expand((line) => line.split(' · '))
+        .expand((line) => line.split(RegExp(r'\s*[·•]\s*')))
         .where((part) => part.trim().isNotEmpty)
         .map((part) => formatVideoMetadata(part, now: now, viewsPrefix: '▷'))
         .toSet()
@@ -919,13 +922,44 @@ class VideoFeedCard extends StatelessWidget {
                         ),
                         if (subtitle.isNotEmpty) ...[
                           const SizedBox(height: 3),
-                          Text(
-                            subtitle,
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                for (final (index, part)
+                                    in subtitle.split('  ').indexed) ...[
+                                  if (index > 0) const TextSpan(text: '  '),
+                                  if (part.startsWith('▷')) ...[
+                                    WidgetSpan(
+                                      alignment: PlaceholderAlignment.middle,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.play_arrow_outlined,
+                                            key: ValueKey(
+                                              'video-views-icon-${track.id}',
+                                            ),
+                                            size: 15,
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
+                                          Text(
+                                            part.substring(1),
+                                            style: subtitleStyle,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ] else
+                                    TextSpan(text: part),
+                                ],
+                              ],
+                            ),
+                            semanticsLabel: subtitle.replaceAll('▷', '조회수 '),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
+                            style: subtitleStyle,
                           ),
                         ],
                       ],

@@ -1869,7 +1869,12 @@ void main() {
         findsOneWidget,
       );
       expect(core.channelRequests, ['/channel/UC0001']);
-      expect(find.textContaining('채널  ▷1.2만  3일 전'), findsWidgets);
+      expect(find.text('1.2만'), findsWidgets);
+      expect(find.textContaining('3일 전', findRichText: true), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('video-views-icon-home0000001')),
+        findsOneWidget,
+      );
       expect(find.text('5:29'), findsWidgets);
       expect(core.requests, [('home_feed', null)]);
       final homeScroll = find.descendant(
