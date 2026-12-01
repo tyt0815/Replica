@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.15.0 배포 결과
+
+- [v0.15.0](https://github.com/tyt0815/Replica/releases/tag/v0.15.0)을 최신 정식 릴리스로 게시했습니다. 태그 커밋은 `d65b0fc612dfd011916a4eb4843ffe1832802e73`, 앱 버전은 `0.15.0+35`입니다.
+- `scripts/release-android.ps1 -NotesFile docs/releases/0.15.0.md`로 포맷·정적 분석·테스트 51개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 검증을 완료했습니다. 최종 스크립트 종료 코드는 0입니다.
+- 첨부물은 `Replica-0.15.0-release.apk`(27,559,067바이트)와 해당 `.sha256`입니다. 게시 후 내려받은 APK의 SHA-256은 `c08765aeabe7aa3b42defd06ee19abaad79559109a61e251fec4ff63560bbf70`로 일치했습니다.
+- Fold8·ARM64 실기기와 에뮬레이터의 실제 스트리밍·외부 PiP·로그인 계정 구독 피드·인앱 업데이트 설치는 미검증입니다. 다음 시작점은 해당 실기기·계정 검증입니다.
+
 ## Android 0.15.0 외부 PiP, 구독 탭, 화질 설정 및 제스처 애니메이션 개선
 
 - Android 외부 시스템 PiP(`supportsPictureInPicture`, `PictureInPictureParams`, 재생/일시정지 `RemoteAction`, `pipChanged` 채널 연동)를 구현했습니다. 시스템 PiP 진입 시 라이프사이클 일시정지가 재생을 멈추지 않도록 보호합니다.
