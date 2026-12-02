@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../core/replica_music_core.dart';
+import '../core/backend_request_scope.dart';
 import '../models/library_models.dart';
 import '../models/video_metadata.dart';
 import '../models/video_watch_models.dart';
@@ -63,6 +64,7 @@ class VideoWatchSession extends ChangeNotifier {
   });
 
   final ReplicaMusicCoreBridge core;
+  late final _requests = BackendRequestScope(core);
   final TrackItem track;
   final VoidCallback onPlaying;
   final VoidCallback? onEnded;
@@ -166,7 +168,7 @@ class VideoWatchSession extends ChangeNotifier {
 
   Future<void> loadDetails() async {
     try {
-      final data = await core.invoke({
+      final data = await _requests.run('details', {
         'op': 'video_details',
         'video_id': track.id,
       });
@@ -257,7 +259,10 @@ class VideoWatchSession extends ChangeNotifier {
 
   Future<void> _loadChannel(String url) async {
     try {
-      final data = await core.invoke({'op': 'video_channel', 'url': url});
+      final data = await _requests.run('channel', {
+        'op': 'video_channel',
+        'url': url,
+      });
       if (_disposed) return;
       channelHandle = data['handle'] as String?;
       channelTitle ??= data['title'] as String?;
@@ -271,7 +276,7 @@ class VideoWatchSession extends ChangeNotifier {
 
   Future<void> _loadRelated() async {
     try {
-      final data = await core.invoke({
+      final data = await _requests.run('related', {
         'op': 'related_videos',
         'video_id': track.id,
       });
@@ -300,7 +305,10 @@ class VideoWatchSession extends ChangeNotifier {
     }
     unawaited(() async {
       try {
-        final data = await core.invoke({'op': 'video_channel', 'url': target});
+        final data = await _requests.run(target, {
+          'op': 'video_channel',
+          'url': target,
+        });
         if (_disposed) return;
         relatedAvatars[target] = (data['avatar'] as String?)?.trim() ?? '';
         _notifyContent();
@@ -329,7 +337,7 @@ class VideoWatchSession extends ChangeNotifier {
     commentsError = null;
     _notifyContent();
     try {
-      final data = await core.invoke({
+      final data = await _requests.run('comments', {
         'op': 'video_comments',
         'continuation': cursor,
       });
@@ -724,6 +732,7 @@ class VideoWatchSession extends ChangeNotifier {
       );
     }
     _disposed = true;
+    _requests.cancelAll();
     videoSurface.dispose();
     contentChanges.dispose();
     controlsChanges.dispose();

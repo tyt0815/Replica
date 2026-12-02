@@ -43,6 +43,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -69,6 +71,7 @@ class ReplicaBackend(
     private val engineManager: DynamicEngineManager,
     private val playerEngineFactory: () -> DynamicEnginePlayer,
     private val ffmpegBinaryPath: String? = null,
+    private val cacheDirectory: File? = null,
     val coreVersion: String = "0.6.1",
 ) {
     private val ffmpeg: Ffmpeg? = ffmpegBinaryPath?.takeIf { it.isNotBlank() }?.let(::Ffmpeg)
@@ -82,19 +85,22 @@ class ReplicaBackend(
 
     private val trackProgress = ConcurrentHashMap<String, Pair<Long, Long>>()
     private val activeDownloads = ConcurrentHashMap<String, Job>()
-    private val channelAvatarCache = ConcurrentHashMap<String, String>()
+    private val downloadCatalogs = ConcurrentHashMap<String, DownloadCatalog>()
+    private fun catalog(directory: File) = downloadCatalogs.computeIfAbsent(directory.absolutePath) { DownloadCatalog(directory) }
+    private val muxSlots = kotlinx.coroutines.sync.Semaphore(1)
+    private val thumbnailStores = ConcurrentHashMap<String, ThumbnailStore>()
+    private val channelDetailsCache = RequestCache<Pair<String, String>, JsonObject>()
+    private val channelAvatarCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 256
+        },
+    )
 
     fun readUpdateDownloadProgress(): Pair<Long, Long> = updateAndLogs.readUpdateProgress()
 
     fun readTrackDownloadProgress(): Map<String, Pair<Long, Long>> = HashMap(trackProgress)
 
     fun cancelUpdateDownload() = updateAndLogs.cancelUpdateDownload()
-
-    fun cancelTrackDownload(videoId: String) {
-        val key = videoId.trim()
-        activeDownloads.remove(key)?.cancel()
-        trackProgress.remove(key)
-    }
 
     suspend fun preparePlayback() {
         playerMutex.withLock { ensurePlayerEngine() }
@@ -120,38 +126,35 @@ class ReplicaBackend(
         return created
     }
 
-    suspend fun fetchThumbnail(url: String, cacheDir: File): String? {
-        if (!url.startsWith("https://") && !url.startsWith("http://")) return null
-        val thumbsDir = File(cacheDir, "thumbs").apply { mkdirs() }
-        val key = MessageDigest.getInstance("SHA-256")
-            .digest(url.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        val target = File(thumbsDir, "$key.img")
-        if (target.isFile && target.length() > 0L) return target.absolutePath
+    private fun thumbnailStore(cacheDir: File): ThumbnailStore =
+        thumbnailStores.computeIfAbsent(cacheDir.absolutePath) { ThumbnailStore(cacheDir) }
 
-        val part = File(thumbsDir, "$key.part")
-        val req = RequestBuilder()
-            .url(url)
-            .get()
-            .header("User-Agent", YOUTUBE_USER_AGENT)
-            .build()
-        val resp = httpClient.execute(req)
-        if (resp.code !in 200..299) return null
+    suspend fun trimThumbnails(cacheDir: File) = thumbnailStore(cacheDir).trim()
+
+    suspend fun fetchThumbnail(url: String, cacheDir: File, cacheKey: String? = null): String? {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return null
         return try {
-            val source = resp.body.asyncSource()
-            val buf = Buffer()
-            FileOutputStream(part).use { fos ->
-                while (true) {
-                    val read = source.read(buf, 32L * 1024L)
-                    if (read <= 0L) break
-                    fos.write(buf.readByteArray())
+            thumbnailStore(cacheDir).get(url, cacheKey) { temporary ->
+                val request = RequestBuilder().url(url).get().header("User-Agent", YOUTUBE_USER_AGENT).build()
+                val response = httpClient.execute(request)
+                val source = response.body.asyncSource()
+                try {
+                    check(response.code in 200..299) { "썸네일 요청에 실패했습니다." }
+                    val buffer = Buffer()
+                    FileOutputStream(temporary).use { output ->
+                        while (true) {
+                            val read = source.read(buffer, 32L * 1024L)
+                            if (read <= 0L) break
+                            output.write(buffer.readByteArray())
+                        }
+                    }
+                } finally {
+                    source.close()
                 }
-                fos.flush()
-            }
-            if (target.exists()) target.delete()
-            if (part.renameTo(target)) target.absolutePath else null
-        } catch (_: Throwable) {
-            part.delete()
+            }.absolutePath
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             null
         }
     }
@@ -361,10 +364,12 @@ class ReplicaBackend(
             buildJsonObject {}
         }
         "subscribe_video_channel" -> {
+            channelDetailsCache.clear()
             engineManager.subscribeChannel(
                 req.getValue("channel_id").jsonPrimitive.content,
                 req.getValue("subscribed").jsonPrimitive.boolean,
             )
+            channelDetailsCache.clear()
             buildJsonObject {}
         }
         "account_profile" -> handleAccountProfile()
@@ -377,6 +382,12 @@ class ReplicaBackend(
         "remove_from_playlist" -> handleRemoveFromPlaylist(req)
         "sync_playlist_tracks" -> handleSyncPlaylistTracks(req)
         "download_track" -> handleDownloadTrack(req)
+        "delete_downloaded_batch" -> {
+            val directory = File(req.getValue("storage_dir").jsonPrimitive.content)
+            val ids = req.getValue("video_ids").jsonArray.map { it.jsonPrimitive.content }
+            val deleted = ids.filter { id -> runCatching { catalog(directory).remove(id) }.isSuccess }
+            buildJsonObject { put("deleted_ids", JsonArray(deleted.map(::JsonPrimitive))) }
+        }
         "list_downloaded" -> handleListDownloaded(req)
         "delete_downloaded" -> handleDeleteDownloaded(req)
         "storage_usage" -> handleStorageUsage(req)
@@ -622,11 +633,11 @@ class ReplicaBackend(
         return VideoWatchData.details(details)
     }
 
-    private suspend fun videoChannel(url: String): JsonObject {
+    private suspend fun videoChannel(url: String): JsonObject = channelDetailsCache.get(url to cookieProvider()) {
         val header = engineManager.extractChannelDetail(url).pageHeader
         val avatar = header?.thumbs?.lastOrNull()?.url?.takeIf { it.isNotBlank() }
         if (avatar != null) channelAvatarCache[url] = avatar
-        return buildJsonObject {
+        buildJsonObject {
             header?.title?.let { put("title", it) }
             header?.channelId?.let { put("id", it) }
             header?.subscribed?.let { put("subscribed", it) }
@@ -747,14 +758,19 @@ class ReplicaBackend(
 
     private suspend fun handlePlaylistTracks(req: JsonObject): JsonObject {
         val playlistId = req["playlist_id"]?.jsonPrimitive?.content?.trim().orEmpty()
-        if (playlistId.isEmpty()) throw IllegalArgumentException("playlist_id媛 ?꾩슂?⑸땲??")
-        val items = fetchAllPlaylistItems(playlistId)
-        val tracks = buildJsonArray {
-            for (item in items) {
-                add(trackJson(item))
-            }
+        require(playlistId.isNotEmpty()) { "재생목록 ID가 필요합니다." }
+        val page = engineManager.extractPlaylistDetail(
+            url = "/playlist?list=$playlistId",
+            continuation = req["continuation"]?.jsonPrimitive?.content,
+        )
+        return buildJsonObject {
+            put("tracks", buildJsonArray {
+                for (section in page.sections) for (item in section.items) {
+                    if (item.kind == YtFeedItem.KIND_VIDEO) add(trackJson(item))
+                }
+            })
+            page.continuation?.let { put("continuation", it) }
         }
-        return buildJsonObject { put("tracks", tracks) }
     }
 
     private suspend fun handleCreatePlaylist(req: JsonObject): JsonObject {
@@ -930,6 +946,7 @@ class ReplicaBackend(
         if (job != null) activeDownloads[videoId] = job
         trackProgress[videoId] = 0L to 0L
 
+        val temporaryFiles = mutableListOf<File>()
         try {
             val resolved = playerMutex.withLock {
                 val player = ensurePlayerEngine()
@@ -960,6 +977,7 @@ class ReplicaBackend(
             val rawExt = if (isOpusStream) "webm" else "m4a"
             val partFile = File(metaDir, "$videoId.${chosen.itag}.${System.nanoTime()}.$rawExt.part")
 
+            temporaryFiles.add(partFile)
             val downloadFile = LocalDownloadFile(partFile)
             try {
                 SabrSession().download(
@@ -978,32 +996,38 @@ class ReplicaBackend(
             val resolvedArtist = artist.ifEmpty { resolved.artist.orEmpty() }
             val readyFile = if (ff != null) {
                 val muxedFile = File(metaDir, "$videoId.${System.nanoTime()}.$ext.mux")
+                temporaryFiles.add(muxedFile)
                 val metadata = buildList {
                     add("title" to title)
                     if (resolvedArtist.isNotEmpty()) add("artist" to resolvedArtist)
                 }
+                val coverPath = if (!isOpusStream && thumbnail.isNotBlank()) {
+                    fetchThumbnail(thumbnail, cacheDirectory ?: metaDir, "${videoId}_sqsd")
+                } else null
                 try {
-                    if (isOpusStream) {
-                        ff.toOpus(partFile.absolutePath, muxedFile.absolutePath, metadata)
-                    } else {
-                        val coverPath = thumbnail.takeIf { it.isNotBlank() }?.let {
-                            runCatching { fetchThumbnail(it, metaDir) }.getOrNull()
-                        }
-                        try {
-                            ff.toM4a(
-                                input = partFile.absolutePath,
-                                output = muxedFile.absolutePath,
-                                cover = coverPath,
-                                metadata = metadata,
-                            )
-                        } catch (_: Throwable) {
-                            muxedFile.delete()
-                            ff.toM4a(
-                                input = partFile.absolutePath,
-                                output = muxedFile.absolutePath,
-                                cover = null,
-                                metadata = metadata,
-                            )
+                    muxSlots.withPermit {
+                        currentCoroutineContext().ensureActive()
+                        if (isOpusStream) {
+                            ff.toOpus(partFile.absolutePath, muxedFile.absolutePath, metadata)
+                        } else {
+                            try {
+                                ff.toM4a(
+                                    input = partFile.absolutePath,
+                                    output = muxedFile.absolutePath,
+                                    cover = coverPath,
+                                    metadata = metadata,
+                                )
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                muxedFile.delete()
+                                ff.toM4a(
+                                    input = partFile.absolutePath,
+                                    output = muxedFile.absolutePath,
+                                    cover = null,
+                                    metadata = metadata,
+                                )
+                            }
                         }
                     }
                     partFile.delete()
@@ -1017,6 +1041,7 @@ class ReplicaBackend(
                 partFile
             }
 
+            currentCoroutineContext().ensureActive()
             if (finalFile.exists()) finalFile.delete()
             if (!readyFile.renameTo(finalFile)) {
                 readyFile.copyTo(finalFile, overwrite = true)
@@ -1033,13 +1058,15 @@ class ReplicaBackend(
                 put("file_name", finalFile.name)
                 put("bytes", finalFile.length())
                 put("downloaded_at_ms", System.currentTimeMillis())
+                cacheDirectory?.let { File(it, "thumbnails/${videoId}_sqsd.jpg") }
+                    ?.takeIf { it.isFile }?.let { put("cover_path", it.absolutePath) }
             }
-            File(metaDir, "$videoId.json").writeText(metaObj.toString(), Charsets.UTF_8)
+            catalog(storageDir).put(videoId, metaObj)
 
             return buildJsonObject { put("downloaded", metaObj) }
         } finally {
-            activeDownloads.remove(videoId)
-            trackProgress.remove(videoId)
+            temporaryFiles.forEach { it.delete() }
+            if (job != null && activeDownloads.remove(videoId, job)) trackProgress.remove(videoId)
         }
     }
 
@@ -1065,37 +1092,16 @@ class ReplicaBackend(
     }
 
     private fun handleListDownloaded(req: JsonObject): JsonObject {
-        val storageDir = File(req["storage_dir"]?.jsonPrimitive?.content?.trim().orEmpty())
-        val metaDir = File(storageDir, ".meta")
-        if (!metaDir.isDirectory) return buildJsonObject { put("tracks", JsonArray(emptyList())) }
-        val tracks = mutableListOf<JsonObject>()
-        metaDir.listFiles { f -> f.isFile && f.name.endsWith(".json") }
-            ?.sortedByDescending { it.lastModified() }
-            ?.forEach { metaFile ->
-                val obj = runCatching { json.parseToJsonElement(metaFile.readText(Charsets.UTF_8)).jsonObject }.getOrNull()
-                    ?: return@forEach
-                val filePath = obj["file_path"]?.jsonPrimitive?.content.orEmpty()
-                if (filePath.isNotEmpty() && File(filePath).isFile) {
-                    tracks.add(obj)
-                } else {
-                    metaFile.delete()
-                }
-            }
-        return buildJsonObject { put("tracks", JsonArray(tracks)) }
+        val directory = File(req["storage_dir"]?.jsonPrimitive?.content?.trim().orEmpty())
+        return buildJsonObject {
+            put("tracks", catalog(directory).list(req["reconcile"]?.jsonPrimitive?.boolean == true))
+        }
     }
 
     private fun handleDeleteDownloaded(req: JsonObject): JsonObject {
-        val storageDir = File(req["storage_dir"]?.jsonPrimitive?.content?.trim().orEmpty())
-        val videoId = req["video_id"]?.jsonPrimitive?.content?.trim().orEmpty()
-        val metaFile = File(File(storageDir, ".meta"), "$videoId.json")
-        if (metaFile.isFile) {
-            runCatching {
-                val obj = json.parseToJsonElement(metaFile.readText(Charsets.UTF_8)).jsonObject
-                val path = obj["file_path"]?.jsonPrimitive?.content.orEmpty()
-                if (path.isNotEmpty()) File(path).delete()
-            }
-            metaFile.delete()
-        }
+        val directory = File(req["storage_dir"]?.jsonPrimitive?.content?.trim().orEmpty())
+        val id = req["video_id"]?.jsonPrimitive?.content?.trim().orEmpty()
+        catalog(directory).remove(id)
         return buildJsonObject { put("deleted", true) }
     }
 

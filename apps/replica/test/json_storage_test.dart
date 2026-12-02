@@ -6,6 +6,18 @@ import 'package:replica/models/library_models.dart';
 import 'package:replica/playback/playback_persistence.dart';
 
 void main() {
+  test('Failed encoding does not block a later snapshot', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'replica-json-error-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final store = JsonFileStore();
+    final file = File('${directory.path}/state.json');
+    await expectLater(store.write(file, Object()), throwsA(isA<Error>()));
+    await store.write(file, {'revision': 1});
+    expect(await store.read(file), {'revision': 1});
+  });
+
   test('Large JSON survives background encoding and decoding', () async {
     final payload = {
       'tracks': [

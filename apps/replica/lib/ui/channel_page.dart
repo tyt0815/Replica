@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'video_network_image.dart';
 
 import '../core/replica_music_core.dart';
+import '../core/backend_request_scope.dart';
 import '../models/account_playlist.dart';
 import '../models/library_models.dart';
 import '../theme/replica_theme.dart';
@@ -113,6 +114,7 @@ class ChannelPage extends StatefulWidget {
 }
 
 class _ChannelPageState extends State<ChannelPage> {
+  late final _requests = BackendRequestScope(widget.core);
   final Map<String, _ChannelTabState> _tabStates = {};
   PageController? _pages;
   List<_ChannelTab> get _pageTabs =>
@@ -236,6 +238,7 @@ class _ChannelPageState extends State<ChannelPage> {
 
   @override
   void dispose() {
+    _requests.cancelAll();
     _pages?.dispose();
     super.dispose();
   }
@@ -267,7 +270,7 @@ class _ChannelPageState extends State<ChannelPage> {
       return;
     }
     try {
-      final data = await widget.core.invoke({
+      final data = await _requests.run('page', {
         'op': 'channel_page',
         'url': url,
         'continuation': ?continuation,
@@ -296,7 +299,7 @@ class _ChannelPageState extends State<ChannelPage> {
             .first;
     final cursor = append ? _continuation : null;
     try {
-      final data = await widget.core.invoke({
+      final data = await _requests.run('page', {
         'op': 'channel_posts',
         'channel_id': id,
         if (!append && _postsParams != null) 'params': _postsParams,
@@ -359,7 +362,7 @@ class _ChannelPageState extends State<ChannelPage> {
       return;
     }
     try {
-      final data = await widget.core.invoke({
+      final data = await _requests.run('page', {
         'op': 'channel_page',
         'url': url,
         'continuation': cursor,
@@ -531,7 +534,7 @@ class _ChannelPageState extends State<ChannelPage> {
     if (id == null || current == null || _updatingSubscription) return;
     setState(() => _updatingSubscription = true);
     try {
-      await widget.core.invoke({
+      await _requests.run('page', {
         'op': 'subscribe_video_channel',
         'channel_id': id,
         'subscribe': !current,

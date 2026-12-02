@@ -26,6 +26,10 @@ class PlaybackPersistence {
   final String Function() getDataDir;
   Timer? _saveTimer;
   final JsonFileStore _store;
+  PersistedPlaybackState? _pending;
+  List<TrackItem>? _savedQueue;
+  String? _queueRevision;
+  Future<void> _writes = Future<void>.value();
 
   File? _file() {
     final dir = getDataDir();
@@ -62,10 +66,31 @@ class PlaybackPersistence {
         0,
         86400000,
       );
+      Map<String, dynamic>? cursor;
+      try {
+        final value = await _store.read(
+          File(
+            '${file.parent.path}${Platform.pathSeparator}playback_position.json',
+          ),
+        );
+        if (value is Map<String, dynamic> &&
+            value['queue_revision'] == raw['queue_revision'] &&
+            raw['queue_revision'] != null) {
+          cursor = value;
+        }
+      } on FileSystemException {
+        cursor = null;
+      } on FormatException {
+        cursor = null;
+      }
       return PersistedPlaybackState(
         queue: queue,
-        queueIndex: index,
-        positionMs: positionMs,
+        queueIndex: ((cursor?['queue_index'] as num?)?.toInt() ?? index).clamp(
+          0,
+          queue.length - 1,
+        ),
+        positionMs: ((cursor?['position_ms'] as num?)?.toInt() ?? positionMs)
+            .clamp(0, 86400000),
       );
     } catch (_) {
       return null;
@@ -73,27 +98,53 @@ class PlaybackPersistence {
   }
 
   void scheduleSave(PersistedPlaybackState state) {
-    _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 1200), () {
-      unawaited(saveNow(state));
+    _pending = state;
+    _saveTimer ??= Timer(const Duration(milliseconds: 1200), () {
+      _saveTimer = null;
+      final latest = _pending;
+      if (latest != null) unawaited(saveNow(latest));
     });
   }
 
   Future<void> saveNow(PersistedPlaybackState state) {
     _saveTimer?.cancel();
+    _saveTimer = null;
+    _pending = null;
     final file = _file();
     if (file == null || state.queue.isEmpty) {
       return Future<void>.value();
     }
-    final payload = {
-      'queue': state.queue.map((t) => t.toCoreJson()).toList(),
-      'queue_index': state.queueIndex,
-      'position_ms': state.positionMs,
-    };
-    return _store.write(file, payload).catchError((Object _) {});
+    final result = _writes.then((_) async {
+      if (!identical(_savedQueue, state.queue)) {
+        final revision = DateTime.now().microsecondsSinceEpoch.toString();
+        await _store.write(file, {
+          'queue': state.queue.map((t) => t.toCoreJson()).toList(),
+          'queue_index': state.queueIndex,
+          'position_ms': state.positionMs,
+          'queue_revision': revision,
+        });
+        _savedQueue = state.queue;
+        _queueRevision = revision;
+      }
+      await _store.write(
+        File(
+          '${file.parent.path}${Platform.pathSeparator}playback_position.json',
+        ),
+        {
+          'queue_revision': _queueRevision,
+          'queue_index': state.queueIndex,
+          'position_ms': state.positionMs,
+        },
+      );
+    });
+    _writes = result.catchError((Object _) {});
+    return _writes;
   }
 
   void dispose() {
     _saveTimer?.cancel();
+    _saveTimer = null;
+    final latest = _pending;
+    if (latest != null) unawaited(saveNow(latest));
   }
 }

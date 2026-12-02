@@ -170,7 +170,7 @@ class _FakeMediaCore extends _FakeUpdateCore {
   }
 }
 
-class _FakeUpdateCore implements ReplicaMusicCoreBridge {
+class _FakeUpdateCore extends ReplicaMusicCoreBridge {
   UpdateDownloadProgress mockProgress = const UpdateDownloadProgress(
     downloadedBytes: 0,
     totalBytes: 0,
@@ -199,12 +199,6 @@ class _FakeUpdateCore implements ReplicaMusicCoreBridge {
       downloadCompleter!.completeError(Exception('cancelled'));
     }
   }
-
-  @override
-  void cancelTrackDownload(String videoId) {}
-
-  @override
-  void promoteTrackDownload(String videoId) {}
 
   @override
   bool isReplicaPlaylist(String rawTitle) =>
@@ -268,7 +262,89 @@ class _FakeUpdateCore implements ReplicaMusicCoreBridge {
   }
 }
 
+class _FakeShortsCore extends _FakeSearchVideoCore {
+  @override
+  Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
+    if (request['op'] == 'home_feed') {
+      return {
+        'tracks': [
+          {'video_id': 'video123456', 'title': 'Regular fixture'},
+        ],
+        'shorts_shelves': [
+          {
+            'insert_index': 0,
+            'title': 'Shorts',
+            'items': [
+              {'video_id': 'short123456', 'title': 'Short fixture'},
+            ],
+          },
+        ],
+      };
+    }
+    return super.invoke(request);
+  }
+}
+
 void main() {
+  testWidgets('Shorts and regular videos use one player in every layout', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 840);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ReplicaMusicApp(
+        core: _FakeShortsCore(),
+        adapters: _FakeMediaAdapters(),
+        audioEngine: _FakeAudioEngine(),
+        jsonStore: TestJsonStore(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.home_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-short-card-short123456')));
+    await tester.pumpAndSettle();
+    final surface = tester.element(find.byType(InlineVideoSurface));
+    for (final size in [
+      const Size(360, 840),
+      const Size(840, 710),
+      const Size(710, 840),
+      const Size(840, 360),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      final pane = tester.widget<VideoWatchPane>(find.byType(VideoWatchPane));
+      expect(pane.session.track.id, 'short123456');
+      expect(find.byType(VideoPlayerViewport), findsOneWidget);
+      expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
+      expect(tester.takeException(), isNull);
+    }
+    await tester.tap(find.byTooltip('전체화면'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('fullscreen-video')), findsOneWidget);
+    expect(find.byKey(const Key('video-seek-slider')), findsOneWidget);
+    expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
+    await tester.tap(find.byTooltip('전체화면 닫기'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(360, 840);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('video-card-video123456')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<VideoWatchPane>(find.byType(VideoWatchPane))
+          .session
+          .track
+          .id,
+      'video123456',
+    );
+    expect(find.byType(VideoPlayerViewport), findsOneWidget);
+    expect(find.byType(InlineVideoSurface), findsOneWidget);
+  });
+
   testWidgets(
     'Home pull-to-refresh keeps the feed and uses one loading indicator',
     (tester) async {

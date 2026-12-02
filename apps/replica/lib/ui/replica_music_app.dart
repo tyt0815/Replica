@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../core/error_reporter.dart';
 import '../core/json_storage.dart';
+import '../core/backend_request_scope.dart';
 import '../core/platform_adapters.dart';
 import '../core/replica_music_core.dart';
 import '../core/thumbnail_cache.dart';
@@ -15,6 +16,9 @@ import '../models/account_playlist.dart';
 import '../models/music_feed.dart';
 import '../playback/download_manager.dart';
 import '../playback/download_index.dart';
+import '../playback/download_scheduler.dart';
+import '../playback/storage_cleanup_service.dart';
+import '../playback/playlist_repository.dart';
 import '../playback/playback_persistence.dart';
 import '../playback/replica_audio_handler.dart';
 import '../theme/replica_theme.dart';
@@ -137,7 +141,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   String? _accountAvatarUrl;
 
   List<PlaylistItem> _rawPlaylists = initialLocalPlaylists();
-  List<TrackItem> _downloadedTracks = const [];
+  List<TrackItem> get _downloadedTracks => _downloadManager.downloadedTracks;
+  int _downloadCount = 0;
   final _searchFeed = _VideoFeed();
   final _homeFeed = _VideoFeed();
   final _subscriptionsFeed = _VideoFeed();
@@ -170,7 +175,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final Set<TrackItem> _selectedEditingTracks = {};
   final Map<String, _PlaylistAutoDownload> _autoDownloadByPlaylist = {};
   bool _isSavingPlaylistSettings = false;
-  bool _isRunningStorageCleanup = false;
+  late final _storageCleanup = StorageCleanupService(
+    core: widget.core,
+    downloads: _downloadManager,
+    activeTrackId: () => _playback.activeTrack?.id,
+  );
   int _cachedDownloadedBytes = 0;
   int _sessionGeneration = 0;
   Set<String> _downloadingTrackIds = {};
@@ -181,6 +190,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final Set<String> _refreshingPlaylistIds = {};
   final Map<String, ({int done, int total})> _playlistDownloadProgress = {};
   final Set<String> _cancelledBulkPlaylists = {};
+  late final _playlistRepository = PlaylistRepository(_requests);
+  late final _requests = BackendRequestScope(widget.core);
   late final _jsonStore = widget.jsonStore ?? JsonFileStore();
 
   bool _isTrackDownloading(String trackId) =>
@@ -351,20 +362,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       ensureStoragePermission: _ensureStoragePermissionForDownload,
       getPreferredAudioFormat: () => _audioFormat,
       fileExistsOverride: widget.fileExistsOverride,
-      onDownloadedListChanged: (tracks) {
+      onDownloadedListChanged: () {
         if (!mounted) {
           return;
         }
-        final grew = tracks.length > _downloadedTracks.length;
-        final totalBytes = _computeDownloadedBytes(tracks);
-        final downloaded = DownloadIndex(tracks);
+        final count = _downloadManager.library.count;
+        final grew = count > _downloadCount;
         setState(() {
-          _downloadedTracks = tracks;
-          _cachedDownloadedBytes = totalBytes;
-          _rawPlaylists = _applyDownloadedState(_rawPlaylists);
-          for (final feed in _videoFeeds) {
-            feed.results = downloaded.mergeTracks(feed.results);
-          }
+          _downloadCount = count;
+          _cachedDownloadedBytes = _downloadManager.library.totalBytes;
         });
         if (grew && _playlistDownloadProgress.isEmpty) {
           unawaited(_runStorageCleanup());
@@ -401,20 +407,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             stackTrace: stackTrace,
           ),
         );
-      },
-      onTrackUpdated: (updated) {
-        if (!mounted) {
-          return;
-        }
-        setState(() {
-          final downloaded = DownloadIndex([updated]);
-          for (final feed in _videoFeeds) {
-            feed.results = downloaded.mergeTracks(
-              feed.results,
-              removeMissing: false,
-            );
-          }
-        });
       },
       onTrackPlayed: (track) {
         if (!mounted) {
@@ -557,6 +549,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(_playback.flushPersistence());
+    }
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshDownloadedTracks());
     } else if (state == AppLifecycleState.paused && !_inSystemPip) {
@@ -578,6 +574,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _splitMediaController.dispose();
     _pipDismissController.dispose();
     _musicDismissController.dispose();
+    _requests.cancelAll();
     _pipSize.dispose();
     _videoOverlayMounted.dispose();
     _musicOverlayMounted.dispose();
@@ -924,57 +921,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
-  Future<Map<String, int>> _resolveLastPlayedTimesAsync(
-    List<TrackItem> tracks,
-  ) async {
-    final result = <String, int>{};
-    for (final track in tracks) {
-      final recorded = _lastPlayedMs[track.id];
-      if (recorded != null && recorded > 0) {
-        result[track.id] = recorded;
-        continue;
-      }
-      final path = track.filePath;
-      if (path != null && path.isNotEmpty) {
-        try {
-          final file = File(path);
-          if (await file.exists()) {
-            result[track.id] =
-                (await file.lastModified()).millisecondsSinceEpoch;
-            continue;
-          }
-        } catch (_) {}
-      }
-      result[track.id] = 0;
-    }
-    return result;
-  }
-
-  int _downloadedFileBytes(TrackItem track) {
-    if (track.bytes > 0) {
-      return track.bytes;
-    }
-    final path = track.filePath;
-    if (path == null || path.isEmpty) {
-      return 0;
-    }
-    try {
-      final file = File(path);
-      if (file.existsSync()) {
-        return file.lengthSync();
-      }
-    } catch (_) {}
-    return 0;
-  }
-
-  int _computeDownloadedBytes(List<TrackItem> tracks) {
-    var total = 0;
-    for (final track in tracks) {
-      total += track.bytes > 0 ? track.bytes : _downloadedFileBytes(track);
-    }
-    return total;
-  }
-
   int _totalDownloadedBytes() => _cachedDownloadedBytes;
 
   String _formatBytesLabel(int bytes) {
@@ -989,81 +935,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return '${(bytes / mb).toStringAsFixed(1)} MB';
   }
 
-  Future<void> _runStorageCleanup() async {
-    if (_isRunningStorageCleanup ||
-        _env.storageDir.isEmpty ||
-        (_autoDeleteUnusedDays <= 0 && _maxStorageGb <= 0)) {
-      return;
-    }
-    _isRunningStorageCleanup = true;
-    try {
-      final activeId = _playback.activeTrack?.id;
-      final candidates = List<TrackItem>.of(_downloadedTracks);
-      final lastPlayedById = await _resolveLastPlayedTimesAsync(candidates);
-      final toDelete = <String>{};
-
-      if (_autoDeleteUnusedDays > 0) {
-        final cutoffMs =
-            DateTime.now().millisecondsSinceEpoch -
-            (_autoDeleteUnusedDays * Duration.millisecondsPerDay);
-        for (final track in candidates) {
-          if (track.id == activeId) {
-            continue;
-          }
-          final lastMs = lastPlayedById[track.id] ?? 0;
-          if (lastMs > 0 && lastMs < cutoffMs) {
-            toDelete.add(track.id);
-          }
-        }
-      }
-
-      if (_maxStorageGb > 0) {
-        final limitBytes = _maxStorageGb * 1024 * 1024 * 1024;
-        final remaining = candidates
-            .where((t) => !toDelete.contains(t.id))
-            .toList(growable: true);
-        var totalBytes = 0;
-        for (final t in remaining) {
-          totalBytes += _downloadedFileBytes(t);
-        }
-        if (totalBytes > limitBytes) {
-          remaining.sort(
-            (a, b) => (lastPlayedById[a.id] ?? 0).compareTo(
-              lastPlayedById[b.id] ?? 0,
-            ),
-          );
-          for (final track in remaining) {
-            if (totalBytes <= limitBytes) {
-              break;
-            }
-            if (track.id == activeId) {
-              continue;
-            }
-            final size = _downloadedFileBytes(track);
-            toDelete.add(track.id);
-            totalBytes -= size;
-          }
-        }
-      }
-
-      if (toDelete.isEmpty) {
-        return;
-      }
-      for (final videoId in toDelete) {
-        _downloadManager.removeFromDownloadedIndex(videoId);
-        try {
-          await widget.core.invoke({
-            'op': 'delete_downloaded',
-            'video_id': videoId,
-            'storage_dir': _env.storageDir,
-          });
-        } catch (_) {}
-      }
-      await _refreshDownloadedTracks();
-    } finally {
-      _isRunningStorageCleanup = false;
-    }
-  }
+  Future<void> _runStorageCleanup() => _storageCleanup.run(
+    storageDir: _env.storageDir,
+    unusedDays: _autoDeleteUnusedDays,
+    maxGb: _maxStorageGb,
+    lastPlayed: Map.of(_lastPlayedMs),
+  );
 
   bool _isHistoryPlaylist(PlaylistItem playlist) =>
       playlist.id == _localHistoryPlaylistId;
@@ -1228,23 +1105,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         )
         .toList(growable: false);
     await _writeJsonFileAtomic(file, encoded);
-  }
-
-  Iterable<_VideoFeed> get _videoFeeds sync* {
-    yield* [
-      _searchFeed,
-      _homeFeed,
-      _subscriptionsFeed,
-      _subscriptionChannelFeed,
-      _watchHistoryFeed,
-      _accountPlaylistVideos,
-      _musicPlaylistFeed,
-    ];
-    for (final stack in _channelStacks.values) {
-      for (final entry in stack) {
-        if (entry is _PlaylistStackEntry) yield entry.feed;
-      }
-    }
   }
 
   List<PlaylistItem> _applyDownloadedState(List<PlaylistItem> playlists) =>
@@ -1641,57 +1501,38 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     _beginPlaylistSync(playlist.id);
     try {
-      final data = await widget.core.invoke({
-        'op': 'playlist_tracks',
-        'playlist_id': playlist.id,
-        if (_webSession != null) 'session': _webSession,
-      });
-      if (!mounted || gen != _sessionGeneration) {
-        return;
+      var remoteTracks = <TrackItem>[];
+      PlaylistItem? latestPlaylist;
+      await for (final page in _playlistRepository.load(
+        playlist.id,
+        session: _webSession,
+      )) {
+        if (!mounted || gen != _sessionGeneration) return;
+        latestPlaylist = findCurrentPlaylist();
+        if (latestPlaylist == null || latestPlaylist.hasPendingLocalEdit) {
+          return;
+        }
+        remoteTracks = page
+            .map(_downloadManager.library.resolve)
+            .toList(growable: false);
+        setState(() {
+          _rawPlaylists = _rawPlaylists
+              .map(
+                (p) => p.id == playlist.id
+                    ? p.copyWith(
+                        tracks: remoteTracks,
+                        hasPendingLocalEdit: false,
+                        thumbnail: remoteTracks.isNotEmpty
+                            ? remoteTracks.first.thumbnail
+                            : '',
+                      )
+                    : p,
+              )
+              .toList(growable: false);
+        });
       }
       _loadedRemotePlaylistIds.add(playlist.id);
-      final latestPlaylist = findCurrentPlaylist();
-      if (latestPlaylist == null) {
-        return;
-      }
-      if (latestPlaylist.hasPendingLocalEdit) {
-        return;
-      }
-      final rawList = (data['tracks'] as List<dynamic>?) ?? const [];
-      final downloadedMap = {for (final t in _downloadedTracks) t.id: t};
-      final remoteTracks = rawList
-          .whereType<Map<String, dynamic>>()
-          .map((item) {
-            final parsed = TrackItem.fromCoreJson(item);
-            final cached = downloadedMap[parsed.id];
-            return cached != null
-                ? parsed.copyWith(
-                    filePath: cached.filePath,
-                    bytes: cached.bytes,
-                    isDownloaded: true,
-                  )
-                : parsed;
-          })
-          .toList(growable: false);
-      if (!mounted || gen != _sessionGeneration) {
-        return;
-      }
-
-      setState(() {
-        _rawPlaylists = _rawPlaylists
-            .map(
-              (p) => p.id == playlist.id
-                  ? p.copyWith(
-                      tracks: remoteTracks,
-                      hasPendingLocalEdit: false,
-                      thumbnail: remoteTracks.isNotEmpty
-                          ? remoteTracks.first.thumbnail
-                          : '',
-                    )
-                  : p,
-            )
-            .toList(growable: false);
-      });
+      if (latestPlaylist == null) return;
       unawaited(_saveCachedPlaylists());
       _maybeAutoDownload(latestPlaylist, remoteTracks);
     } catch (e) {
@@ -1710,6 +1551,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Future<void> _handleAccountAction() async {
     if (_webSession != null) {
+      _requests.cancelAll();
       _sessionGeneration += 1;
       await _adapters.logoutWebSession();
       if (!mounted) {
@@ -1748,6 +1590,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (!mounted || session == null) {
         return;
       }
+      _requests.cancelAll();
       _sessionGeneration += 1;
       setState(() {
         _webSession = session;
@@ -1873,7 +1716,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final generation = feed.generation;
     final cursor = feed.continuation;
     try {
-      final data = await widget.core.invoke({
+      final data = await _requests.run(feed, {
         'op': accountPlaylist
             ? 'account_playlist_videos'
             : subChannel
@@ -2011,7 +1854,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     unawaited(_downloadAndPlay(track, queue: queue));
   }
 
-  Future<void> _openSearchVideo(
+  Future<void> _openVideo(
     TrackItem track, {
     VideoPlaylistQueue? playlistQueue,
   }) async {
@@ -2056,7 +1899,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           }
           if (!video.autoplay) return;
           final next = video.related.firstOrNull;
-          if (next != null) _openSearchVideo(next.track);
+          if (next != null) _openVideo(next.track);
         },
         onPlaying: () {
           if (!mounted || !identical(_video, video)) return;
@@ -2087,14 +1930,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       tracks: List<TrackItem>.unmodifiable(tracks),
       currentIndex: index,
     );
-    await _openSearchVideo(tracks[index], playlistQueue: queue);
+    await _openVideo(tracks[index], playlistQueue: queue);
   }
 
   Future<void> _openPlaylistQueueIndex(int index) async {
     final queue = _videoPlaylistQueue;
     if (queue == null || index < 0 || index >= queue.tracks.length) return;
     final updated = queue.copyWith(currentIndex: index);
-    await _openSearchVideo(updated.tracks[index], playlistQueue: updated);
+    await _openVideo(updated.tracks[index], playlistQueue: updated);
   }
 
   void _toggleVideoPlaylistRepeat() {
@@ -2572,7 +2415,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               webSession: _webSession,
               bottomPadding: _dockBottomPadding(context),
               onBack: () => _popChannel(tabIndex),
-              onSelectVideo: _openSearchVideo,
+              onSelectVideo: _openVideo,
               onVideoMenu: (anchorContext, track, queue) => unawaited(
                 _openTrackContextMenu(
                   anchorContext,
@@ -2668,7 +2511,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       onShare: () =>
           unawaited(_videoAction(() => _adapters.shareVideoUrl(video.url))),
       onSave: () => unawaited(_showSaveVideo(video)),
-      onSelectVideo: _openSearchVideo,
+      onSelectVideo: _openVideo,
       onRate: (status) => unawaited(_videoAction(() => video.rate(status))),
       onSubscribe: () => unawaited(_videoAction(video.toggleSubscription)),
       playlistQueue: _videoPlaylistQueue,
@@ -3049,6 +2892,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       onDragDismissEnd: allowDismiss ? _onNowPlayingDragDismissEnd : null,
       allowDismiss: allowDismiss,
       onOpenTrackMenu: (anchorContext, track) async {
+        track = _downloadManager.library.resolve(track);
         final action = await _showContextMenu(anchorContext, [
           (
             value: 'watch_video',
@@ -3060,7 +2904,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         ]);
         if (action != null && mounted) {
           if (action == 'watch_video') {
-            _openSearchVideo(track);
+            _openVideo(track);
           } else if (action == 'delete') {
             await _deleteDownloadedTrack(track, removeFromQueue: true);
           } else {
@@ -3220,6 +3064,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 allowNetwork: true,
                 highPriority: false,
                 isBulk: true,
+                priority: automatic
+                    ? DownloadPriority.automatic
+                    : DownloadPriority.manual,
               );
               if (path != null && path.isNotEmpty) {
                 succeeded++;
@@ -3621,6 +3468,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     PlaylistItem? playlist,
     bool fromSearch = false,
   }) async {
+    track = _downloadManager.library.resolve(track);
     final action = await _showContextMenu(anchorContext, [
       if (fromSearch)
         (value: 'play_music', label: '음악 재생', enabled: true)
@@ -3643,7 +3491,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ]);
     if (action != null && mounted) {
       if (action == 'play_video') {
-        _openSearchVideo(track);
+        _openVideo(track);
         return;
       }
       if (action == 'not_interested') {
@@ -6947,7 +6795,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       return SizedBox(
                         width: 128,
                         child: InkWell(
-                          onTap: () => _openSearchVideo(track),
+                          onTap: () => _openVideo(track),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -8254,7 +8102,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             channelAvatar: channelAvatar,
             line1: track.videoLine1,
             line2: track.videoLine2,
-            onTap: () => _openSearchVideo(track),
+            onTap: () => _openVideo(track),
             onChannelTap: () =>
                 unawaited(_openChannelForTrack(track, channelAvatar)),
             trailing: _isTrackDownloading(track.id)
@@ -8332,7 +8180,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       key: ValueKey('home-short-card-${shortTrack.id}'),
                       color: Colors.black,
                       child: InkWell(
-                        onTap: () => _openSearchVideo(shortTrack),
+                        onTap: () => _openVideo(shortTrack),
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
@@ -8996,7 +8844,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         imageUrl: track.thumbnail,
         title: track.title,
         subtitle: '${track.artist} • ${track.duration}',
-        isDownloaded: track.isDownloaded,
+        isDownloaded: _downloadManager.library[track.id] != null,
         highlighted: _activeTrack?.id == track.id,
         showDivider: index < _editingTracks.length - 1,
         leading: Semantics(
@@ -9951,7 +9799,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       itemExtent: 80,
                       itemCount: playlist.tracks.length,
                       itemBuilder: (context, index) {
-                        final track = playlist.tracks[index];
+                        final track = _downloadManager.library.resolve(
+                          playlist.tracks[index],
+                        );
                         final isCurrent = _activeTrack?.id == track.id;
                         return _buildMediaListRow(
                           context,
@@ -9960,7 +9810,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           imageUrl: track.thumbnail,
                           title: track.title,
                           subtitle: '${track.artist} • ${track.duration}',
-                          isDownloaded: track.isDownloaded,
+                          isDownloaded:
+                              _downloadManager.library[track.id] != null,
                           highlighted: isCurrent,
                           showDivider: index < playlist.tracks.length - 1,
                           trailing: _isTrackDownloading(track.id)

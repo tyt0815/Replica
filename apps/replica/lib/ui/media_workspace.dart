@@ -30,7 +30,13 @@ class _RetainedTabViewState extends State<RetainedTabView> {
     _tabs[widget.index] = widget.builders[widget.index](context);
     return IndexedStack(
       index: widget.index,
-      children: [for (final tab in _tabs) tab ?? const SizedBox.shrink()],
+      children: [
+        for (var i = 0; i < _tabs.length; i++)
+          TickerMode(
+            enabled: i == widget.index,
+            child: _tabs[i] ?? const SizedBox.shrink(),
+          ),
+      ],
     );
   }
 }

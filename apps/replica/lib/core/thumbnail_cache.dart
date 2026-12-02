@@ -48,8 +48,6 @@ class ThumbnailCache {
 
   static const int _maxMemoryEntries = 256;
   static const int _maxConcurrentDownloads = 6;
-  static const int _maxDiskCacheBytes = 60 * 1024 * 1024;
-  static const int _maxDiskCacheFiles = 400;
   static const MethodChannel _backendChannel = MethodChannel(
     'io.replicamedia.replica/backend',
   );
@@ -62,8 +60,6 @@ class ThumbnailCache {
   final Map<String, Future<CoverPalette?>> _paletteInFlight = {};
   int _activeDownloads = 0;
   final List<Completer<void>> _downloadWaiters = [];
-  bool _pruningDiskCache = false;
-  int _writesSincePrune = 0;
 
   bool get isConfigured => _cacheDir.isNotEmpty;
 
@@ -233,75 +229,11 @@ class ThumbnailCache {
       _paletteCache.clear();
     }
     if (cacheDir.isNotEmpty) {
-      unawaited(_pruneDiskCache());
-    }
-  }
-
-  Future<void> _pruneDiskCache() async {
-    if (_pruningDiskCache || _cacheDir.isEmpty) {
-      return;
-    }
-    _pruningDiskCache = true;
-    try {
-      final now = DateTime.now();
-      final dir = Directory('$_cacheDir${Platform.pathSeparator}thumbnails');
-      final entries = <({File file, int bytes, DateTime modified})>[];
-      var totalBytes = 0;
-      if (await dir.exists()) {
-        await for (final entity in dir.list(followLinks: false)) {
-          if (entity is! File) {
-            continue;
-          }
-          final path = entity.path;
-          if (path.endsWith('.tmp')) {
-            try {
-              final stat = await entity.stat();
-              if (now.difference(stat.modified).inMinutes >= 5) {
-                await entity.delete();
-              }
-            } catch (_) {}
-            continue;
-          }
-          if (path.endsWith('.png')) {
-            try {
-              await entity.delete();
-              _memoryIndex.removeWhere((_, f) => f.path == path);
-            } catch (_) {}
-            continue;
-          }
-          try {
-            final stat = await entity.stat();
-            if (stat.size >= 512) {
-              totalBytes += stat.size;
-              entries.add((
-                file: entity,
-                bytes: stat.size,
-                modified: stat.modified,
-              ));
-            }
-          } catch (_) {}
-        }
-      }
-      if (totalBytes > _maxDiskCacheBytes ||
-          entries.length > _maxDiskCacheFiles) {
-        entries.sort((a, b) => a.modified.compareTo(b.modified));
-        var count = entries.length;
-        for (final entry in entries) {
-          if (totalBytes <= (_maxDiskCacheBytes * 3 ~/ 4) &&
-              count <= (_maxDiskCacheFiles * 3 ~/ 4)) {
-            break;
-          }
-          try {
-            await entry.file.delete();
-            _memoryIndex.removeWhere((_, f) => f.path == entry.file.path);
-            totalBytes -= entry.bytes;
-            count -= 1;
-          } catch (_) {}
-        }
-      }
-    } catch (_) {
-    } finally {
-      _pruningDiskCache = false;
+      unawaited(
+        _backendChannel
+            .invokeMethod<void>('trimThumbnails', {'cache_dir': cacheDir})
+            .catchError((Object _) {}),
+      );
     }
   }
 
@@ -386,6 +318,9 @@ class ThumbnailCache {
       _memoryIndex[_cacheKey(url, itemId: itemId, highRes: highRes)] ??
       _memoryIndex[_cacheKey(url, itemId: itemId, highRes: true)];
 
+  void forgetFile(File file) =>
+      _memoryIndex.removeWhere((_, cached) => cached.path == file.path);
+
   Future<File?> fetchAndCache(
     String url, {
     String? itemId,
@@ -393,7 +328,11 @@ class ThumbnailCache {
   }) async {
     final existing = lookupMemory(url, itemId: itemId, highRes: highRes);
     if (existing != null) {
-      return existing;
+      try {
+        if (await existing.length() >= 512) return existing;
+      } on FileSystemException {
+        forgetFile(existing);
+      }
     }
     final key = _cacheKey(url, itemId: itemId, highRes: highRes);
     final inFlight = _inFlight[key];
@@ -466,7 +405,7 @@ class ThumbnailCache {
         try {
           final fetchedPath = await _backendChannel.invokeMethod<String>(
             'fetchThumbnail',
-            {'url': candidate, 'cache_dir': _cacheDir},
+            {'url': candidate, 'cache_dir': _cacheDir, 'cache_key': key},
           );
           if (fetchedPath == null || fetchedPath.isEmpty) {
             continue;
@@ -475,14 +414,8 @@ class ThumbnailCache {
           if (await fetched.length() < 1500) {
             continue;
           }
-          await fetched.copy(target.path);
-          _rememberFile(key, target);
-          _writesSincePrune += 1;
-          if (_writesSincePrune >= 40) {
-            _writesSincePrune = 0;
-            unawaited(_pruneDiskCache());
-          }
-          return target;
+          _rememberFile(key, fetched);
+          return fetched;
         } catch (_) {}
       }
     } catch (_) {
@@ -523,6 +456,7 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
   File? _localFile;
   String _activeUrl = '';
   bool _fallbackToNetwork = false;
+  bool _retriedFile = false;
 
   @override
   void initState() {
@@ -544,6 +478,7 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
     final url = widget.imageUrl?.trim() ?? '';
     _activeUrl = url;
     _fallbackToNetwork = false;
+    _retriedFile = false;
     if (!url.startsWith('https://')) {
       _localFile = null;
       return;
@@ -572,6 +507,25 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
     }
   }
 
+  void _recoverFile(File failed) {
+    if (_retriedFile) return;
+    _retriedFile = true;
+    final url = _activeUrl;
+    final itemId = widget.itemId;
+    final highRes = widget.highRes;
+    scheduleMicrotask(() async {
+      if (!mounted) return;
+      ThumbnailCache.instance.forgetFile(failed);
+      await FileImage(failed).evict();
+      final file = await ThumbnailCache.instance.fetchAndCache(
+        url,
+        itemId: itemId,
+        highRes: highRes,
+      );
+      if (mounted && _activeUrl == url) setState(() => _localFile = file);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final file = _localFile;
@@ -583,7 +537,10 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
         cacheHeight: widget.decodeHeight,
         filterQuality: widget.filterQuality,
         gaplessPlayback: true,
-        errorBuilder: (_, _, _) => widget.fallback,
+        errorBuilder: (_, _, _) {
+          _recoverFile(file);
+          return widget.fallback;
+        },
       );
     }
     final url = _activeUrl;

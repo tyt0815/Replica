@@ -1,5 +1,23 @@
 # 개발 상태
 
+## Android 0.22.5 다운로드·저장소 구조 정리와 쇼츠 재생 경로 통합
+
+- 버전은 `0.22.5+61`이다. GitHub Release 게시 없이 Release APK를 생성했다. `vendor/YMusicV4`의 고정 커밋과 재생·서명 해독·SABR·FFmpeg 구현은 유지했다.
+- [download_scheduler.dart](../apps/replica/lib/playback/download_scheduler.dart): 앱 전체의 최대 동시 작업을 3개, 백그라운드 작업을 2개로 제한한다. 현재 재생·다음 곡 준비·수동·자동 다운로드 순으로 처리한다. 대기 중 작업의 승격을 실제로 수행하며 취소한 작업과 같은 ID의 새 작업을 구분한다. FFmpeg 슬롯은 네이티브에서 1개로 제한하고 썸네일 네트워크 대기는 변환 슬롯 밖에서 처리한다.
+- [backend_request_scope.dart](../apps/replica/lib/core/backend_request_scope.dart), [MainActivity.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): 일반 요청과 다운로드에 요청 ID 기반 취소를 연결했다. 검색·채널 전환·영상 세션 해제·재생목록 재조회 시 이전 요청을 취소한다. 결과 응답은 한 번만 전송하고, Dart에서는 취소된 결과가 보관함을 변경하지 않도록 검사한다. 비어 있던 코어의 다운로드 승격 API와 이전 영상 ID 기반 취소 API를 제거했다. 취소·실패 시 해당 다운로드의 `.part`·`.mux`를 정리한다.
+- [library_repository.dart](../apps/replica/lib/playback/library_repository.dart), [DownloadCatalog.kt](../apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/DownloadCatalog.kt): 다운로드 상태·개수·총용량을 단일 저장소에서 관리하고 목록 스냅샷은 필요할 때 생성한다. 다운로드 완료 때마다 비활성 피드·재생목록을 전부 다시 병합하지 않는다. 동시에 진행된 이전 재조회가 새 다운로드를 덮어쓰지 않도록 리비전으로 병합한다. 네이티브 카탈로그는 기존 `.meta/*.json`을 유지하고 변경된 파일만 다시 파싱한다. 새로고침과 앱 복귀 시 외부 파일 변경을 반영한다. Dart의 동기 파일 검사 대신 실제 파일 확보 시 비동기로 확인한다.
+- [storage_cleanup_service.dart](../apps/replica/lib/playback/storage_cleanup_service.dart): UI에서 저장소 정리 정책과 실행을 분리했다. 파일 정보를 비동기로 읽고, 현재 재생곡을 제외하며 최대 50개씩 배치 삭제한다. 실제 삭제 성공 ID만 인덱스에서 제거한다.
+- [ThumbnailStore.kt](../apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ThumbnailStore.kt), [thumbnail_cache.dart](../apps/replica/lib/core/thumbnail_cache.dart): 썸네일 파일 소유권과 60MB·400개 정리를 네이티브로 통합했다. Dart는 같은 파일을 직접 사용하며 다시 복사하지 않는다. 이전 `thumbs` 중복 캐시만 정리한다. 원본 음원과 `.meta`의 곡 정보는 이 캐시 정리에서 삭제하지 않는다. 메모리 인덱스가 가리키던 파일이 정리된 경우 재요청한다. 고해상도 미지원 안내 이미지처럼 1,500바이트 미만 응답은 저장하지 않아 다음 후보가 같은 키에서 막히지 않도록 했다.
+- [playback_persistence.dart](../apps/replica/lib/playback/playback_persistence.dart), [json_storage.dart](../apps/replica/lib/core/json_storage.dart): 연속 위치 이벤트가 저장을 계속 미루던 debounce를 주기 저장으로 바꿨다. 약 1.2초마다 최신 위치를 저장하고 백그라운드 진입 시에도 저장한다. 대기열 전체는 바뀔 때 저장하고 위치·인덱스는 작은 별도 파일에 기록한다. 서로 다른 파일의 쓰기는 분리하고 같은 파일의 쓰기·삭제 순서는 보존한다. JSON 인코딩 실패 후 다음 저장도 진행된다.
+- [playlist_repository.dart](../apps/replica/lib/playback/playlist_repository.dart), [RequestCache.kt](../apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/RequestCache.kt): 재생목록 첫 페이지부터 표시하고 다음 페이지를 이어 받는다. 원격 편집·동기화 검증의 전체 조회는 유지한다. 채널 정보는 계정별 요청을 공유하고 최대 256개·5분 동안 보관하며 구독 변경 시 무효화한다. 채널 아바타 캐시도 제한한다. 숨겨진 탭의 ticker는 중단한다.
+- [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 홈·채널 쇼츠를 포함한 모든 영상 진입점 이름을 `_openVideo`로 정리했다. 현재 쇼츠 전용 플레이어는 없으며 일반 `VideoWatchPane`·`VideoPlayerViewport`·`InlineVideoSurface`를 사용한다. 쇼츠 선택 → 네 가지 배치 → 전체화면 → 일반 영상 전환에서 같은 재생창과 표면을 사용하는 회귀 테스트를 추가했다.
+- 데이터 호환성: 기존 설정·보관함·`.meta`·`playback_state.json`은 그대로 읽는다. `playback_state.json`에 `queue_revision`을 추가하고 `playback_position.json`을 함께 사용한다. 리비전이 다른 위치 파일은 적용하지 않는다. 이전 버전으로 내리면 별도 위치 파일을 무시해 마지막 대기열 저장 당시 위치로 복원될 수 있다. 재설치·데이터 초기화는 필요하지 않다.
+- 검증: `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷·정적 분석·Flutter 테스트 96개·Release 빌드·서명·패키지·버전 검증을 통과했다. Android 디렉터리의 `./gradlew.bat :replica-backend:test` 종료 코드 0이며 Kotlin 테스트 9개가 통과했다. Gradle/Kotlin 향후 지원 버전 경고는 기존 상태로 남아 있다.
+- Android 15 x86_64 에뮬레이터에서 기존 `0.22.4+60` 위에 업데이트 설치했다. `10 second piano` 검색 후 저장소 권한 안내 → 음악 다운로드·변환 → 48kHz 출력(`state:started`) → 일시정지(`state:paused`)를 확인했다. 실제로 3곡이 저장됐고 `.meta`에 완료 JSON 3개가 있으며 관찰 시점에 `.part`가 남지 않았다. 영상 스트리밍의 분할 화면 출력도 확인했다. 강제 종료·재실행 후 음악 대기열과 보관함 `3곡 · 00:30:45` 복원을 확인했다. 확인한 Flutter/Android 로그에 런타임 예외는 없었다.
+- 산출물: `dist/Replica-0.22.5-release.apk`(27,807,859바이트)와 `.sha256`. 최종 APK의 SHA-256은 `326211b5fab23005525eb10ca9fbb12531ab2f0b6fbe7cad89603dcdeec70c97`이다. 최종 APK도 업데이트 설치·실행·런타임 오류 부재를 다시 확인했다.
+- 미검증: Fold8 실기기의 커버·내부 화면 세로·가로, 실제 접기·펼치기, 실계정 대규모 재생목록, 실기기 Profile 빌드의 프레임 시간·메모리·다운로드 대기 시간 전후 비교. 쇼츠 공통 UI는 위젯 테스트로 확인했으며 실제 Shorts 영상의 실기기 재생은 남아 있다. 다음 시작점은 실기기에서 음악 일괄 다운로드 중 재생 요청과 취소·재요청을 재현하고 수치를 비교하는 것이다.
+- 미구현: SQLite 영속 DB 전환은 기존 파일 호환성을 유지하는 증분 카탈로그로 대체했다. 엔진 예열 정책과 진행률 폴링을 이벤트 방식으로 바꾸는 작업은 실기기 측정 없이 첫 재생 지연·전력 사용을 단정할 수 없어 이번 변경에서 제외했다. 실행 중 네이티브 변환을 선점하지 않으며 작업 경계에서 취소와 결과 반영을 처리한다. GitHub Release는 게시하지 않았다.
+
 ## 0.22.4 배포 결과
 
 - [v0.22.4](https://github.com/tyt0815/Replica/releases/tag/v0.22.4)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `3ab65338af5b6e72d629def36d755f40b07650c7`, 앱 버전은 `0.22.4+60`이다.

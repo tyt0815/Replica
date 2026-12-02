@@ -1122,17 +1122,17 @@ class ReplicaPlaybackController {
     );
   }
 
-  void _persistNow() {
+  void _persistNow() => unawaited(flushPersistence());
+
+  Future<void> flushPersistence() {
     if (_queue.isEmpty || _queueIndex < 0) {
-      return;
+      return Future<void>.value();
     }
-    unawaited(
-      persistence.saveNow(
-        PersistedPlaybackState(
-          queue: _queue,
-          queueIndex: _queueIndex,
-          positionMs: _positionMs,
-        ),
+    return persistence.saveNow(
+      PersistedPlaybackState(
+        queue: _queue,
+        queueIndex: _queueIndex,
+        positionMs: _positionMs,
       ),
     );
   }

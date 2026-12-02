@@ -37,6 +37,10 @@ import io.ymusic.mse.MseVideoSurface
 import io.ymusic.player.mse.MsePlayer
 import kmphttp.KmpHttpClient
 import kmphttp.create
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +61,7 @@ class MainActivity : AudioServiceActivity() {
         Thread(r, "replica-player-js").apply { isDaemon = true }
     }
 
+    private val backendRequests = ConcurrentHashMap<String, Job>()
     private var backendChannel: MethodChannel? = null
     private var playerBridge: YMusicPlayerBridge? = null
     private var videoPlayers: VideoPlayerStore? = null
@@ -118,6 +123,7 @@ class MainActivity : AudioServiceActivity() {
                     main = engineManager,
                 )
             },
+            cacheDirectory = applicationContext.cacheDir,
             ffmpegBinaryPath = File(applicationInfo.nativeLibraryDir, "libffmpeg.so")
                 .takeIf { it.isFile }?.absolutePath,
             coreVersion = BuildConfig.VERSION_NAME,
@@ -148,10 +154,24 @@ class MainActivity : AudioServiceActivity() {
                 when (call.method) {
                     "invoke" -> {
                         val requestJson = call.argument<String>("request").orEmpty()
-                        backendScope.launch {
+                        val replied = java.util.concurrent.atomic.AtomicBoolean(false)
+                        val requestId = call.argument<String>("request_id")
+                        val job = backendScope.launch(start = CoroutineStart.LAZY) {
                             val responseJson = backend.invoke(requestJson)
-                            mainHandler.post { result.success(responseJson) }
+                            mainHandler.post { if (replied.compareAndSet(false, true)) result.success(responseJson) }
                         }
+                        if (requestId != null) backendRequests.put(requestId, job)?.cancel()
+                        job.invokeOnCompletion { failure ->
+                            if (requestId != null) backendRequests.remove(requestId, job)
+                            if (failure is CancellationException) {
+                                mainHandler.post { if (replied.compareAndSet(false, true)) result.error("request_cancelled", "요청이 취소되었습니다.", null) }
+                            }
+                        }
+                        job.start()
+                    }
+                    "cancelRequest" -> {
+                        call.argument<String>("request_id")?.let { backendRequests[it]?.cancel() }
+                        result.success(true)
                     }
                     "updateProgress" -> {
                         val (done, total) = backend.readUpdateDownloadProgress()
@@ -167,10 +187,12 @@ class MainActivity : AudioServiceActivity() {
                         backend.cancelUpdateDownload()
                         result.success(true)
                     }
-                    "cancelTrack" -> {
-                        val videoId = call.argument<String>("video_id").orEmpty()
-                        backend.cancelTrackDownload(videoId)
-                        result.success(true)
+                    "trimThumbnails" -> {
+                        val directory = call.argument<String>("cache_dir")?.let(::File) ?: applicationContext.cacheDir
+                        backendScope.launch {
+                            runCatching { backend.trimThumbnails(directory) }
+                            mainHandler.post { result.success(null) }
+                        }
                     }
                     "fetchThumbnail" -> {
                         val url = call.argument<String>("url").orEmpty()
@@ -179,7 +201,7 @@ class MainActivity : AudioServiceActivity() {
                             ?.let(::File)
                             ?: applicationContext.cacheDir
                         backendScope.launch {
-                            val path = runCatching { backend.fetchThumbnail(url, cacheDir) }.getOrNull()
+                            val path = runCatching { backend.fetchThumbnail(url, cacheDir, call.argument<String>("cache_key")) }.getOrNull()
                             mainHandler.post { result.success(path) }
                         }
                     }
