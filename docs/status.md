@@ -1,5 +1,13 @@
 # 개발 상태
 
+## 0.23.2 배포 결과
+
+- [v0.23.2](https://github.com/tyt0815/Replica/releases/tag/v0.23.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `a038a45128d5c093ca70d2e196c5229e8c197b8b`, 앱 버전은 `0.23.2+65`이다.
+- [replica_button_surface.dart](../apps/replica/lib/ui/replica_button_surface.dart), [replica_back_button.dart](../apps/replica/lib/ui/replica_back_button.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): `ReplicaButtonSurface`, `_DockCircleSurface`, `_FloatingDockCapsule`, `ReplicaBackButton`의 고정 흰색 배경을 제거해 다크 테마에서 `surfaceContainerHigh`와 `outline` 테두리를 적용했다. `_buildMiniPlayerCard`·`_buildPlaylistEditDock`의 `buildReplicaLightTheme()` 강제 호출을 `Theme.of(context)`로 교체하고 독 전경색·비활성 아이콘·활성 탭 알약 색상을 다크 테마에 맞췄다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.23.2.md` 종료 코드 0으로 포맷(60개 파일)·정적 분석·Flutter 테스트 99개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.23.2-release.apk`(27,795,791바이트)와 `Replica-0.23.2-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `874d781e17f38e67354c004dc75869b30c032631cff7de73e740f0ba831d7f84`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 다크 테마 전환 외형 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.23.1 배포 결과
 
 - [v0.23.1](https://github.com/tyt0815/Replica/releases/tag/v0.23.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `2031239803d251c9c2c8b235d03d61464b3869b9`, 앱 버전은 `0.23.1+64`이다.
