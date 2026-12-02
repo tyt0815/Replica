@@ -1,12 +1,12 @@
 # 개발 상태
 
-## Android 0.21.2 외부 PiP 종료 시 오디오 즉시 일시정지
+## Android 0.21.2 외부 PiP 종료 일시정지·댓글 트리/헤더·PiP 제스처·Shorts 뷰어 제거
 
-- 외부 PiP를 닫을 때 `Activity.onStop()` 시점에는 아직 `onPictureInPictureModeChanged(false)`가 호출되기 전이라 `_inSystemPip == true` 상태로 일시정지가 건너뛰어지던 문제를 수정했다.
-- [VideoPlayerStore.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/VideoPlayerStore.kt)에 `pauseActive()`를 추가하고, [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt)의 `onStop()`에서 즉시 네이티브 영상·오디오를 일시정지하도록 수정했다.
-- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart)의 `pipModeStream` 리스너에서도 외부 PiP 종료 시 앱 생명주기가 `paused` 또는 `hidden`이면 `_video?.pause()`를 호출하도록 이중 보호를 추가했다.
-- 버전은 `0.21.2+55`다. `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷·정적 분석·위젯 테스트 64개·서명과 패키지·버전 검사·Release 빌드를 통과했다. 산출물은 `dist/Replica-0.21.2-release.apk`(27,764,663바이트, SHA-256 `5a5b2b855084172afe929cd6597dee1856bf8b5ad7fe36dd43ab7d311bdb0ce4`)와 해당 `.sha256`이다.
-- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 실기기의 외부 PiP 닫기 시 오디오 즉시 중단 및 전체화면 복귀 시 연속 재생은 실기기 미검증이다. GitHub Release 게시는 미진행이다.
+- 외부 PiP를 닫을 때 `Activity.onStop()` 시점에는 아직 `onPictureInPictureModeChanged(false)`가 호출되기 전이라 `_inSystemPip == true` 상태로 일시정지가 건너뛰어지던 문제를 수정했다. [VideoPlayerStore.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/VideoPlayerStore.kt)의 `pauseActive()`를 [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt)의 `onStop()`에서 호출하고, [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart)의 `pipModeStream` 종료 시에도 백그라운드 상태면 일시정지한다.
+- [video_comments_panel.dart](apps/replica/lib/ui/video_comments_panel.dart): 댓글 트리 선 색상을 반투명 대신 불투명 회색(`Color.alphaBlend`)으로 변경하고 `StrokeCap.butt`를 적용해 분기점 색상 겹침을 제거했다. 헤더의 인포 아이콘을 제거하고 인기순·최신순 정렬 버튼을 닫기(`X`) 버튼 왼쪽으로 이동했다.
+- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): PiP만 있을 때 좌우 이동을 제거하고 우하단에 고정했다. `_VideoPictureInPictureState`에서 핀치 발생 시 다음 단일 터치 전까지 다른 제스처를 모두 차단해 핀치 중 PiP가 꺼지는 문제를 수정했다. PiP·음악 독 아래로 내려 끄기에 실시간 슬라이드 애니메이션(`_pipDismissController`, `_musicDismissController`)을 적용했고, 재생창 열기/닫기 시 독이 이동하지 않고 제자리에 고정되도록 변경했다.
+- `ShortsExperimentActivity.kt`와 관련 Manifest·채널·어댑터·`onSelectShort` 분기를 제거해 채널 Shorts 탭에서도 일반 영상 스트리밍으로 바로 재생하도록 정리했다.
+- 버전은 `0.21.2+55`이며 [릴리스 노트](releases/0.21.2.md)를 작성했다. `./scripts/check-android.ps1` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 64개·서명과 패키지·버전 검사·Release 빌드를 통과했다.
 
 ## 0.21.1 배포 결과
 

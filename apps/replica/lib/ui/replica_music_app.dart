@@ -107,8 +107,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _inSystemPip = false;
   static const bool _defaultVideoOnLeft = false;
   bool _videoOnLeft = _defaultVideoOnLeft;
-  bool _draggingFromPip = false;
-  bool _draggingFromMusicDock = false;
   double? _pipWidthOverride;
   double? _pipPinchStartWidth;
   bool _pipPinching = false;
@@ -225,6 +223,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   late final AnimationController _mediaSwapController;
   late final AnimationController _splitSwapController;
   late final AnimationController _splitMediaController;
+  late final AnimationController _pipDismissController;
+  late final AnimationController _musicDismissController;
   bool _splitTransitionToVideo = false;
   final ValueNotifier<bool> _videoOverlayMounted = ValueNotifier<bool>(false);
   final ValueNotifier<bool> _musicOverlayMounted = ValueNotifier<bool>(false);
@@ -307,6 +307,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _splitMediaController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 280),
+      value: 0.0,
+    );
+    _pipDismissController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+      value: 0.0,
+    );
+    _musicDismissController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
       value: 0.0,
     );
     _adapters = widget.adapters ?? PlatformAdapters();
@@ -569,6 +579,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _mediaSwapController.dispose();
     _splitSwapController.dispose();
     _splitMediaController.dispose();
+    _pipDismissController.dispose();
+    _musicDismissController.dispose();
     _videoOverlayMounted.dispose();
     _musicOverlayMounted.dispose();
     _video?.dispose();
@@ -1886,18 +1898,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     unawaited(_downloadAndPlay(track, queue: queue));
   }
 
-  Future<void> _openShortsExperiment(TrackItem track) async {
-    try {
-      await _playback.pauseForVideo();
-      final video = _video;
-      if (video != null && video.playing) await video.togglePlayback();
-      if (!mounted) return;
-      await _adapters.openShortsExperiment(track.id);
-    } catch (error) {
-      if (mounted) _showSnack('쇼츠 재생 검증을 열지 못했습니다: $error');
-    }
-  }
-
   Future<void> _openSearchVideo(TrackItem track) async {
     if (!_adapters.supportsInlineVideo) {
       _showSnack('영상 스트리밍은 Android에서 지원합니다.');
@@ -1948,7 +1948,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   void _openVideoWindow() {
     _closeNowPlayingSheet();
-    _draggingFromPip = false;
+    _pipDismissController.value = 0.0;
     _splitTransitionToVideo = true;
     setState(() {
       _preferredMedia = _MediaWindow.video;
@@ -1973,7 +1973,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   void _minimizeVideoWindow() {
     if (_videoFullscreen) _setVideoFullscreen(false);
-    _draggingFromPip = false;
+    _pipDismissController.value = 0.0;
     _splitTransitionToVideo = false;
     setState(() {
       _videoExpanded = false;
@@ -2025,7 +2025,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _splitMediaController.value = 0.0;
     _splitTransitionToVideo = false;
     _mediaSwapController.value = _defaultVideoOnLeft ? 0.0 : 1.0;
-    _draggingFromPip = false;
+    _pipDismissController.value = 0.0;
     setState(() {
       _video = null;
       _videoExpanded = false;
@@ -2287,7 +2287,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             bottomPadding: _dockBottomPadding(context),
             onBack: () => _popChannel(tabIndex),
             onSelectVideo: _openSearchVideo,
-            onSelectShort: _openShortsExperiment,
             onSelectPlaylist: (playlist) {
               setState(() => _tabIndex = 0);
               _openAccountPlaylist(playlist);
@@ -2578,7 +2577,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (_activeTrack == null) {
       return;
     }
-    _draggingFromMusicDock = false;
+    _musicDismissController.value = 0.0;
     _splitTransitionToVideo = false;
     setState(() {
       _preferredMedia = _MediaWindow.music;
@@ -2600,7 +2599,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   void _closeNowPlayingSheet() {
-    _draggingFromMusicDock = false;
+    _musicDismissController.value = 0.0;
     if ((!_isNowPlayingOpen && _nowPlayingSheetController.value == 0) ||
         !mounted) {
       return;
@@ -5271,31 +5270,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return _hasMusicDock && (!split || showVideoWindow) ? 146 : 86;
   }
 
-  Widget _animateMediaDock(
-    BuildContext context, {
+  Widget _animateDismissDock({
     required Widget child,
     required AnimationController controller,
-    required double height,
-    required bool aboveTabs,
-    required bool video,
+    required double travel,
   }) => AnimatedBuilder(
     animation: controller,
     child: child,
-    builder: (context, child) {
-      final dragging = video ? _draggingFromPip : _draggingFromMusicDock;
-      final travel =
-          height +
-          (aboveTabs ? _dockHeight : 0) +
-          MediaQuery.viewPaddingOf(context).bottom +
-          20;
-      return IgnorePointer(
-        ignoring: controller.value > .05 && !dragging,
-        child: Transform.translate(
-          offset: Offset(0, travel * controller.value),
-          child: child,
-        ),
-      );
-    },
+    builder: (context, child) => Transform.translate(
+      offset: Offset(0, travel * controller.value),
+      child: child,
+    ),
   );
 
   Widget _buildMediaDock(
@@ -5316,20 +5301,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         (_video != null || !isEditing);
     if (!music && video == null && !showEmptyMusic) {
       return const SizedBox.shrink();
-    }
-
-    void swapFromVideo(double direction) {
-      if ((direction > 0) == _videoOnLeft) {
-        final nextLeft = !_videoOnLeft;
-        setState(() => _videoOnLeft = nextLeft);
-        unawaited(
-          _mediaSwapController.animateTo(
-            nextLeft ? 0.0 : 1.0,
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic,
-          ),
-        );
-      }
     }
 
     return Padding(
@@ -5394,33 +5365,28 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             );
           }
 
-          Widget musicDock = RepaintBoundary(
-            child: _buildMiniPlayerCard(
-              context,
-              compact: video != null,
-              split: split,
-              onHorizontalDragStart: video == null ? null : onMediaDragStart,
-              onHorizontalDragUpdate: video == null
-                  ? null
-                  : (dx) => onMediaDragUpdate(dx, fromVideo: false),
-              onHorizontalDragEnd: video == null
-                  ? null
-                  : (distance, velocity) =>
-                        onMediaDragEnd(distance, velocity, fromVideo: false),
+          Widget musicDock = _animateDismissDock(
+            controller: _musicDismissController,
+            travel: _dockHeight + 80,
+            child: RepaintBoundary(
+              child: _buildMiniPlayerCard(
+                context,
+                compact: video != null,
+                split: split,
+                onHorizontalDragStart: video == null ? null : onMediaDragStart,
+                onHorizontalDragUpdate: video == null
+                    ? null
+                    : (dx) => onMediaDragUpdate(dx, fromVideo: false),
+                onHorizontalDragEnd: video == null
+                    ? null
+                    : (distance, velocity) =>
+                          onMediaDragEnd(distance, velocity, fromVideo: false),
+              ),
             ),
           );
-          if (!split) {
-            musicDock = _animateMediaDock(
-              context,
-              child: musicDock,
-              controller: _nowPlayingSheetController,
-              height: _dockHeight,
-              aboveTabs: aboveTabs,
-              video: false,
-            );
-          }
           if (video == null) return musicDock;
 
+          final pipDismissTravel = (pipWidth * 9 / 16) + 80;
           final pipSurface = (showVideoWindow || forceMirrorSurface)
               ? InlineVideoMirror(
                   session: video,
@@ -5431,91 +5397,112 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   ),
                 )
               : InlineVideoSurface(key: _videoSurfaceKey, session: video);
-          Widget pip = RepaintBoundary(
-            child: _VideoPictureInPicture(
-              session: video,
-              surface: pipSurface,
-              onOpen: _openVideoWindow,
-              onClose: _closeVideo,
-              onSwipe: music ? null : swapFromVideo,
-              onHorizontalDragStart: music ? onMediaDragStart : null,
-              onHorizontalDragUpdate: music
-                  ? (dx) => onMediaDragUpdate(dx, fromVideo: true)
-                  : null,
-              onHorizontalDragEnd: music
-                  ? (distance, velocity) =>
-                        onMediaDragEnd(distance, velocity, fromVideo: true)
-                  : null,
-              onPinchStart: () {
-                _pipPinchStartWidth = pipWidth;
-                if (!_pipPinching) {
-                  setState(() => _pipPinching = true);
-                }
-              },
-              onPinchUpdate: (scale) {
-                final startWidth = _pipPinchStartWidth ?? pipWidth;
-                final next = (startWidth * scale).clamp(
-                  minPipWidth,
-                  maxPipWidth,
-                );
-                setState(() {
-                  _pipPinching = true;
-                  _pipWidthOverride = next;
-                });
-              },
-              onPinchEnd: () {
-                _pipPinchStartWidth = null;
-                if (_pipPinching) {
-                  setState(() => _pipPinching = false);
-                }
-              },
-              onDragOpenUpdate: split
-                  ? null
-                  : (dy) {
-                      if (dy < 0) {
-                        _draggingFromPip = true;
-                        final h = MediaQuery.sizeOf(context).height;
-                        if (h > 0) {
-                          _videoSheetController.value = (-dy / h).clamp(
-                            0.0,
+          Widget pip = _animateDismissDock(
+            controller: _pipDismissController,
+            travel: pipDismissTravel,
+            child: RepaintBoundary(
+              child: _VideoPictureInPicture(
+                session: video,
+                surface: pipSurface,
+                onOpen: _openVideoWindow,
+                onClose: _closeVideo,
+                onSwipe: null,
+                onHorizontalDragStart: music ? onMediaDragStart : null,
+                onHorizontalDragUpdate: music
+                    ? (dx) => onMediaDragUpdate(dx, fromVideo: true)
+                    : null,
+                onHorizontalDragEnd: music
+                    ? (distance, velocity) =>
+                          onMediaDragEnd(distance, velocity, fromVideo: true)
+                    : null,
+                onPinchStart: () {
+                  _pipDismissController.value = 0.0;
+                  _pipDismissController.value = 0.0;
+                  if (!split && !_videoExpanded) {
+                    _videoSheetController.value = 0.0;
+                  }
+                  _pipPinchStartWidth = pipWidth;
+                  if (!_pipPinching) {
+                    setState(() => _pipPinching = true);
+                  }
+                },
+                onPinchUpdate: (scale) {
+                  final startWidth = _pipPinchStartWidth ?? pipWidth;
+                  final next = (startWidth * scale).clamp(
+                    minPipWidth,
+                    maxPipWidth,
+                  );
+                  setState(() {
+                    _pipPinching = true;
+                    _pipWidthOverride = next;
+                  });
+                },
+                onPinchEnd: () {
+                  _pipPinchStartWidth = null;
+                  if (_pipPinching) {
+                    setState(() => _pipPinching = false);
+                  }
+                },
+                onDragOpenUpdate: (dy) {
+                  if (dy < 0 && !split) {
+                    _pipDismissController.value = 0.0;
+                    final h = MediaQuery.sizeOf(context).height;
+                    if (h > 0) {
+                      _videoSheetController.value = (-dy / h).clamp(0.0, 1.0);
+                    }
+                  } else if (dy >= 0) {
+                    _pipDismissController.value = 0.0;
+                    if (!split && !_videoExpanded) {
+                      _videoSheetController.value = 0.0;
+                    }
+                    _pipDismissController.value = (dy / pipDismissTravel).clamp(
+                      0.0,
+                      1.0,
+                    );
+                  }
+                },
+                onDragOpenEnd: (distance, velocity) {
+                  _pipDismissController.value = 0.0;
+                  if (!split && _videoSheetController.value > 0.0) {
+                    if (distance <= -30 ||
+                        _videoSheetController.value > 0.06 ||
+                        velocity < -220) {
+                      _openVideoWindow();
+                    } else {
+                      _minimizeVideoWindow();
+                    }
+                  } else if (_pipDismissController.value >= 0.35 ||
+                      distance >= 48 ||
+                      velocity >= 320) {
+                    unawaited(
+                      _pipDismissController
+                          .animateTo(
                             1.0,
-                          );
-                        }
-                      }
-                    },
-              onDragOpenEnd: split
-                  ? null
-                  : (distance, velocity) {
-                      _draggingFromPip = false;
-                      if (_videoSheetController.value > 0.0) {
-                        if (distance <= -30 ||
-                            _videoSheetController.value > 0.06 ||
-                            velocity < -220) {
-                          _openVideoWindow();
-                        } else {
-                          _minimizeVideoWindow();
-                        }
-                      } else if (distance >= 30 || velocity >= 220) {
-                        _closeVideo();
-                      }
-                    },
+                            duration: const Duration(milliseconds: 160),
+                            curve: Curves.easeInCubic,
+                          )
+                          .then((_) {
+                            if (!mounted) return;
+                            _pipDismissController.value = 0.0;
+                            _closeVideo();
+                          }),
+                    );
+                  } else if (_pipDismissController.value > 0.0) {
+                    unawaited(
+                      _pipDismissController.animateTo(
+                        0.0,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                      ),
+                    );
+                  }
+                },
+              ),
             ),
           );
-          if (!split) {
-            pip = _animateMediaDock(
-              context,
-              child: pip,
-              controller: _videoSheetController,
-              height: pipWidth * 9 / 16,
-              aboveTabs: aboveTabs,
-              video: true,
-            );
-          }
           if (!music) {
             return Align(
-              alignment: _videoOnLeft
-                  ? Alignment.bottomLeft
-                  : Alignment.bottomRight,
+              alignment: Alignment.bottomRight,
               child: SizedBox(width: pipWidth, child: pip),
             );
           }
@@ -9165,32 +9152,34 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
     void open() => _openNowPlayingSheet(split: split);
 
+    final musicDismissTravel = _dockHeight + 80;
     final dock = _VerticalSwipeArea(
-      onSwipe: track == null
-          ? null
-          : (direction) {
-              if (direction < 0) {
-                open();
-              } else {
-                _dismissMusicDock();
-              }
-            },
-      onDragUpdate: track == null || split
+      onSwipe: null,
+      onDragUpdate: track == null
           ? null
           : (dy) {
-              if (dy < 0) {
-                _draggingFromMusicDock = true;
+              if (dy < 0 && !split) {
+                _musicDismissController.value = 0.0;
                 final h = MediaQuery.sizeOf(context).height;
                 if (h > 0) {
                   _nowPlayingSheetController.value = (-dy / h).clamp(0.0, 1.0);
                 }
+              } else if (dy >= 0) {
+                _musicDismissController.value = 0.0;
+                if (!split && !_isNowPlayingOpen) {
+                  _nowPlayingSheetController.value = 0.0;
+                }
+                _musicDismissController.value = (dy / musicDismissTravel).clamp(
+                  0.0,
+                  1.0,
+                );
               }
             },
-      onDragEnd: track == null || split
+      onDragEnd: track == null
           ? null
           : (distance, velocity) {
-              _draggingFromMusicDock = false;
-              if (_nowPlayingSheetController.value > 0.0) {
+              _musicDismissController.value = 0.0;
+              if (!split && _nowPlayingSheetController.value > 0.0) {
                 if (distance <= -30 ||
                     _nowPlayingSheetController.value > 0.06 ||
                     velocity < -220) {
@@ -9204,8 +9193,30 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     ),
                   );
                 }
-              } else if (distance >= 30 || velocity >= 220) {
-                _dismissMusicDock();
+              } else if (_musicDismissController.value >= 0.35 ||
+                  distance >= 48 ||
+                  velocity >= 320) {
+                unawaited(
+                  _musicDismissController
+                      .animateTo(
+                        1.0,
+                        duration: const Duration(milliseconds: 160),
+                        curve: Curves.easeInCubic,
+                      )
+                      .then((_) {
+                        if (!mounted) return;
+                        _musicDismissController.value = 0.0;
+                        _dismissMusicDock();
+                      }),
+                );
+              } else if (_musicDismissController.value > 0.0) {
+                unawaited(
+                  _musicDismissController.animateTo(
+                    0.0,
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                  ),
+                );
               }
             },
       child: _FloatingDockCapsule(
@@ -9437,15 +9448,21 @@ class _VideoPictureInPictureState extends State<_VideoPictureInPicture> {
   final Map<int, Offset> _pointers = {};
   double? _initialPinchDistance;
   bool _pinchActive = false;
+  bool _pinchOccurred = false;
+
+  bool get _gesturesBlocked => _pinchActive || _pinchOccurred;
 
   void _onPointerDown(PointerDownEvent event) {
     _pointers[event.pointer] = event.position;
-    if (_pointers.length == 2) {
+    if (_pointers.length == 1) {
+      _pinchOccurred = false;
+    } else if (_pointers.length == 2) {
       final pts = _pointers.values.toList(growable: false);
       final dist = (pts[0] - pts[1]).distance;
       if (dist > 1) {
         _initialPinchDistance = dist;
         _pinchActive = true;
+        _pinchOccurred = true;
         widget.onPinchStart?.call();
       }
     }
@@ -9478,19 +9495,19 @@ class _VideoPictureInPictureState extends State<_VideoPictureInPicture> {
   Widget build(BuildContext context) {
     final pip = _VerticalSwipeArea(
       onSwipe: (direction) {
-        if (_pinchActive) return;
+        if (_gesturesBlocked) return;
         if (direction > 0) widget.onClose();
       },
       onDragUpdate: widget.onDragOpenUpdate == null
           ? null
           : (dy) {
-              if (_pinchActive) return;
+              if (_gesturesBlocked) return;
               widget.onDragOpenUpdate!(dy);
             },
       onDragEnd: widget.onDragOpenEnd == null
           ? null
           : (distance, velocity) {
-              if (_pinchActive) return;
+              if (_gesturesBlocked) return;
               widget.onDragOpenEnd!(distance, velocity);
             },
       child: Semantics(
@@ -9510,7 +9527,7 @@ class _VideoPictureInPictureState extends State<_VideoPictureInPicture> {
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () {
-                    if (!_pinchActive) widget.onOpen();
+                    if (!_gesturesBlocked) widget.onOpen();
                   },
                 ),
                 Positioned(
@@ -9555,25 +9572,25 @@ class _VideoPictureInPictureState extends State<_VideoPictureInPicture> {
             onSwipe: handle == null
                 ? null
                 : (direction) {
-                    if (_pinchActive) return;
+                    if (_gesturesBlocked) return;
                     handle(direction);
                   },
             onDragStart: widget.onHorizontalDragStart == null
                 ? null
                 : () {
-                    if (_pinchActive) return;
+                    if (_gesturesBlocked) return;
                     widget.onHorizontalDragStart!();
                   },
             onDragUpdate: widget.onHorizontalDragUpdate == null
                 ? null
                 : (dx) {
-                    if (_pinchActive) return;
+                    if (_gesturesBlocked) return;
                     widget.onHorizontalDragUpdate!(dx);
                   },
             onDragEnd: widget.onHorizontalDragEnd == null
                 ? null
                 : (distance, velocity) {
-                    if (_pinchActive) return;
+                    if (_gesturesBlocked) return;
                     widget.onHorizontalDragEnd!(distance, velocity);
                   },
             child: pip,

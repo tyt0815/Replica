@@ -45,12 +45,6 @@
             android:theme="@style/WebLoginTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
 
-        <activity
-            android:name=".ShortsExperimentActivity"
-            android:exported="false"
-            android:theme="@style/WebLoginTheme"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
-
         <service
             android:name="com.ryanheise.audioservice.AudioService"
             android:foregroundServiceType="mediaPlayback"

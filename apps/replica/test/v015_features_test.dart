@@ -177,7 +177,6 @@ void main() {
     'Channel tabs follow a drag, retain data, and refresh below tabs',
     (tester) async {
       final core = _ChannelTestCore();
-      var selectedShorts = 0;
       var selectedVideos = 0;
       await tester.pumpWidget(
         MaterialApp(
@@ -188,7 +187,6 @@ void main() {
             bottomPadding: 24,
             onBack: () {},
             onSelectVideo: (_) => selectedVideos++,
-            onSelectShort: (_) => selectedShorts++,
             onSelectPlaylist: (_) {},
             onSelectChannel: (_, _, _) {},
           ),
@@ -241,8 +239,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('channel-tab-2')));
       await tester.pumpAndSettle();
       await tester.tap(find.byType(VideoFeedCard).hitTestable().first);
-      expect(selectedShorts, 1);
-      expect(selectedVideos, 0);
+      expect(selectedVideos, 1);
     },
   );
 

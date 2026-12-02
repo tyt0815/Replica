@@ -205,7 +205,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
             ),
           ),
           SizedBox(
-            height: 38,
+            height: 40,
             child: Padding(
               padding: const EdgeInsets.only(left: 14, right: 4),
               child: Row(
@@ -227,18 +227,85 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                       ),
                     ),
                   ],
-                  const Spacer(),
-                  IconButton(
-                    tooltip: '댓글 안내',
-                    visualDensity: VisualDensity.compact,
-                    iconSize: 20,
-                    onPressed: () => ScaffoldMessenger.maybeOf(context)
-                        ?.showSnackBar(
-                          const SnackBar(
-                            content: Text('서로를 존중하는 댓글을 작성해 주세요.'),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: session.commentSort.isEmpty
+                        ? const SizedBox.shrink()
+                        : Align(
+                            alignment: Alignment.centerRight,
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (
+                                    var index = 0;
+                                    index < session.commentSort.length;
+                                    index++
+                                  ) ...[
+                                    if (index > 0) const SizedBox(width: 6),
+                                    () {
+                                      final sort = session.commentSort[index];
+                                      final selected =
+                                          session.selectedCommentSort == null
+                                          ? sort.selected
+                                          : session.selectedCommentSort ==
+                                                sort.token;
+                                      return ChoiceChip(
+                                        key: ValueKey(
+                                          'video-comment-sort-$index',
+                                        ),
+                                        label: Text(_sortTitle(sort.title)),
+                                        selected: selected,
+                                        showCheckmark: false,
+                                        visualDensity: VisualDensity.compact,
+                                        materialTapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        labelPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 3,
+                                            ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 0,
+                                        ),
+                                        side: BorderSide.none,
+                                        selectedColor:
+                                            theme.colorScheme.onSurface,
+                                        backgroundColor:
+                                            theme.colorScheme.surfaceContainer,
+                                        labelStyle: TextStyle(
+                                          fontSize: ReplicaFontSize.caption,
+                                          color: selected
+                                              ? theme.colorScheme.surface
+                                              : theme.colorScheme.onSurface,
+                                        ),
+                                        onSelected: session.loadingComments
+                                            ? null
+                                            : (_) {
+                                                if (selected) return;
+                                                _focus.unfocus();
+                                                setState(() {
+                                                  _replyTo = null;
+                                                  _replyAuthor = null;
+                                                  _actionError = null;
+                                                });
+                                                unawaited(
+                                                  session.loadMoreComments(
+                                                    sortToken: sort.token,
+                                                  ),
+                                                );
+                                                if (_scroll.hasClients) {
+                                                  _scroll.jumpTo(0);
+                                                }
+                                              },
+                                      );
+                                    }(),
+                                  ],
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                    icon: const Icon(Icons.info_outline_rounded),
                   ),
                   IconButton(
                     key: const Key('video-comments-close'),
@@ -252,59 +319,6 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
               ),
             ),
           ),
-          if (session.commentSort.isNotEmpty)
-            SizedBox(
-              height: 38,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-                itemCount: session.commentSort.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 6),
-                itemBuilder: (context, index) {
-                  final sort = session.commentSort[index];
-                  final selected = session.selectedCommentSort == null
-                      ? sort.selected
-                      : session.selectedCommentSort == sort.token;
-                  return ChoiceChip(
-                    key: ValueKey('video-comment-sort-$index'),
-                    label: Text(_sortTitle(sort.title)),
-                    selected: selected,
-                    showCheckmark: false,
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 0,
-                    ),
-                    side: BorderSide.none,
-                    selectedColor: theme.colorScheme.onSurface,
-                    backgroundColor: theme.colorScheme.surfaceContainer,
-                    labelStyle: TextStyle(
-                      fontSize: ReplicaFontSize.meta,
-                      color: selected
-                          ? theme.colorScheme.surface
-                          : theme.colorScheme.onSurface,
-                    ),
-                    onSelected: session.loadingComments
-                        ? null
-                        : (_) {
-                            if (selected) return;
-                            _focus.unfocus();
-                            setState(() {
-                              _replyTo = null;
-                              _replyAuthor = null;
-                              _actionError = null;
-                            });
-                            unawaited(
-                              session.loadMoreComments(sortToken: sort.token),
-                            );
-                            if (_scroll.hasClients) _scroll.jumpTo(0);
-                          },
-                  );
-                },
-              ),
-            ),
           Divider(
             height: 1,
             thickness: 0.5,
@@ -335,8 +349,9 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                     (thread!.error != null ||
                         (thread.continuation != null && !thread.loading));
                 final hasChildren = hasReplyToggle || expanded;
-                final treeColor = theme.colorScheme.onSurface.withValues(
-                  alpha: 0.16,
+                final treeColor = Color.alphaBlend(
+                  theme.colorScheme.onSurface.withValues(alpha: 0.16),
+                  theme.scaffoldBackgroundColor,
                 );
                 return Column(
                   key: ValueKey('video-comment-${comment.id}'),
@@ -1041,7 +1056,7 @@ class _CommentTreePainter extends CustomPainter {
       ..color = color
       ..strokeWidth = 1.25
       ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
+      ..strokeCap = StrokeCap.butt;
 
     for (final x in passThroughXs) {
       canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);

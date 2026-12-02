@@ -76,7 +76,6 @@ class ChannelPage extends StatefulWidget {
     required this.bottomPadding,
     required this.onBack,
     required this.onSelectVideo,
-    this.onSelectShort,
     required this.onSelectPlaylist,
     required this.onSelectChannel,
     this.onOpenUrl,
@@ -91,7 +90,6 @@ class ChannelPage extends StatefulWidget {
   final double bottomPadding;
   final VoidCallback onBack;
   final ValueChanged<TrackItem> onSelectVideo;
-  final ValueChanged<TrackItem>? onSelectShort;
   final ValueChanged<AccountPlaylist> onSelectPlaylist;
   final void Function(String url, String title, String? avatar) onSelectChannel;
   final ValueChanged<String>? onOpenUrl;
@@ -733,15 +731,7 @@ class _ChannelPageState extends State<ChannelPage> {
                         channelAvatar: track.channelAvatar ?? _avatar,
                         line1: track.videoLine1,
                         line2: track.videoLine2,
-                        onTap: () {
-                          final isShorts =
-                              Uri.tryParse(url)?.pathSegments.lastOrNull ==
-                              'shorts';
-                          final select = isShorts
-                              ? widget.onSelectShort ?? widget.onSelectVideo
-                              : widget.onSelectVideo;
-                          select(track);
-                        },
+                        onTap: () => widget.onSelectVideo(track),
                       ),
                     );
                   }, childCount: section.items.length),
