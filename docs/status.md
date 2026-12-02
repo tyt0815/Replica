@@ -1,5 +1,14 @@
 # 개발 상태
 
+## 0.24.0 배포 결과
+
+- [v0.24.0](https://github.com/tyt0815/Replica/releases/tag/v0.24.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `156b6b1ea0b473939889f63c9e6dcbf9e106200d`, 앱 버전은 `0.24.0+67`이다.
+- [MainActivity.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt), [YMusicPlayerBridge.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/YMusicPlayerBridge.kt), [ReplicaBackend.kt](../apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt), [replica_audio_handler.dart](../apps/replica/lib/playback/replica_audio_handler.dart): `DiskMediaBlobCache`(128MB LRU)·`SqlDelightSegmentIndex` 기반 공용 `MediaCache`와 `LocalMediaProxy`를 구성해 영상/음악 `MsePlayer`와 `SabrSession` 다운로드(`cacheReadOnly = true`)가 세그먼트를 공유하도록 연결했다. 미다운로드 곡 선택 시 오디오 전용 `MsePlayer`로 즉시 스트리밍 재생을 시작하고 800ms 뒤 백그라운드에서 원본 음원을 저장하며, 스트리밍 실패 시 기존 다운로드 후 재생으로 자동 폴백한다.
+- [streaming_playback_test.dart](../apps/replica/test/streaming_playback_test.dart): 즉시 스트리밍+백그라운드 다운로드 병행 및 스트리밍 실패 시 다운로드 폴백 회귀 테스트 2건을 추가했다.
+- `./gradlew.bat :replica-backend:test` 종료 코드 0 및 `./scripts/release-android.ps1 -NotesFile docs/releases/0.24.0.md` 종료 코드 0으로 포맷(61개 파일)·정적 분석·Flutter 테스트 101개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.24.0-release.apk`(27,866,251바이트)와 `Replica-0.24.0-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `087682dffe5a5206ba2fafd710d9ec259ce0caa91acff4cc413cdf696803f2bf`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 스트리밍+다운로드 병행 체감 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.23.3 배포 결과
 
 - [v0.23.3](https://github.com/tyt0815/Replica/releases/tag/v0.23.3)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `ccce2e738bdb3ade110b610fea60e04c58162805`, 앱 버전은 `0.23.3+66`이다.
