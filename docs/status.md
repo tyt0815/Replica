@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.23.0 배포 결과
+
+- [v0.23.0](https://github.com/tyt0815/Replica/releases/tag/v0.23.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `3a5609194f89e52acc42e772f02cf3fda3690508`, 앱 버전은 `0.23.0+63`이다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.23.0.md` 종료 코드 0으로 포맷(60개 파일)·정적 분석·Flutter 테스트 98개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.23.0-release.apk`(27,794,431바이트)와 `Replica-0.23.0-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `9b7ab85d717e4691f4af8825eb0a0d18e924649736617a808d3966a4473ffc0f`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 회전·접기·펼치기, 실시간 YouTube Music Hub 국가별 추천 응답, UI 최적화 프레임 실측 및 앱 내 업데이트 설치는 미검증이다.
+
 ## Android 0.23.0 음악 탭 국가별 추천·UI 렌더링/메모리 최적화
 
 - 버전은 `0.23.0+63`이다.
