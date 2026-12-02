@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.22.0 배포 결과
+
+- [v0.22.0](https://github.com/tyt0815/Replica/releases/tag/v0.22.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `751e4fc9dc446b8e81a610cc7aa9c879086aca16`, 앱 버전은 `0.22.0+56`이다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.22.0.md` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 65개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.22.0-release.apk`(27,723,239바이트)와 `Replica-0.22.0-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `939085f58f8b12406d6f05ca2a9888b77beaf61ac01cd144c02d0df2e2989b8a`로 일치했다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 세로/가로 영상 전체화면 방향 전환, 재생목록 히어로 팔레트 및 재생목록 독·패널 동작, 앱 내 업데이트 설치는 미검증이다. 다음 시작점은 실기기 업데이트 설치 후 신규 UI·재생목록 독·방향별 전체화면 확인이다.
+
 ## Android 0.22.0 설정 세부창 아이콘 제거·영상 재생목록 UI/독/패널·방향별 전체화면
 
 - [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): `_buildSettingsNavigationRow`의 기본 `Icons.tune_rounded`를 제거해 설정 메인 화면에만 아이콘을 표시하고, 앱 정보·디스플레이·품질·저장소 관리·고급 세부 화면의 항목 아이콘을 제거했다.
