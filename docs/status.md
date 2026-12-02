@@ -1,5 +1,17 @@
 # 개발 상태
 
+## 0.22.4 배포 결과
+
+- [v0.22.4](https://github.com/tyt0815/Replica/releases/tag/v0.22.4)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `3ab65338af5b6e72d629def36d755f40b07650c7`, 앱 버전은 `0.22.4+60`이다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.22.4.md` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 83개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.22.4-release.apk`(27,782,171바이트)와 `Replica-0.22.4-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `feae4d6ec1c05fed3d2b23a31d3ebd9c127316b8dd612428729b12d3dd8ad7dd`로 일치했다.
+- 추가 구현 요약:
+  - [video_watch_session.dart](../apps/replica/lib/ui/video_watch_session.dart), [video_feed_card.dart](../apps/replica/lib/ui/video_feed_card.dart), [video_playlist_panel.dart](../apps/replica/lib/ui/video_playlist_panel.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 영상 시청 위치를 로컬(`video_watch_progress.json`, 최대 500개)에 저장하고 `VideoAppearance.watchedPercents`를 통해 기록·홈 피드·검색·구독·채널·재생목록·내 페이지 모든 영상 썸네일 하단에 빨간 진행 바를 표시했다. 재실행 시 마지막 시청 위치(또는 서버 `watchedPercent`)부터 자동 이어보기를 지원한다.
+  - [video_watch_layout.dart](../apps/replica/lib/ui/video_watch_layout.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 영상창 플레이어 영역을 기존 16:9 고정 비율로 되돌리고 고급 설정의 하단 상세 최소 높이 항목을 제거했다(키보드 표시 시 영상 크기 고정 유지).
+  - [MainActivity.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 가로가 긴 영상(`aspect > 1.0`)만 가로모드로 회전하고 세로가 긴 영상(`aspect <= 1.0`)은 회전 없이 현재 방향을 유지한 채 전체화면으로 전환한다.
+  - [cancelable_refresh_indicator.dart](../apps/replica/lib/ui/cancelable_refresh_indicator.dart), [channel_page.dart](../apps/replica/lib/ui/channel_page.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 당겨서 새로고침 도중 손을 떼기 전에 위로 다시 올리면 새로고침이 취소되도록 전 화면에 적용했다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 이어보기·세로 영상 전체화면 무회전·당겨서 새로고침 취소 및 앱 내 업데이트 설치는 미검증이다.
+
 ## Android 0.22.4 UI 공통화·성능 최적화
 
 - 버전은 `0.22.4+60`이다. 배포 게시 없이 Release APK를 생성했다. 기존 저장 데이터 형식은 유지하며 데이터 초기화는 필요하지 않다.
