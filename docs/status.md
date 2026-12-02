@@ -1,5 +1,16 @@
 # 개발 상태
 
+## 0.22.3 배포 결과
+
+- [v0.22.3](https://github.com/tyt0815/Replica/releases/tag/v0.22.3)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `2c623172b16c56d0aad753f2f885dce32631471d`, 앱 버전은 `0.22.3+59`다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.22.3.md` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 67개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.22.3-release.apk`(27,780,255바이트)와 `Replica-0.22.3-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `2f3bdef4ce2982cca9c91d2352c48861cca5a429e688122bb88560989ea1091a`로 일치했다.
+- 구현 요약:
+  - [InnertubeSupplement.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt): 홈 피드 `videoRenderer`의 `thumbnailOverlayTimeStatusRenderer.text`와 `lockupViewModel`의 `contentImage` 하위 `thumbnailBadgeViewModel`·`thumbnailOverlayProgressBarViewModel`까지 추출해 라이브가 아닌 홈 영상 썸네일 우하단에 총 재생시간을 표시하도록 보강했다.
+  - [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 재생창 열기/닫기 시 음악 독과 인앱 PiP가 아래로 내려가고 복귀하는 애니메이션(`_animateMediaDock`)을 복구하고, `paired-media-dock`에 `Clip.none`과 하단 내비게이션 바 아래까지의 이동 거리를 적용해 화면 맨 밑까지 자연스럽게 사라지도록 수정했다. 음악 독·PiP 위로 스와이프 열기 제스처를 제거해 탭으로만 재생창이 열리도록 변경했다.
+  - [video_watch_layout.dart](apps/replica/lib/ui/video_watch_layout.dart), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 키보드 여백(`viewInsets.bottom`)을 하단 상세·패널 영역에만 적용해 단일·분할 화면 모두 키보드 표시 시 영상 크기가 줄어들지 않게 했다. 영상창 높이를 영상 실제 종횡비(`videoSurface`)에 맞춰 좌우 꽉 차게 조정하고 하단 상세 최소 높이(기본 `30dp`)를 `설정 → 고급 → 영상창 하단 상세 최소 높이`에서 변경·저장할 수 있게 했다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 실계정 홈 영상 재생시간 배지, 키보드 표시 중 영상 크기 고정, 동적 종횡비 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.22.2 배포 결과
 
 - [v0.22.2](https://github.com/tyt0815/Replica/releases/tag/v0.22.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `0ada884ac137870c88a3632465d0e2e98bc17313`, 앱 버전은 `0.22.2+58`이다.
