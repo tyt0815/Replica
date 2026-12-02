@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.23.1 배포 결과
+
+- [v0.23.1](https://github.com/tyt0815/Replica/releases/tag/v0.23.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `2031239803d251c9c2c8b235d03d61464b3869b9`, 앱 버전은 `0.23.1+64`이다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.23.1.md` 종료 코드 0으로 포맷(60개 파일)·정적 분석·Flutter 테스트 98개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.23.1-release.apk`(27,793,851바이트)와 `Replica-0.23.1-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `5aecceb3d5fdbac1ee89085f0ed164674e5f7cdf7dabdbbcd7706585caa19ef1`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 국가별 추천 음악 실시간 재생·재생목록 메뉴 동작 및 앱 내 업데이트 설치는 미검증이다.
+
 ## Android 0.23.0 후속: 추천 음악 파싱 수정·재생목록 세로 메뉴·문구 통일
 
 - 아직 `0.23.1` 배포 전이며 `pubspec.yaml` 버전은 `0.23.0+63` 상태다.
