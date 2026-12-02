@@ -1,5 +1,18 @@
 # 개발 상태
 
+## 0.22.2 배포 결과
+
+- [v0.22.2](https://github.com/tyt0815/Replica/releases/tag/v0.22.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `0ada884ac137870c88a3632465d0e2e98bc17313`, 앱 버전은 `0.22.2+58`이다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.22.2.md` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 67개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.22.2-release.apk`(27,784,687바이트)와 `Replica-0.22.2-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `1da5af13ce0cf56ba22d710c9533d0ed4e54bc7fe36f50dc626c6e79b17715dc`로 일치했다.
+- 구현 요약:
+  - [InnertubeSupplement.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt), [ReplicaBackend.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt): 홈 피드(`FEwhat_to_watch`)에서 일반 영상·Shorts 선반(`shorts_shelves`)·피드백 토큰(`not_interested_token`, `dont_recommend_channel_token`)을 단일 요청으로 파싱하고, 실패 시 `vendor/YMusicV4` 홈 피드로 자동 폴백하도록 구현했다. `video_feedback` 액션(`youtubei/v1/feedback`)도 추가했다.
+  - [library_models.dart](apps/replica/lib/models/library_models.dart), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 홈 피드에 Shorts 가로 스크롤 9:16 카드 선반을 배치하고, 영상 더보기(`...`) 메뉴에 `관심 없음`·`채널 관심 없음`을 추가해 즉시 숨김 및 피드백 API 전송을 연결했다.
+  - [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): `_TabStackEntry`(`_ChannelStackEntry`, `_PlaylistStackEntry`)로 채널에서 재생목록을 열 때 내 페이지로 이동하지 않고 현재 탭 스택 위에 쌓도록 수정했다.
+  - [account_playlist_card.dart](apps/replica/lib/ui/account_playlist_card.dart), [channel_page.dart](apps/replica/lib/ui/channel_page.dart): 채널 재생목록 카드를 상단 적층 바·16:9 썸네일·우하단 `동영상 N개` 배지·상단 정렬 텍스트·우측 `...` 메뉴로 개편했다.
+  - [video_playlist_panel.dart](apps/replica/lib/ui/video_playlist_panel.dart): `VideoPlaylistTrackRow` 메타데이터를 `formatVideoMetadata(..., viewsPrefix: '▷')`로 통일해 `조회수 n` 대신 `▷` 아이콘 접두사를 표시한다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 실계정 홈 Shorts 선반·피드백 API 실응답 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.22.1 배포 결과
 
 - [v0.22.1](https://github.com/tyt0815/Replica/releases/tag/v0.22.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `e500806328d89392c395c359b69f010246b8ccc2`, 앱 버전은 `0.22.1+57`이다.
