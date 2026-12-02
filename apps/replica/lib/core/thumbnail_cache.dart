@@ -57,10 +57,9 @@ class ThumbnailCache {
   String _cacheDir = '';
   String _storageDir = '';
   final Map<String, File> _memoryIndex = {};
-  final Set<String> _knownDiskPaths = {};
-  bool _diskIndexReady = false;
   final Map<String, Future<File?>> _inFlight = {};
   final Map<String, CoverPalette> _paletteCache = {};
+  final Map<String, Future<CoverPalette?>> _paletteInFlight = {};
   int _activeDownloads = 0;
   final List<Completer<void>> _downloadWaiters = [];
   bool _pruningDiskCache = false;
@@ -111,11 +110,34 @@ class ThumbnailCache {
     required String url,
     String? itemId,
     required String cacheKey,
+    double lowerBandWeight = 1,
   }) async {
     final existing = _paletteCache[cacheKey];
-    if (existing != null) {
-      return existing;
+    if (existing != null) return existing;
+    final pending = _paletteInFlight[cacheKey];
+    if (pending != null) return pending;
+    final future = _extractPalette(
+      url: url,
+      itemId: itemId,
+      cacheKey: cacheKey,
+      lowerBandWeight: lowerBandWeight,
+    );
+    _paletteInFlight[cacheKey] = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_paletteInFlight[cacheKey], future)) {
+        _paletteInFlight.remove(cacheKey);
+      }
     }
+  }
+
+  Future<CoverPalette?> _extractPalette({
+    required String url,
+    required String? itemId,
+    required String cacheKey,
+    required double lowerBandWeight,
+  }) async {
     if (!url.trim().startsWith('https://')) {
       return null;
     }
@@ -173,7 +195,8 @@ class ThumbnailCache {
           final lightWeight = (hsl.lightness < 0.06 || hsl.lightness > 0.90)
               ? 0.25
               : 1.0;
-          final weight = satWeight * lightWeight;
+          final bandWeight = y >= height * 0.55 ? lowerBandWeight : 1.0;
+          final weight = bandWeight * satWeight * lightWeight;
           sumR += r * weight;
           sumG += g * weight;
           sumB += b * weight;
@@ -206,8 +229,8 @@ class ThumbnailCache {
     _cacheDir = cacheDir;
     _storageDir = storageDir;
     if (changed) {
-      _knownDiskPaths.clear();
-      _diskIndexReady = false;
+      _memoryIndex.clear();
+      _paletteCache.clear();
     }
     if (cacheDir.isNotEmpty) {
       unawaited(_pruneDiskCache());
@@ -221,7 +244,6 @@ class ThumbnailCache {
     _pruningDiskCache = true;
     try {
       final now = DateTime.now();
-      final scannedPaths = <String>{};
       final dir = Directory('$_cacheDir${Platform.pathSeparator}thumbnails');
       final entries = <({File file, int bytes, DateTime modified})>[];
       var totalBytes = 0;
@@ -250,7 +272,6 @@ class ThumbnailCache {
           try {
             final stat = await entity.stat();
             if (stat.size >= 512) {
-              scannedPaths.add(path);
               totalBytes += stat.size;
               entries.add((
                 file: entity,
@@ -272,27 +293,12 @@ class ThumbnailCache {
           }
           try {
             await entry.file.delete();
-            scannedPaths.remove(entry.file.path);
             _memoryIndex.removeWhere((_, f) => f.path == entry.file.path);
             totalBytes -= entry.bytes;
             count -= 1;
           } catch (_) {}
         }
       }
-      if (_storageDir.isNotEmpty) {
-        final metaDir = Directory('$_storageDir${Platform.pathSeparator}.meta');
-        if (await metaDir.exists()) {
-          await for (final entity in metaDir.list(followLinks: false)) {
-            if (entity is File && entity.path.endsWith('.jpg')) {
-              scannedPaths.add(entity.path);
-            }
-          }
-        }
-      }
-      _knownDiskPaths
-        ..clear()
-        ..addAll(scannedPaths);
-      _diskIndexReady = true;
     } catch (_) {
     } finally {
       _pruningDiskCache = false;
@@ -376,62 +382,16 @@ class ThumbnailCache {
     );
   }
 
-  bool _hasLocalImage(File file) {
-    if (_diskIndexReady) {
-      return _knownDiskPaths.contains(file.path);
-    }
-    return _isValidLocalImage(file);
-  }
-
-  File? lookupSync(String url, {String? itemId, bool highRes = false}) {
-    final key = _cacheKey(url, itemId: itemId, highRes: highRes);
-    final mem = _memoryIndex[key];
-    if (mem != null) {
-      return mem;
-    }
-    final hdKey = _cacheKey(url, itemId: itemId, highRes: true);
-    final hdMem = _memoryIndex[hdKey];
-    if (hdMem != null) {
-      return hdMem;
-    }
-
-    final hdFile = _targetCacheFile(hdKey);
-    if (hdFile != null && _hasLocalImage(hdFile)) {
-      _rememberFile(hdKey, hdFile);
-      _rememberFile(key, hdFile);
-      return hdFile;
-    }
-
-    final cacheFile = _targetCacheFile(key);
-    if (cacheFile != null && _hasLocalImage(cacheFile)) {
-      _rememberFile(key, cacheFile);
-      return cacheFile;
-    }
-
-    if (!highRes) {
-      final metaFile = _metaTrackFile(itemId);
-      if (metaFile != null && _hasLocalImage(metaFile)) {
-        _rememberFile(key, metaFile);
-        return metaFile;
-      }
-    }
-    return null;
-  }
-
-  static bool _isValidLocalImage(File file) {
-    try {
-      return file.existsSync() && file.lengthSync() >= 512;
-    } catch (_) {
-      return false;
-    }
-  }
+  File? lookupMemory(String url, {String? itemId, bool highRes = false}) =>
+      _memoryIndex[_cacheKey(url, itemId: itemId, highRes: highRes)] ??
+      _memoryIndex[_cacheKey(url, itemId: itemId, highRes: true)];
 
   Future<File?> fetchAndCache(
     String url, {
     String? itemId,
     bool highRes = false,
   }) async {
-    final existing = lookupSync(url, itemId: itemId, highRes: highRes);
+    final existing = lookupMemory(url, itemId: itemId, highRes: highRes);
     if (existing != null) {
       return existing;
     }
@@ -449,11 +409,13 @@ class ThumbnailCache {
       return null;
     }
 
-    final future = _downloadFirstValid(
+    final future = _findOrDownload(
+      url,
+      itemId,
+      highRes,
+      key,
       candidates,
       target,
-      key,
-      highRes: highRes,
     );
     _inFlight[key] = future;
     try {
@@ -463,6 +425,32 @@ class ThumbnailCache {
         _inFlight.remove(key);
       }
     }
+  }
+
+  Future<File?> _findOrDownload(
+    String url,
+    String? itemId,
+    bool highRes,
+    String key,
+    List<String> candidates,
+    File target,
+  ) async {
+    final hdKey = _cacheKey(url, itemId: itemId, highRes: true);
+    for (final file in [
+      _targetCacheFile(hdKey),
+      target,
+      if (!highRes) _metaTrackFile(itemId),
+    ]) {
+      if (file == null) continue;
+      try {
+        if (await file.length() < 512) continue;
+        _rememberFile(key, file);
+        return file;
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return _downloadFirstValid(candidates, target, key, highRes: highRes);
   }
 
   Future<File?> _downloadFirstValid(
@@ -484,11 +472,10 @@ class ThumbnailCache {
             continue;
           }
           final fetched = File(fetchedPath);
-          if (!fetched.existsSync() || fetched.lengthSync() < 1500) {
+          if (await fetched.length() < 1500) {
             continue;
           }
           await fetched.copy(target.path);
-          _knownDiskPaths.add(target.path);
           _rememberFile(key, target);
           _writesSincePrune += 1;
           if (_writesSincePrune >= 40) {
@@ -561,7 +548,7 @@ class _CachedCoverImageState extends State<CachedCoverImage> {
       _localFile = null;
       return;
     }
-    final cached = ThumbnailCache.instance.lookupSync(
+    final cached = ThumbnailCache.instance.lookupMemory(
       url,
       itemId: widget.itemId,
       highRes: widget.highRes,

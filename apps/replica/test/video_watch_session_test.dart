@@ -8,6 +8,7 @@ import 'package:replica/models/library_models.dart';
 import 'package:replica/models/video_watch_models.dart';
 import 'package:replica/ui/video_timestamp_text.dart';
 import 'package:replica/ui/video_watch_session.dart';
+import 'package:replica/ui/video_player_controls.dart';
 
 class _SessionCore extends ReplicaMusicCoreBridge {
   _SessionCore(this.respond);
@@ -68,6 +69,83 @@ Future<void> _nativeEvent(
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  for (final fullscreen in [false, true]) {
+    testWidgets('Progress updates in fullscreen=$fullscreen', (tester) async {
+      final session = _session(_SessionCore((_) async => {}));
+      addTearDown(session.dispose);
+      session.updatePlaybackState({'durationMs': 120000, 'seekable': true});
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 300,
+              child: VideoPlayerViewport(
+                session: session,
+                surface: const ColoredBox(color: Colors.black),
+                fullscreen: fullscreen,
+                onFullscreen: () {},
+                onSwipeDown: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      var controls = 0;
+      session.controlsChanges.addListener(() => controls++);
+      session.updatePlaybackState({'positionMs': 15000});
+      await tester.pump();
+      expect(tester.widget<Slider>(find.byType(Slider)).value, 15000);
+      expect(find.text('0:15 / 2:00'), findsOneWidget);
+      expect(controls, 0);
+    });
+  }
+
+  test(
+    'Progress deltas preserve settings and only notify progress listeners',
+    () {
+      final session = _session(_SessionCore((_) async => {}));
+      addTearDown(session.dispose);
+      session.updatePlaybackState({
+        'playing': true,
+        'seekable': true,
+        'durationMs': 120000,
+        'qualities': [
+          {'id': 'hd1080', 'label': '1080p'},
+        ],
+        'captionsEnabled': true,
+        'captionTracks': [
+          {'id': 'ko', 'label': '한국어'},
+        ],
+        'captionLines': [
+          {'text': '자막'},
+        ],
+      });
+      final qualities = session.qualities;
+      final captions = session.captionTracks;
+      var progress = 0;
+      var controls = 0;
+      session.addListener(() => progress++);
+      session.controlsChanges.addListener(() => controls++);
+      session.updatePlaybackState({'positionMs': 1000});
+      session.updatePlaybackState({
+        'positionMs': 2000,
+        'bufferedPositionMs': 3000,
+      });
+      expect(progress, 2);
+      expect(controls, 0);
+      expect(session.playing, isTrue);
+      expect(session.captionsEnabled, isTrue);
+      expect(session.qualities, same(qualities));
+      expect(session.captionTracks, same(captions));
+      expect(session.captionLines, ['자막']);
+      session.updatePlaybackState({'buffering': true});
+      expect(controls, 1);
+      session.updatePlaybackState({'captionLines': <Object>[]});
+      expect(session.captionLines, isEmpty);
+      expect(controls, 2);
+    },
+  );
 
   test(
     'Watch facts put views first and use feed-style relative dates',

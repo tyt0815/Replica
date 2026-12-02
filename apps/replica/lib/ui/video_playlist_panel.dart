@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'video_network_image.dart';
+
 import '../models/library_models.dart';
 import '../models/video_metadata.dart';
 import '../models/video_watch_models.dart';
@@ -81,7 +83,7 @@ class VideoPlaylistTrackRow extends StatelessWidget {
                       fit: StackFit.expand,
                       children: [
                         if (track.thumbnail.isNotEmpty)
-                          Image.network(
+                          VideoNetworkImage(
                             track.thumbnail,
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) =>

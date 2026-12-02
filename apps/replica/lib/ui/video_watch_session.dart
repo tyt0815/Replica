@@ -12,6 +12,39 @@ typedef RelatedVideo = ({TrackItem track, String? line1, String? line2});
 
 class VideoWatchSession extends ChangeNotifier {
   final contentChanges = ChangeNotifier();
+  final controlsChanges = ChangeNotifier();
+  Object? _lastControlsState;
+  final Map<String, dynamic> _playerState = {};
+
+  @override
+  void notifyListeners() {
+    final state = (
+      playing,
+      isLive,
+      buffering,
+      seekable,
+      durationMs,
+      ended,
+      speed,
+      quality,
+      actualQuality,
+      qualities,
+      captionsEnabled,
+      captionId,
+      captionTracks,
+      captionLines,
+      playbackError,
+      autoplay,
+      chapters,
+      currentChapter,
+    );
+    if (_lastControlsState != state) {
+      _lastControlsState = state;
+      controlsChanges.notifyListeners();
+    }
+    super.notifyListeners();
+  }
+
   void _notifyContent() {
     contentChanges.notifyListeners();
     notifyListeners();
@@ -517,6 +550,11 @@ class VideoWatchSession extends ChangeNotifier {
 
   void updatePlaybackState(Map<String, dynamic> state) {
     if (_disposed) return;
+    final updateQualities = state.containsKey('qualities');
+    final updateCaptions = state.containsKey('captionTracks');
+    final updateLines = state.containsKey('captionLines');
+    _playerState.addAll(state);
+    state = _playerState;
     final wasPlaying = playing;
     playing = state['playing'] == true;
     isLive = state['isLive'] == true || track.isLive;
@@ -531,25 +569,34 @@ class VideoWatchSession extends ChangeNotifier {
     speed = (state['speed'] as num?)?.toDouble() ?? speed;
     quality = state['quality'] as String? ?? quality;
     actualQuality = state['actualQuality'] as String? ?? actualQuality;
-    qualities = rows(state['qualities'])
-        .map((item) => (id: '${item['id']}', label: '${item['label']}'))
-        .toList();
+    if (updateQualities) {
+      final next = rows(state['qualities'])
+          .map((item) => (id: '${item['id']}', label: '${item['label']}'))
+          .toList();
+      if (!listEquals(qualities, next)) qualities = next;
+    }
     captionsEnabled = state['captionsEnabled'] == true;
     captionId = state['captionId'] as String?;
-    captionTracks = rows(state['captionTracks'])
-        .map(
-          (item) => (
-            id: '${item['id']}',
-            label: '${item['label']}',
-            languageCode: '${item['languageCode'] ?? ''}',
-            automatic: item['automatic'] == true,
-          ),
-        )
-        .toList();
-    captionLines = rows(state['captionLines'])
-        .map((item) => '${item['text'] ?? ''}')
-        .where((text) => text.isNotEmpty)
-        .toList();
+    if (updateCaptions) {
+      final next = rows(state['captionTracks'])
+          .map(
+            (item) => (
+              id: '${item['id']}',
+              label: '${item['label']}',
+              languageCode: '${item['languageCode'] ?? ''}',
+              automatic: item['automatic'] == true,
+            ),
+          )
+          .toList();
+      if (!listEquals(captionTracks, next)) captionTracks = next;
+    }
+    if (updateLines) {
+      final next = rows(state['captionLines'])
+          .map((item) => '${item['text'] ?? ''}')
+          .where((text) => text.isNotEmpty)
+          .toList();
+      if (!listEquals(captionLines, next)) captionLines = next;
+    }
     final rawTextureId = state['textureId'];
     final rawAspect = state['videoAspect'];
     final (id, aspect) = videoSurface.value;
@@ -618,6 +665,7 @@ class VideoWatchSession extends ChangeNotifier {
     _disposed = true;
     videoSurface.dispose();
     contentChanges.dispose();
+    controlsChanges.dispose();
     _player?.setMethodCallHandler(null);
     super.dispose();
   }

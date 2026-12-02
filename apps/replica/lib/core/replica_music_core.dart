@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../models/library_models.dart';
+import 'json_storage.dart';
 
 class UpdateDownloadProgress {
   const UpdateDownloadProgress({
@@ -98,7 +99,7 @@ class NativeReplicaMusicCore implements ReplicaMusicCoreBridge {
     if (raw == null || raw.isEmpty) {
       throw Exception('백엔드 응답이 비어 있습니다.');
     }
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+    final decoded = await decodeJson(raw) as Map<String, dynamic>;
     if (decoded['ok'] != true) {
       throw Exception(decoded['error']?.toString() ?? '알 수 없는 오류가 발생했습니다.');
     }

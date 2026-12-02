@@ -60,6 +60,7 @@ internal class InlineVideoView(
     private var defaultQualityApplied = false
     private var loadStarted = false
     private var qualitySnapshotBeforeLoad: VideoQualityState? = null
+    private var emittedState: Map<String, Any?> = emptyMap()
 
     private val container = FrameLayout(context).apply {
         setBackgroundColor(Color.BLACK)
@@ -258,7 +259,11 @@ internal class InlineVideoView(
     }
 
     private fun emitState() {
-        if (!disposed && players.owns(this)) channel.invokeMethod("state", playerState())
+        if (disposed || !players.owns(this)) return
+        val state = playerState()
+        val changes = state.filter { (key, value) -> !emittedState.containsKey(key) || emittedState[key] != value }
+        emittedState = state
+        if (changes.isNotEmpty()) channel.invokeMethod("state", changes)
     }
 
     private fun playerState(): Map<String, Any?> {

@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../core/error_reporter.dart';
+import '../core/json_storage.dart';
 import '../core/platform_adapters.dart';
 import '../core/replica_music_core.dart';
 import '../core/thumbnail_cache.dart';
@@ -13,10 +13,12 @@ import '../models/library_models.dart';
 import '../models/account_playlist.dart';
 import '../models/music_feed.dart';
 import '../playback/download_manager.dart';
+import '../playback/download_index.dart';
 import '../playback/playback_persistence.dart';
 import '../playback/replica_audio_handler.dart';
 import '../theme/replica_theme.dart';
 import 'coss_components.dart';
+import 'media_workspace.dart';
 import 'now_playing_sheet.dart';
 import 'video_playlist_panel.dart';
 import 'video_watch_pane.dart';
@@ -48,6 +50,7 @@ class ReplicaMusicApp extends StatefulWidget {
     this.audioEngine,
     this.audioServiceHandler,
     this.fileExistsOverride,
+    this.jsonStore,
   });
 
   final ReplicaMusicCoreBridge core;
@@ -55,6 +58,7 @@ class ReplicaMusicApp extends StatefulWidget {
   final AudioEngineBackend? audioEngine;
   final ReplicaAudioServiceHandler? audioServiceHandler;
   final bool Function(String path)? fileExistsOverride;
+  final JsonFileStore? jsonStore;
 
   @override
   State<ReplicaMusicApp> createState() => _ReplicaMusicAppState();
@@ -65,6 +69,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   late final PlatformAdapters _adapters;
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final GlobalKey _workspaceKey = GlobalKey();
+  late final _lightTheme = buildReplicaLightTheme();
+  late final _darkTheme = buildReplicaDarkTheme();
   bool _showAllPlaylists = false;
   _SettingsSection? _settingsSection;
   bool _showSettings = false;
@@ -110,9 +116,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _inSystemPip = false;
   static const bool _defaultVideoOnLeft = false;
   bool _videoOnLeft = _defaultVideoOnLeft;
-  double? _pipWidthOverride;
-  double? _pipPinchStartWidth;
-  bool _pipPinching = false;
+  final _pipSize = PipSizeController();
   double? _mediaSwapStartValue;
   double? _splitSwapStartValue;
   static const double _musicDockMinWidth = 186.0;
@@ -172,7 +176,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final Set<String> _refreshingPlaylistIds = {};
   final Map<String, ({int done, int total})> _playlistDownloadProgress = {};
   final Set<String> _cancelledBulkPlaylists = {};
-  Future<void> _jsonWriteChain = Future<void>.value();
+  late final _jsonStore = widget.jsonStore ?? JsonFileStore();
 
   bool _isTrackDownloading(String trackId) =>
       _downloadingTrackIds.contains(trackId);
@@ -348,22 +352,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         }
         final grew = tracks.length > _downloadedTracks.length;
         final totalBytes = _computeDownloadedBytes(tracks);
-        final downloadedMap = {for (final t in tracks) t.id: t};
+        final downloaded = DownloadIndex(tracks);
         setState(() {
           _downloadedTracks = tracks;
           _cachedDownloadedBytes = totalBytes;
           _rawPlaylists = _applyDownloadedState(_rawPlaylists);
-          for (final feed in [_searchFeed, _homeFeed]) {
-            feed.results = feed.results
-                .map((track) {
-                  final cached = downloadedMap[track.id];
-                  return track.copyWith(
-                    filePath: cached?.filePath,
-                    bytes: cached?.bytes,
-                    isDownloaded: cached != null,
-                  );
-                })
-                .toList(growable: false);
+          for (final feed in _videoFeeds) {
+            feed.results = downloaded.mergeTracks(feed.results);
           }
         });
         if (grew && _playlistDownloadProgress.isEmpty) {
@@ -385,6 +380,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
     _playbackPersistence = PlaybackPersistence(
       getDataDir: () => _env.effectiveDataDir,
+      store: _jsonStore,
     );
     _playback = ReplicaPlaybackController(
       downloadManager: _downloadManager,
@@ -406,18 +402,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           return;
         }
         setState(() {
-          for (final feed in [_searchFeed, _homeFeed]) {
-            feed.results = feed.results
-                .map(
-                  (track) => track.id == updated.id
-                      ? track.copyWith(
-                          filePath: updated.filePath,
-                          bytes: updated.bytes,
-                          isDownloaded: updated.isDownloaded,
-                        )
-                      : track,
-                )
-                .toList(growable: false);
+          final downloaded = DownloadIndex([updated]);
+          for (final feed in _videoFeeds) {
+            feed.results = downloaded.mergeTracks(
+              feed.results,
+              removeMissing: false,
+            );
           }
         });
       },
@@ -583,6 +573,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _splitMediaController.dispose();
     _pipDismissController.dispose();
     _musicDismissController.dispose();
+    _pipSize.dispose();
     _videoOverlayMounted.dispose();
     _musicOverlayMounted.dispose();
     _video?.dispose();
@@ -618,13 +609,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return File('$dir${Platform.pathSeparator}app_settings.json');
   }
 
-  void _loadAppSettings() {
+  Future<void> _loadAppSettings() async {
     final file = _appSettingsFile();
-    if (file == null || !file.existsSync()) {
+    if (file == null) {
       return;
     }
     try {
-      final raw = jsonDecode(file.readAsStringSync());
+      final raw = await _jsonStore.read(file);
       if (raw is! Map<String, dynamic>) {
         return;
       }
@@ -701,45 +692,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     } catch (_) {}
   }
 
-  Future<void> _writeJsonFileAtomic(File file, Object data) {
-    final encoded = jsonEncode(data);
-    _jsonWriteChain = _jsonWriteChain
-        .then((_) async {
-          try {
-            await file.parent.create(recursive: true);
-            final tmp = File(
-              '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
-            );
-            await tmp.writeAsString(encoded);
-            try {
-              await tmp.rename(file.path);
-            } catch (_) {
-              if (await file.exists()) {
-                await file.delete();
-              }
-              await tmp.rename(file.path);
-            }
-          } catch (_) {}
-        })
-        .catchError((_) {});
-    return _jsonWriteChain;
-  }
+  Future<void> _writeJsonFileAtomic(File file, Object data) =>
+      _jsonStore.write(file, data).catchError((Object _) {});
 
-  Future<void> _deleteFileSerialized(File? file) {
-    if (file == null) {
-      return Future<void>.value();
-    }
-    _jsonWriteChain = _jsonWriteChain
-        .then((_) async {
-          try {
-            if (await file.exists()) {
-              await file.delete();
-            }
-          } catch (_) {}
-        })
-        .catchError((_) {});
-    return _jsonWriteChain;
-  }
+  Future<void> _deleteFileSerialized(File? file) => file == null
+      ? Future<void>.value()
+      : _jsonStore.delete(file).catchError((Object _) {});
 
   Future<void> _saveAppSettings() async {
     final file = _appSettingsFile();
@@ -808,13 +766,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return File('$dir${Platform.pathSeparator}play_history_times.json');
   }
 
-  void _loadPlayHistoryTimes() {
+  Future<void> _loadPlayHistoryTimes() async {
     final file = _playHistoryTimesFile();
-    if (file == null || !file.existsSync()) {
+    if (file == null) {
       return;
     }
     try {
-      final raw = jsonDecode(file.readAsStringSync());
+      final raw = await _jsonStore.read(file);
       if (raw is! Map) {
         return;
       }
@@ -826,7 +784,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           loaded[key] = val;
         }
       }
-      _lastPlayedMs = loaded;
+      _lastPlayedMs = {...loaded, ..._lastPlayedMs};
     } catch (_) {}
   }
 
@@ -846,11 +804,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return File('$dir${Platform.pathSeparator}pending_history.json');
   }
 
-  List<TrackItem> _readLegacyPendingHistory() {
+  Future<List<TrackItem>> _readLegacyPendingHistory() async {
     try {
       final file = _pendingHistoryFile();
-      if (file == null || !file.existsSync()) return const [];
-      final raw = jsonDecode(file.readAsStringSync()) as List<dynamic>;
+      if (file == null) return const [];
+      final raw = (await _jsonStore.read(file)) as List<dynamic>;
       return raw
           .whereType<Map<String, dynamic>>()
           .map(TrackItem.fromCoreJson)
@@ -1089,12 +1047,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return File('$dir${Platform.pathSeparator}playlists_cache.json');
   }
 
-  void _loadCachedPlaylists() {
+  Future<void> _loadCachedPlaylists() async {
+    final generation = _sessionGeneration;
+    final previous = _rawPlaylists;
     final file = _playlistsCacheFile();
     final loaded = <PlaylistItem>[];
     try {
-      if (file != null && file.existsSync()) {
-        final raw = jsonDecode(file.readAsStringSync()) as List<dynamic>;
+      if (file != null) {
+        final raw = (await _jsonStore.read(file)) as List<dynamic>;
         loaded.addAll(
           raw
               .whereType<Map<String, dynamic>>()
@@ -1121,7 +1081,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final tracksById = <String, TrackItem>{};
     if (needsMigration) {
       for (final track in [
-        ..._readLegacyPendingHistory().reversed,
+        ...(await _readLegacyPendingHistory()).reversed,
         ...?local?.tracks,
         ...?legacy?.tracks,
       ]) {
@@ -1131,6 +1091,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final historyTracks = needsMigration
         ? tracksById.values.toList()
         : local!.tracks;
+    if (!mounted ||
+        generation != _sessionGeneration ||
+        !identical(previous, _rawPlaylists)) {
+      return;
+    }
     setState(() {
       _rawPlaylists = _applyDownloadedState([
         _historyPlaylist.copyWith(tracks: historyTracks),
@@ -1159,27 +1124,25 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     await _writeJsonFileAtomic(file, encoded);
   }
 
-  List<PlaylistItem> _applyDownloadedState(List<PlaylistItem> playlists) {
-    final downloadedMap = {for (final t in _downloadedTracks) t.id: t};
-    return playlists
-        .map((pl) {
-          final mergedTracks = pl.tracks
-              .map((t) {
-                final cached = downloadedMap[t.id];
-                if (cached != null) {
-                  return t.copyWith(
-                    filePath: cached.filePath,
-                    bytes: cached.bytes,
-                    isDownloaded: true,
-                  );
-                }
-                return t.copyWith(isDownloaded: false);
-              })
-              .toList(growable: false);
-          return pl.copyWith(tracks: mergedTracks);
-        })
-        .toList(growable: false);
+  Iterable<_VideoFeed> get _videoFeeds sync* {
+    yield* [
+      _searchFeed,
+      _homeFeed,
+      _subscriptionsFeed,
+      _subscriptionChannelFeed,
+      _watchHistoryFeed,
+      _accountPlaylistVideos,
+      _musicPlaylistFeed,
+    ];
+    for (final stack in _channelStacks.values) {
+      for (final entry in stack) {
+        if (entry is _PlaylistStackEntry) yield entry.feed;
+      }
+    }
   }
+
+  List<PlaylistItem> _applyDownloadedState(List<PlaylistItem> playlists) =>
+      DownloadIndex(_downloadedTracks).mergePlaylists(playlists);
 
   File? _accountProfileCacheFile() {
     final dir = _env.effectiveDataDir;
@@ -1189,17 +1152,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return File('$dir${Platform.pathSeparator}account_profile.json');
   }
 
-  void _loadCachedAccountProfile() {
+  Future<void> _loadCachedAccountProfile() async {
+    final generation = _sessionGeneration;
     final file = _accountProfileCacheFile();
-    if (file == null || !file.existsSync()) {
+    if (file == null) {
       return;
     }
     try {
-      final raw = jsonDecode(file.readAsStringSync());
+      final raw = await _jsonStore.read(file);
       if (raw is! Map<String, dynamic>) {
         return;
       }
-      if (mounted) {
+      if (mounted && generation == _sessionGeneration) {
         setState(() {
           _accountName = raw['name'] as String?;
           _accountHandle = raw['handle'] as String?;
@@ -1265,7 +1229,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       );
       if (!mounted) return;
       _env = env;
-      _loadAppSettings();
+      await _loadAppSettings();
     } catch (_) {
     } finally {
       if (mounted) setState(() => _initialUiReady = true);
@@ -1292,11 +1256,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (mounted) {
       setState(() => _errorLogCount = _errorReporter.logCount);
     }
-    _loadPlayHistoryTimes();
-    _loadCachedPlaylists();
-    _playback.restorePersistedState();
+    await _loadPlayHistoryTimes();
+    await _loadCachedPlaylists();
+    await _playback.restorePersistedState();
     if (session != null) {
-      _loadCachedAccountProfile();
+      await _loadCachedAccountProfile();
     }
 
     final startupTasks = <Future<void>>[
@@ -2140,9 +2104,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _videoExpanded = false;
       _preferredMedia = _MediaWindow.music;
       _videoOnLeft = _defaultVideoOnLeft;
-      _pipWidthOverride = null;
-      _pipPinchStartWidth = null;
-      _pipPinching = false;
+      _pipSize.reset();
     });
     _syncOverlayMounts();
   }
@@ -2578,11 +2540,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ],
   );
 
-  Widget _buildVideoWindow(BuildContext context, VideoWatchSession video) {
-    final allowSwipeDown = !_isSplitLayout(
-      MediaQuery.sizeOf(context),
-      _splitGap(context),
-    );
+  Widget _buildVideoWindow(
+    BuildContext context,
+    VideoWatchSession video, {
+    required PlaybackPresentation presentation,
+  }) {
+    final allowSwipeDown = presentation.allowDismiss;
     return VideoWatchPane(
       allowSwipeDown: allowSwipeDown,
       sheetProgress: allowSwipeDown ? _videoSheetController : null,
@@ -2907,11 +2870,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Widget _buildMusicPlaybackPane(
     BuildContext context, {
-    bool allowDismiss = true,
+    required PlaybackPresentation presentation,
   }) => Semantics(
     container: true,
     label: '음악 재생창',
-    child: _buildMusicPlaybackContent(context, allowDismiss: allowDismiss),
+    child: _buildMusicPlaybackContent(
+      context,
+      allowDismiss: presentation.allowDismiss,
+    ),
   );
 
   Widget _buildMusicPlaybackContent(
@@ -4937,8 +4903,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       navigatorKey: _navigatorKey,
       scaffoldMessengerKey: _messengerKey,
       debugShowCheckedModeBanner: false,
-      theme: buildReplicaLightTheme(),
-      darkTheme: buildReplicaDarkTheme(),
+      theme: _lightTheme,
+      darkTheme: _darkTheme,
       themeMode: _themeMode,
       builder: (_, child) => VideoAppearance(
         radius: _thumbnailRadius.toDouble(),
@@ -5011,12 +4977,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   ),
                 ),
               Expanded(
-                child: IndexedStack(
+                child: RetainedTabView(
                   index: _tabIndex,
-                  children: [
-                    _buildMyPageNavigator(context),
-                    _buildLibraryNavigator(context, visiblePlaylists),
-                    _wrapWithChannelNavigator(
+                  builders: [
+                    (context) => _buildMyPageNavigator(context),
+                    (context) =>
+                        _buildLibraryNavigator(context, visiblePlaylists),
+                    (context) => _wrapWithChannelNavigator(
                       context,
                       tabIndex: 2,
                       rootKey: 'search-root',
@@ -5025,7 +4992,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                         child: _buildSearchPane(context),
                       ),
                     ),
-                    _wrapWithChannelNavigator(
+                    (context) => _wrapWithChannelNavigator(
                       context,
                       tabIndex: 3,
                       rootKey: 'home-root',
@@ -5034,7 +5001,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                         child: _buildHomePane(context),
                       ),
                     ),
-                    _wrapWithChannelNavigator(
+                    (context) => _wrapWithChannelNavigator(
                       context,
                       tabIndex: 4,
                       rootKey: 'subscriptions-root',
@@ -5114,148 +5081,119 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                     left: _dockHorizontalMargin,
                                     right: _dockHorizontalMargin,
                                     bottom: 0,
-                                    child: SafeArea(
-                                      top: false,
-                                      child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: 10,
-                                        ),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            if (_toastMessage != null) ...[
-                                              _buildFloatingToast(
+                                    child: MediaWorkspaceDock(
+                                      toast: _toastMessage == null
+                                          ? null
+                                          : _buildFloatingToast(
+                                              context,
+                                              _toastMessage!,
+                                            ),
+                                      media: AnimatedBuilder(
+                                        animation: _splitMediaController,
+                                        builder: (context, _) {
+                                          final t = _splitMediaController.value;
+                                          final transitioning =
+                                              video != null &&
+                                              !_videoFullscreen &&
+                                              !_inSystemPip &&
+                                              t > 0.001 &&
+                                              t < 0.999;
+                                          if (!transitioning) {
+                                            return _buildMediaDock(
+                                              context,
+                                              split: true,
+                                              showVideoWindow: showVideoWindow,
+                                            );
+                                          }
+                                          final pipDock = FractionalTranslation(
+                                            translation: Offset(0, t * 1.35),
+                                            child: _buildMediaDock(
+                                              context,
+                                              split: true,
+                                              showVideoWindow: false,
+                                              forceMirrorSurface: true,
+                                            ),
+                                          );
+                                          final musicDock =
+                                              FractionalTranslation(
+                                                translation: Offset(
+                                                  0,
+                                                  (1.0 - t) * 1.35,
+                                                ),
+                                                child: _buildMediaDock(
+                                                  context,
+                                                  split: true,
+                                                  showVideoWindow: true,
+                                                ),
+                                              );
+                                          return ClipRect(
+                                            child: Stack(
+                                              alignment: Alignment.bottomCenter,
+                                              children: _splitTransitionToVideo
+                                                  ? [pipDock, musicDock]
+                                                  : [musicDock, pipDock],
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                      navigation: _slideDock(
+                                        _tabIndex == 1 && _isEditingPlaylist
+                                            ? _buildPlaylistEditDock(context)
+                                            : _buildBottomNavStrip(
                                                 context,
-                                                _toastMessage!,
+                                                onHorizontalDragStart: () {
+                                                  _splitSwapStartValue =
+                                                      _splitSwapController
+                                                          .value;
+                                                },
+                                                onHorizontalDragUpdate: (dx) {
+                                                  final start =
+                                                      _splitSwapStartValue ??
+                                                      (_nowPlayingOnRight
+                                                          ? 1.0
+                                                          : 0.0);
+                                                  _splitSwapController.value =
+                                                      (start - dx / splitTravel)
+                                                          .clamp(0.0, 1.0);
+                                                },
+                                                onHorizontalDragEnd:
+                                                    (distance, velocity) {
+                                                      final start =
+                                                          _splitSwapStartValue ??
+                                                          (_nowPlayingOnRight
+                                                              ? 1.0
+                                                              : 0.0);
+                                                      _splitSwapStartValue =
+                                                          null;
+                                                      final startRight =
+                                                          start >= 0.5;
+                                                      final movedEnough =
+                                                          (_splitSwapController
+                                                                      .value -
+                                                                  (startRight
+                                                                      ? 1.0
+                                                                      : 0.0))
+                                                              .abs() >
+                                                          0.22;
+                                                      final flickedRight =
+                                                          velocity >= 220 &&
+                                                          startRight;
+                                                      final flickedLeft =
+                                                          velocity <= -220 &&
+                                                          !startRight;
+                                                      final targetRight =
+                                                          (movedEnough ||
+                                                              flickedRight ||
+                                                              flickedLeft)
+                                                          ? !startRight
+                                                          : startRight;
+                                                      unawaited(
+                                                        _setNowPlayingOnRight(
+                                                          targetRight,
+                                                        ),
+                                                      );
+                                                    },
                                               ),
-                                              const SizedBox(height: 12),
-                                            ],
-                                            AnimatedBuilder(
-                                              animation: _splitMediaController,
-                                              builder: (context, _) {
-                                                final t =
-                                                    _splitMediaController.value;
-                                                final transitioning =
-                                                    video != null &&
-                                                    !_videoFullscreen &&
-                                                    !_inSystemPip &&
-                                                    t > 0.001 &&
-                                                    t < 0.999;
-                                                if (!transitioning) {
-                                                  return _buildMediaDock(
-                                                    context,
-                                                    split: true,
-                                                    showVideoWindow:
-                                                        showVideoWindow,
-                                                  );
-                                                }
-                                                final pipDock =
-                                                    FractionalTranslation(
-                                                      translation: Offset(
-                                                        0,
-                                                        t * 1.35,
-                                                      ),
-                                                      child: _buildMediaDock(
-                                                        context,
-                                                        split: true,
-                                                        showVideoWindow: false,
-                                                        forceMirrorSurface:
-                                                            true,
-                                                      ),
-                                                    );
-                                                final musicDock =
-                                                    FractionalTranslation(
-                                                      translation: Offset(
-                                                        0,
-                                                        (1.0 - t) * 1.35,
-                                                      ),
-                                                      child: _buildMediaDock(
-                                                        context,
-                                                        split: true,
-                                                        showVideoWindow: true,
-                                                      ),
-                                                    );
-                                                return ClipRect(
-                                                  child: Stack(
-                                                    alignment:
-                                                        Alignment.bottomCenter,
-                                                    children:
-                                                        _splitTransitionToVideo
-                                                        ? [pipDock, musicDock]
-                                                        : [musicDock, pipDock],
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                            _slideDock(
-                                              _tabIndex == 1 &&
-                                                      _isEditingPlaylist
-                                                  ? _buildPlaylistEditDock(
-                                                      context,
-                                                    )
-                                                  : _buildBottomNavStrip(
-                                                      context,
-                                                      onHorizontalDragStart: () {
-                                                        _splitSwapStartValue =
-                                                            _splitSwapController
-                                                                .value;
-                                                      },
-                                                      onHorizontalDragUpdate: (dx) {
-                                                        final start =
-                                                            _splitSwapStartValue ??
-                                                            (_nowPlayingOnRight
-                                                                ? 1.0
-                                                                : 0.0);
-                                                        _splitSwapController
-                                                                .value =
-                                                            (start -
-                                                                    dx /
-                                                                        splitTravel)
-                                                                .clamp(
-                                                                  0.0,
-                                                                  1.0,
-                                                                );
-                                                      },
-                                                      onHorizontalDragEnd: (distance, velocity) {
-                                                        final start =
-                                                            _splitSwapStartValue ??
-                                                            (_nowPlayingOnRight
-                                                                ? 1.0
-                                                                : 0.0);
-                                                        _splitSwapStartValue =
-                                                            null;
-                                                        final startRight =
-                                                            start >= 0.5;
-                                                        final movedEnough =
-                                                            (_splitSwapController
-                                                                        .value -
-                                                                    (startRight
-                                                                        ? 1.0
-                                                                        : 0.0))
-                                                                .abs() >
-                                                            0.22;
-                                                        final flickedRight =
-                                                            velocity >= 220 &&
-                                                            startRight;
-                                                        final flickedLeft =
-                                                            velocity <= -220 &&
-                                                            !startRight;
-                                                        final targetRight =
-                                                            (movedEnough ||
-                                                                flickedRight ||
-                                                                flickedLeft)
-                                                            ? !startRight
-                                                            : startRight;
-                                                        unawaited(
-                                                          _setNowPlayingOnRight(
-                                                            targetRight,
-                                                          ),
-                                                        );
-                                                      },
-                                                    ),
-                                            ),
-                                          ],
-                                        ),
                                       ),
                                     ),
                                   ),
@@ -5265,12 +5203,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           ),
                         );
                         late final videoPane = RepaintBoundary(
-                          child: _buildVideoWindow(context, video!),
+                          child: _buildVideoWindow(
+                            context,
+                            video!,
+                            presentation: PlaybackPresentation.split,
+                          ),
                         );
                         late final musicPane = RepaintBoundary(
                           child: _buildMusicPlaybackPane(
                             context,
-                            allowDismiss: false,
+                            presentation: PlaybackPresentation.split,
                           ),
                         );
                         final splitPlayerPane = ClipRRect(
@@ -5375,27 +5317,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 width: (halfWidth - _dockHorizontalMargin * 2)
                                     .clamp(120.0, 800.0),
                                 bottom: 0,
-                                child: SafeArea(
-                                  top: false,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(bottom: 10),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (_toastMessage != null) ...[
-                                          _buildFloatingToast(
-                                            context,
-                                            _toastMessage!,
-                                          ),
-                                          const SizedBox(height: 12),
-                                        ],
-                                        _slideDock(
-                                          _tabIndex == 1 && _isEditingPlaylist
-                                              ? _buildPlaylistEditDock(context)
-                                              : _buildBottomNavStrip(context),
+                                child: MediaWorkspaceDock(
+                                  toast: _toastMessage == null
+                                      ? null
+                                      : _buildFloatingToast(
+                                          context,
+                                          _toastMessage!,
                                         ),
-                                      ],
-                                    ),
+                                  navigation: _slideDock(
+                                    _tabIndex == 1 && _isEditingPlaylist
+                                        ? _buildPlaylistEditDock(context)
+                                        : _buildBottomNavStrip(context),
                                   ),
                                 ),
                               ),
@@ -5404,24 +5336,20 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 width: (halfWidth - _dockHorizontalMargin * 2)
                                     .clamp(120.0, 800.0),
                                 bottom: 0,
-                                child: SafeArea(
-                                  top: false,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(bottom: 10),
-                                    child: ValueListenableBuilder<bool>(
-                                      valueListenable: _videoOverlayMounted,
-                                      builder:
-                                          (context, videoOverlayVisible, _) =>
-                                              _buildMediaDock(
-                                                context,
-                                                showVideoWindow:
-                                                    videoOverlayVisible,
-                                                aboveTabs: false,
-                                                showEmptyMusic:
-                                                    !_musicDockDismissed &&
-                                                    !_isEditingPlaylist,
-                                              ),
-                                    ),
+                                child: MediaWorkspaceDock(
+                                  media: ValueListenableBuilder<bool>(
+                                    valueListenable: _videoOverlayMounted,
+                                    builder:
+                                        (context, videoOverlayVisible, _) =>
+                                            _buildMediaDock(
+                                              context,
+                                              showVideoWindow:
+                                                  videoOverlayVisible,
+                                              aboveTabs: false,
+                                              showEmptyMusic:
+                                                  !_musicDockDismissed &&
+                                                  !_isEditingPlaylist,
+                                            ),
                                   ),
                                 ),
                               ),
@@ -5430,40 +5358,27 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 left: _dockHorizontalMargin,
                                 right: _dockHorizontalMargin,
                                 bottom: 0,
-                                child: SafeArea(
-                                  top: false,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(bottom: 10),
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        if (_toastMessage != null) ...[
-                                          _buildFloatingToast(
-                                            context,
-                                            _toastMessage!,
-                                          ),
-                                          const SizedBox(height: 12),
-                                        ],
-                                        ValueListenableBuilder<bool>(
-                                          valueListenable: _videoOverlayMounted,
-                                          builder:
-                                              (
-                                                context,
-                                                videoOverlayVisible,
-                                                _,
-                                              ) => _buildMediaDock(
-                                                context,
-                                                showVideoWindow:
-                                                    videoOverlayVisible,
-                                              ),
+                                child: MediaWorkspaceDock(
+                                  toast: _toastMessage == null
+                                      ? null
+                                      : _buildFloatingToast(
+                                          context,
+                                          _toastMessage!,
                                         ),
-                                        _slideDock(
-                                          _tabIndex == 1 && _isEditingPlaylist
-                                              ? _buildPlaylistEditDock(context)
-                                              : _buildBottomNavStrip(context),
-                                        ),
-                                      ],
-                                    ),
+                                  media: ValueListenableBuilder<bool>(
+                                    valueListenable: _videoOverlayMounted,
+                                    builder:
+                                        (context, videoOverlayVisible, _) =>
+                                            _buildMediaDock(
+                                              context,
+                                              showVideoWindow:
+                                                  videoOverlayVisible,
+                                            ),
+                                  ),
+                                  navigation: _slideDock(
+                                    _tabIndex == 1 && _isEditingPlaylist
+                                        ? _buildPlaylistEditDock(context)
+                                        : _buildBottomNavStrip(context),
                                   ),
                                 ),
                               ),
@@ -5484,6 +5399,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                         child: _buildVideoWindow(
                                           context,
                                           video,
+                                          presentation:
+                                              PlaybackPresentation.single,
                                         ),
                                       ),
                                     ),
@@ -5509,7 +5426,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                   child: AnimatedBuilder(
                                     animation: _nowPlayingSheetController,
                                     child: RepaintBoundary(
-                                      child: _buildMusicPlaybackPane(context),
+                                      child: _buildMusicPlaybackPane(
+                                        context,
+                                        presentation:
+                                            PlaybackPresentation.single,
+                                      ),
                                     ),
                                     builder: (context, cachedChild) =>
                                         FractionalTranslation(
@@ -5611,7 +5532,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         dockWidth - _dockHorizontalMargin * 2,
         music: _hasMusicDock && !split,
       );
-      final pipWidth = (_pipWidthOverride ?? limits.min).clamp(
+      final pipWidth = (_pipSize.width ?? limits.min).clamp(
         limits.min,
         limits.max,
       );
@@ -5681,254 +5602,247 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
     return Padding(
       padding: EdgeInsets.only(bottom: aboveTabs ? 5 : 0),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final limits = _pipWidthLimits(constraints.maxWidth, music: music);
-          final minPipWidth = limits.min;
-          final maxPipWidth = limits.max;
-          final pipWidth = (_pipWidthOverride ?? minPipWidth).clamp(
-            minPipWidth,
-            maxPipWidth,
-          );
-          final musicWidth = _musicDockMinWidth.clamp(
-            0.0,
-            constraints.maxWidth,
-          );
-          final swapTravel = (constraints.maxWidth - pipWidth).clamp(
-            60.0,
-            double.infinity,
-          );
-
-          void onMediaDragStart() {
-            _mediaSwapStartValue = _mediaSwapController.value;
-          }
-
-          void onMediaDragUpdate(double dx, {required bool fromVideo}) {
-            final start = _mediaSwapStartValue ?? (_videoOnLeft ? 0.0 : 1.0);
-            final signedDx = fromVideo ? dx : -dx;
-            _mediaSwapController.value = (start + signedDx / swapTravel).clamp(
+      child: ListenableBuilder(
+        listenable: _pipSize,
+        builder: (context, _) => LayoutBuilder(
+          builder: (context, constraints) {
+            final limits = _pipWidthLimits(constraints.maxWidth, music: music);
+            final minPipWidth = limits.min;
+            final maxPipWidth = limits.max;
+            final pipWidth = (_pipSize.width ?? minPipWidth).clamp(
+              minPipWidth,
+              maxPipWidth,
+            );
+            final musicWidth = _musicDockMinWidth.clamp(
               0.0,
-              1.0,
+              constraints.maxWidth,
             );
-          }
+            final swapTravel = (constraints.maxWidth - pipWidth).clamp(
+              60.0,
+              double.infinity,
+            );
 
-          void onMediaDragEnd(
-            double distance,
-            double velocity, {
-            required bool fromVideo,
-          }) {
-            final start = _mediaSwapStartValue ?? (_videoOnLeft ? 0.0 : 1.0);
-            _mediaSwapStartValue = null;
-            final startOnLeft = start < 0.5;
-            final signedVelocity = fromVideo ? velocity : -velocity;
-            final movedEnough =
-                (_mediaSwapController.value - (startOnLeft ? 0.0 : 1.0)).abs() >
-                0.22;
-            final flickedToRight = signedVelocity >= 220 && startOnLeft;
-            final flickedToLeft = signedVelocity <= -220 && !startOnLeft;
-            final nextOnLeft = (movedEnough || flickedToRight || flickedToLeft)
-                ? !startOnLeft
-                : startOnLeft;
-            if (nextOnLeft != _videoOnLeft) {
-              setState(() => _videoOnLeft = nextOnLeft);
+            void onMediaDragStart() {
+              _mediaSwapStartValue = _mediaSwapController.value;
             }
-            unawaited(
-              _mediaSwapController.animateTo(
-                nextOnLeft ? 0.0 : 1.0,
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
+
+            void onMediaDragUpdate(double dx, {required bool fromVideo}) {
+              final start = _mediaSwapStartValue ?? (_videoOnLeft ? 0.0 : 1.0);
+              final signedDx = fromVideo ? dx : -dx;
+              _mediaSwapController.value = (start + signedDx / swapTravel)
+                  .clamp(0.0, 1.0);
+            }
+
+            void onMediaDragEnd(
+              double distance,
+              double velocity, {
+              required bool fromVideo,
+            }) {
+              final start = _mediaSwapStartValue ?? (_videoOnLeft ? 0.0 : 1.0);
+              _mediaSwapStartValue = null;
+              final startOnLeft = start < 0.5;
+              final signedVelocity = fromVideo ? velocity : -velocity;
+              final movedEnough =
+                  (_mediaSwapController.value - (startOnLeft ? 0.0 : 1.0))
+                      .abs() >
+                  0.22;
+              final flickedToRight = signedVelocity >= 220 && startOnLeft;
+              final flickedToLeft = signedVelocity <= -220 && !startOnLeft;
+              final nextOnLeft =
+                  (movedEnough || flickedToRight || flickedToLeft)
+                  ? !startOnLeft
+                  : startOnLeft;
+              if (nextOnLeft != _videoOnLeft) {
+                setState(() => _videoOnLeft = nextOnLeft);
+              }
+              unawaited(
+                _mediaSwapController.animateTo(
+                  nextOnLeft ? 0.0 : 1.0,
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                ),
+              );
+            }
+
+            final bottomClearance =
+                (aboveTabs ? _dockHeight + 16 : 0) +
+                MediaQuery.viewPaddingOf(context).bottom +
+                24;
+            final musicDismissTravel = _dockHeight + bottomClearance;
+            Widget musicDock = _animateDismissDock(
+              controller: _musicDismissController,
+              travel: musicDismissTravel,
+              child: RepaintBoundary(
+                child: _buildMiniPlayerCard(
+                  context,
+                  compact: video != null,
+                  split: split,
+                  dismissTravel: musicDismissTravel,
+                  onHorizontalDragStart: video == null
+                      ? null
+                      : onMediaDragStart,
+                  onHorizontalDragUpdate: video == null
+                      ? null
+                      : (dx) => onMediaDragUpdate(dx, fromVideo: false),
+                  onHorizontalDragEnd: video == null
+                      ? null
+                      : (distance, velocity) => onMediaDragEnd(
+                          distance,
+                          velocity,
+                          fromVideo: false,
+                        ),
+                ),
               ),
             );
-          }
-
-          final bottomClearance =
-              (aboveTabs ? _dockHeight + 16 : 0) +
-              MediaQuery.viewPaddingOf(context).bottom +
-              24;
-          final musicDismissTravel = _dockHeight + bottomClearance;
-          Widget musicDock = _animateDismissDock(
-            controller: _musicDismissController,
-            travel: musicDismissTravel,
-            child: RepaintBoundary(
-              child: _buildMiniPlayerCard(
+            if (!split) {
+              musicDock = _animateMediaDock(
                 context,
-                compact: video != null,
-                split: split,
-                dismissTravel: musicDismissTravel,
-                onHorizontalDragStart: video == null ? null : onMediaDragStart,
-                onHorizontalDragUpdate: video == null
-                    ? null
-                    : (dx) => onMediaDragUpdate(dx, fromVideo: false),
-                onHorizontalDragEnd: video == null
-                    ? null
-                    : (distance, velocity) =>
-                          onMediaDragEnd(distance, velocity, fromVideo: false),
-              ),
-            ),
-          );
-          if (!split) {
-            musicDock = _animateMediaDock(
-              context,
-              child: musicDock,
-              controller: _nowPlayingSheetController,
-              height: _dockHeight,
-              aboveTabs: aboveTabs,
-            );
-          }
-          if (video == null) return musicDock;
+                child: musicDock,
+                controller: _nowPlayingSheetController,
+                height: _dockHeight,
+                aboveTabs: aboveTabs,
+              );
+            }
+            if (video == null) return musicDock;
 
-          final pipDismissTravel = (pipWidth * 9 / 16) + bottomClearance;
-          final pipSurface = (showVideoWindow || forceMirrorSurface)
-              ? InlineVideoMirror(
+            final pipDismissTravel = (pipWidth * 9 / 16) + bottomClearance;
+            final pipSurface = (showVideoWindow || forceMirrorSurface)
+                ? InlineVideoMirror(
+                    session: video,
+                    fallback: CachedCoverImage(
+                      imageUrl: video.track.thumbnail,
+                      fit: BoxFit.cover,
+                      fallback: ColoredBox(color: video.track.coverColor),
+                    ),
+                  )
+                : InlineVideoSurface(key: _videoSurfaceKey, session: video);
+            Widget pip = _animateDismissDock(
+              controller: _pipDismissController,
+              travel: pipDismissTravel,
+              child: RepaintBoundary(
+                child: _VideoPictureInPicture(
                   session: video,
-                  fallback: CachedCoverImage(
-                    imageUrl: video.track.thumbnail,
-                    fit: BoxFit.cover,
-                    fallback: ColoredBox(color: video.track.coverColor),
-                  ),
-                )
-              : InlineVideoSurface(key: _videoSurfaceKey, session: video);
-          Widget pip = _animateDismissDock(
-            controller: _pipDismissController,
-            travel: pipDismissTravel,
-            child: RepaintBoundary(
-              child: _VideoPictureInPicture(
-                session: video,
-                surface: pipSurface,
-                onOpen: _openVideoWindow,
-                onClose: _closeVideo,
-                onSwipe: null,
-                onHorizontalDragStart: music ? onMediaDragStart : null,
-                onHorizontalDragUpdate: music
-                    ? (dx) => onMediaDragUpdate(dx, fromVideo: true)
-                    : null,
-                onHorizontalDragEnd: music
-                    ? (distance, velocity) =>
-                          onMediaDragEnd(distance, velocity, fromVideo: true)
-                    : null,
-                onPinchStart: () {
-                  _pipDismissController.value = 0.0;
-                  _pipDismissController.value = 0.0;
-                  if (!split && !_videoExpanded) {
-                    _videoSheetController.value = 0.0;
-                  }
-                  _pipPinchStartWidth = pipWidth;
-                  if (!_pipPinching) {
-                    setState(() => _pipPinching = true);
-                  }
-                },
-                onPinchUpdate: (scale) {
-                  final startWidth = _pipPinchStartWidth ?? pipWidth;
-                  final next = (startWidth * scale).clamp(
-                    minPipWidth,
-                    maxPipWidth,
-                  );
-                  setState(() {
-                    _pipPinching = true;
-                    _pipWidthOverride = next;
-                  });
-                },
-                onPinchEnd: () {
-                  _pipPinchStartWidth = null;
-                  if (_pipPinching) {
-                    setState(() => _pipPinching = false);
-                  }
-                },
-                onDragOpenUpdate: (dy) {
-                  if (dy <= 0) {
+                  surface: pipSurface,
+                  onOpen: _openVideoWindow,
+                  onClose: _closeVideo,
+                  onSwipe: null,
+                  onHorizontalDragStart: music ? onMediaDragStart : null,
+                  onHorizontalDragUpdate: music
+                      ? (dx) => onMediaDragUpdate(dx, fromVideo: true)
+                      : null,
+                  onHorizontalDragEnd: music
+                      ? (distance, velocity) =>
+                            onMediaDragEnd(distance, velocity, fromVideo: true)
+                      : null,
+                  onPinchStart: () {
                     _pipDismissController.value = 0.0;
-                    return;
-                  }
-                  _pipDismissController.value = (dy / pipDismissTravel).clamp(
+                    _pipSize.begin(pipWidth);
+                  },
+                  onPinchUpdate: (scale) => _pipSize.update(
+                    scale,
+                    min: minPipWidth,
+                    max: maxPipWidth,
+                  ),
+                  onPinchEnd: () {
+                    _pipSize.end();
+                    setState(() {});
+                  },
+                  onDragOpenUpdate: (dy) {
+                    if (dy <= 0) {
+                      _pipDismissController.value = 0.0;
+                      return;
+                    }
+                    _pipDismissController.value = (dy / pipDismissTravel).clamp(
+                      0.0,
+                      1.0,
+                    );
+                  },
+                  onDragOpenEnd: (distance, velocity) {
+                    if (_pipDismissController.value >= 0.35 ||
+                        distance >= 48 ||
+                        velocity >= 320) {
+                      unawaited(
+                        _pipDismissController
+                            .animateTo(
+                              1.0,
+                              duration: const Duration(milliseconds: 160),
+                              curve: Curves.easeInCubic,
+                            )
+                            .then((_) {
+                              if (!mounted) return;
+                              _pipDismissController.value = 0.0;
+                              _closeVideo();
+                            }),
+                      );
+                    } else if (_pipDismissController.value > 0.0) {
+                      unawaited(
+                        _pipDismissController.animateTo(
+                          0.0,
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeOutCubic,
+                        ),
+                      );
+                    }
+                  },
+                ),
+              ),
+            );
+            if (!split) {
+              pip = _animateMediaDock(
+                context,
+                child: pip,
+                controller: _videoSheetController,
+                height: pipWidth * 9 / 16,
+                aboveTabs: aboveTabs,
+              );
+            }
+            if (!music) {
+              return Align(
+                alignment: Alignment.bottomRight,
+                child: SizedBox(width: pipWidth, child: pip),
+              );
+            }
+            return SizedBox(
+              height: (pipWidth * 9 / 16).clamp(_dockHeight, double.infinity),
+              child: AnimatedBuilder(
+                animation: _mediaSwapController,
+                builder: (context, _) {
+                  final t = _mediaSwapController.value;
+                  final pipLeft = ui.lerpDouble(
                     0.0,
-                    1.0,
-                  );
-                },
-                onDragOpenEnd: (distance, velocity) {
-                  if (_pipDismissController.value >= 0.35 ||
-                      distance >= 48 ||
-                      velocity >= 320) {
-                    unawaited(
-                      _pipDismissController
-                          .animateTo(
-                            1.0,
-                            duration: const Duration(milliseconds: 160),
-                            curve: Curves.easeInCubic,
-                          )
-                          .then((_) {
-                            if (!mounted) return;
-                            _pipDismissController.value = 0.0;
-                            _closeVideo();
-                          }),
-                    );
-                  } else if (_pipDismissController.value > 0.0) {
-                    unawaited(
-                      _pipDismissController.animateTo(
-                        0.0,
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOutCubic,
+                    constraints.maxWidth - pipWidth,
+                    t,
+                  )!;
+                  final musicLeft = ui.lerpDouble(
+                    constraints.maxWidth - musicWidth,
+                    0.0,
+                    t,
+                  )!;
+                  return Stack(
+                    key: const Key('paired-media-dock'),
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        key: const Key('paired-music-position'),
+                        left: musicLeft,
+                        width: musicWidth,
+                        bottom: 0,
+                        child: musicDock,
                       ),
-                    );
-                  }
+                      Positioned(
+                        key: const Key('paired-video-position'),
+                        left: pipLeft,
+                        width: pipWidth,
+                        bottom: 0,
+                        child: pip,
+                      ),
+                    ],
+                  );
                 },
               ),
-            ),
-          );
-          if (!split) {
-            pip = _animateMediaDock(
-              context,
-              child: pip,
-              controller: _videoSheetController,
-              height: pipWidth * 9 / 16,
-              aboveTabs: aboveTabs,
             );
-          }
-          if (!music) {
-            return Align(
-              alignment: Alignment.bottomRight,
-              child: SizedBox(width: pipWidth, child: pip),
-            );
-          }
-          return SizedBox(
-            height: (pipWidth * 9 / 16).clamp(_dockHeight, double.infinity),
-            child: AnimatedBuilder(
-              animation: _mediaSwapController,
-              builder: (context, _) {
-                final t = _mediaSwapController.value;
-                final pipLeft = ui.lerpDouble(
-                  0.0,
-                  constraints.maxWidth - pipWidth,
-                  t,
-                )!;
-                final musicLeft = ui.lerpDouble(
-                  constraints.maxWidth - musicWidth,
-                  0.0,
-                  t,
-                )!;
-                return Stack(
-                  key: const Key('paired-media-dock'),
-                  clipBehavior: Clip.none,
-                  children: [
-                    Positioned(
-                      key: const Key('paired-music-position'),
-                      left: musicLeft,
-                      width: musicWidth,
-                      bottom: 0,
-                      child: musicDock,
-                    ),
-                    Positioned(
-                      key: const Key('paired-video-position'),
-                      left: pipLeft,
-                      width: pipWidth,
-                      bottom: 0,
-                      child: pip,
-                    ),
-                  ],
-                );
-              },
-            ),
-          );
-        },
+          },
+        ),
       ),
     );
   }

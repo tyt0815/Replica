@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -31,18 +30,6 @@ class PlaybackSnapshot {
   final int queueIndex;
   final bool shuffleEnabled;
   final PlaybackRepeatMode repeatMode;
-}
-
-class _CoverPalette {
-  const _CoverPalette({
-    required this.mainColor,
-    required this.deepColor,
-    required this.glowColor,
-  });
-
-  final Color mainColor;
-  final Color deepColor;
-  final Color glowColor;
 }
 
 class NowPlayingSheet extends StatefulWidget {
@@ -89,8 +76,6 @@ class NowPlayingSheet extends StatefulWidget {
 }
 
 class _NowPlayingSheetState extends State<NowPlayingSheet> {
-  static final Map<String, _CoverPalette> _paletteCache = {};
-
   final ScrollController _scrollController = ScrollController();
   bool _dragStartedAtTop = false;
   double _topPullDistance = 0;
@@ -98,7 +83,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
   bool _draggingDismiss = false;
   Offset? _dismissStartPos;
   VelocityTracker? _dismissVelocity;
-  _CoverPalette _palette = _buildPaletteFromBase(const Color(0xFF3A141A));
+  CoverPalette _palette = CoverPalette.fromBase(const Color(0xFF3A141A));
   String _lastColorSource = '';
   TrackItem? _currentTrack;
   bool _isPlaying = false;
@@ -233,7 +218,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
       return;
     }
     _lastColorSource = key;
-    final cached = _paletteCache[key];
+    final cached = ThumbnailCache.instance.lookupPaletteSync('music:$key');
     if (cached != null) {
       _palette = cached;
       if (notify && mounted) {
@@ -241,7 +226,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
       }
       return;
     }
-    _palette = _buildPaletteFromBase(track.coverColor);
+    _palette = CoverPalette.fromBase(track.coverColor);
     if (notify && mounted) {
       setState(() {});
     }
@@ -255,137 +240,15 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
     String trackId,
     String cacheKey,
   ) async {
-    final cachedFile = await ThumbnailCache.instance.fetchAndCache(
-      url,
+    final palette = await ThumbnailCache.instance.extractPalette(
+      url: url,
       itemId: trackId,
-      highRes: false,
+      cacheKey: 'music:$cacheKey',
+      lowerBandWeight: 2.2,
     );
-    if (!mounted) {
-      return;
+    if (palette != null && mounted && _lastColorSource == cacheKey) {
+      setState(() => _palette = palette);
     }
-    final completer = Completer<ui.Image?>();
-    final ImageProvider baseProvider = cachedFile != null
-        ? FileImage(cachedFile)
-        : NetworkImage(url);
-    final provider = ResizeImage(
-      baseProvider,
-      width: 48,
-      height: 48,
-      allowUpscaling: false,
-    );
-    final stream = provider.resolve(
-      const ImageConfiguration(size: Size(48, 48)),
-    );
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, _) {
-        if (!completer.isCompleted) {
-          completer.complete(info.image);
-        }
-        stream.removeListener(listener);
-      },
-      onError: (_, _) {
-        if (!completer.isCompleted) {
-          completer.complete(null);
-        }
-        stream.removeListener(listener);
-      },
-    );
-    stream.addListener(listener);
-    final image = await completer.future.timeout(
-      const Duration(seconds: 4),
-      onTimeout: () {
-        stream.removeListener(listener);
-        return null;
-      },
-    );
-    if (image == null || !mounted) {
-      return;
-    }
-    try {
-      final byteData = await image.toByteData(
-        format: ui.ImageByteFormat.rawRgba,
-      );
-      if (byteData == null) {
-        return;
-      }
-      final bytes = byteData.buffer.asUint8List();
-      final width = image.width;
-      final height = image.height;
-      final stepX = (width / 16).ceil().clamp(1, 8);
-      final stepY = (height / 16).ceil().clamp(1, 8);
-
-      double sumR = 0;
-      double sumG = 0;
-      double sumB = 0;
-      double totalWeight = 0;
-
-      for (var y = 0; y < height; y += stepY) {
-        final isLowerBand = y >= (height * 0.55);
-        final bandWeight = isLowerBand ? 2.2 : 1.0;
-        for (var x = 0; x < width; x += stepX) {
-          final offset = (y * width + x) * 4;
-          if (offset + 3 >= bytes.length) {
-            continue;
-          }
-          final r = bytes[offset];
-          final g = bytes[offset + 1];
-          final b = bytes[offset + 2];
-          final a = bytes[offset + 3];
-          if (a < 180) {
-            continue;
-          }
-          final hsl = HSLColor.fromColor(Color.fromARGB(255, r, g, b));
-          final satWeight = 0.30 + hsl.saturation * 2.1;
-          final lightWeight = (hsl.lightness < 0.06 || hsl.lightness > 0.90)
-              ? 0.25
-              : 1.0;
-          final weight = bandWeight * satWeight * lightWeight;
-          sumR += r * weight;
-          sumG += g * weight;
-          sumB += b * weight;
-          totalWeight += weight;
-        }
-      }
-
-      if (totalWeight <= 0) {
-        return;
-      }
-      final avg = Color.fromARGB(
-        255,
-        (sumR / totalWeight).round().clamp(0, 255),
-        (sumG / totalWeight).round().clamp(0, 255),
-        (sumB / totalWeight).round().clamp(0, 255),
-      );
-      final extracted = _buildPaletteFromBase(avg);
-      _paletteCache[cacheKey] = extracted;
-      if (mounted && _lastColorSource == cacheKey) {
-        setState(() => _palette = extracted);
-      }
-    } catch (_) {}
-  }
-
-  static _CoverPalette _buildPaletteFromBase(Color base) {
-    final hsl = HSLColor.fromColor(base);
-    final sat = (hsl.saturation * 1.12).clamp(0.18, 0.74);
-    final mainLightness = hsl.lightness.clamp(0.18, 0.30);
-    final mainColor = hsl
-        .withSaturation(sat)
-        .withLightness(mainLightness)
-        .toColor();
-    final deepColor = hsl
-        .withSaturation((sat * 0.92).clamp(0.12, 0.68))
-        .withLightness((mainLightness * 0.56).clamp(0.08, 0.17))
-        .toColor();
-    final glowColor = hsl
-        .withSaturation((sat * 1.05).clamp(0.20, 0.78))
-        .withLightness((mainLightness * 1.28).clamp(0.22, 0.38))
-        .toColor();
-    return _CoverPalette(
-      mainColor: mainColor,
-      deepColor: deepColor,
-      glowColor: glowColor,
-    );
   }
 
   @override
@@ -644,7 +507,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
   }
 
   Widget _buildAmbientAcrylicBackdrop(
-    _CoverPalette palette, {
+    CoverPalette palette, {
     required bool isLandscape,
     required double transitionStart,
   }) {
@@ -663,7 +526,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
   Widget _buildPortraitPlayer(
     BuildContext context,
     TrackItem track,
-    _CoverPalette palette, {
+    CoverPalette palette, {
     required double paneWidth,
     required double paneHeight,
     required double coverHeight,
@@ -753,7 +616,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
   Widget _buildLandscapePlayer(
     BuildContext context,
     TrackItem track,
-    _CoverPalette palette, {
+    CoverPalette palette, {
     required double paneWidth,
     required double paneHeight,
     required double squareSize,

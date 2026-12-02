@@ -1,3 +1,5 @@
+import 'support/test_json_store.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -276,6 +278,7 @@ void main() {
       final core = _FakeVideoFeedCore();
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: _FakeMediaAdapters(),
           audioEngine: _FakeAudioEngine(),
@@ -332,6 +335,7 @@ void main() {
       final core = _FakeWatchableMusicCore();
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: _FakeLoggedInAdapters(),
           audioEngine: _FakeAudioEngine(),
@@ -485,6 +489,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       ReplicaMusicApp(
+        jsonStore: TestJsonStore(),
         core: _FakeWatchableMusicCore(),
         adapters: _FakeLoggedInAdapters(),
         audioEngine: _FakeAudioEngine(),
@@ -527,6 +532,7 @@ void main() {
       final core = _FakeWatchableMusicCore();
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: _FakeMediaAdapters(),
           audioEngine: _FakeAudioEngine(),
@@ -543,6 +549,7 @@ void main() {
       core.failHistory = true;
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: _FakeLoggedInAdapters(),
           audioEngine: _FakeAudioEngine(),
@@ -625,6 +632,7 @@ void main() {
       final engine = _FakeAudioEngine();
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: _FakeMediaAdapters(),
           audioEngine: engine,
@@ -706,7 +714,11 @@ void main() {
       addTearDown(tester.view.reset);
       final core = _FakeWatchableMusicCore();
       await tester.pumpWidget(
-        ReplicaMusicApp(core: core, adapters: _FakeLoggedInAdapters()),
+        ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
+          core: core,
+          adapters: _FakeLoggedInAdapters(),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('dock-my-page-button')));
@@ -770,6 +782,7 @@ void main() {
       final core = _FakeWatchableMusicCore();
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: _FakeLoggedInAdapters(),
           audioEngine: _FakeAudioEngine(),
@@ -879,6 +892,7 @@ void main() {
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: _FakeWatchableMusicCore(),
           adapters: _FakeMediaAdapters(),
           audioEngine: _FakeAudioEngine(),
@@ -933,6 +947,7 @@ void main() {
         final adapters = _DelayedStartupAdapters(dataDir: dir!.path);
         await tester.pumpWidget(
           ReplicaMusicApp(
+            jsonStore: TestJsonStore(),
             core: _FakeMediaCore(),
             adapters: adapters,
             audioEngine: _FakeAudioEngine(),
@@ -978,6 +993,7 @@ void main() {
     Future<void> openVideo() async {
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(persistWrites: true),
           core: _FakeSearchVideoCore(),
           adapters: _FakeLoggedInAdapters(dataDir: directory.path),
           audioEngine: _FakeAudioEngine(),
@@ -1137,7 +1153,9 @@ void main() {
   testWidgets(
     'App startup does not check updates and Settings manual check prompts when newer release exists',
     (tester) async {
-      await tester.pumpWidget(ReplicaMusicApp(core: _FakeUpdateCore()));
+      await tester.pumpWidget(
+        ReplicaMusicApp(jsonStore: TestJsonStore(), core: _FakeUpdateCore()),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('update-available-dialog')), findsNothing);
@@ -1174,7 +1192,11 @@ void main() {
       core.downloadCompleter = completer;
 
       await tester.pumpWidget(
-        ReplicaMusicApp(core: core, adapters: _FakeMediaAdapters()),
+        ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
+          core: core,
+          adapters: _FakeMediaAdapters(),
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -1224,7 +1246,9 @@ void main() {
     'Library places add button in header and hides .rm suffix on creation',
     (tester) async {
       final core = NativeReplicaMusicCore.openOrFallback();
-      await tester.pumpWidget(ReplicaMusicApp(core: core));
+      await tester.pumpWidget(
+        ReplicaMusicApp(jsonStore: TestJsonStore(), core: core),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('음악'), findsWidgets);
@@ -1306,7 +1330,10 @@ void main() {
       tester.view.physicalSize = const Size(360, 360);
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
-        ReplicaMusicApp(core: NativeReplicaMusicCore.openOrFallback()),
+        ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
+          core: NativeReplicaMusicCore.openOrFallback(),
+        ),
       );
       await tester.pumpAndSettle();
       final add = find.byKey(const Key('create-playlist-button'));
@@ -1362,7 +1389,9 @@ void main() {
       tester.view.physicalSize = const Size(400, 850);
       addTearDown(tester.view.reset);
       final core = NativeReplicaMusicCore.openOrFallback();
-      await tester.pumpWidget(ReplicaMusicApp(core: core));
+      await tester.pumpWidget(
+        ReplicaMusicApp(jsonStore: TestJsonStore(), core: core),
+      );
       await tester.pumpAndSettle();
 
       final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
@@ -1671,6 +1700,7 @@ void main() {
       tester.view.physicalSize = const Size(840, 710);
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: _FakeMediaCore(),
           adapters: adapters,
           audioEngine: _FakeAudioEngine(),
@@ -1859,6 +1889,7 @@ void main() {
       final handler = ReplicaAudioServiceHandler();
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: _FakeMediaCore(),
           adapters: adapters,
           audioEngine: engine,
@@ -2000,7 +2031,11 @@ void main() {
     (tester) async {
       final adapters = _FakeMediaAdapters();
       await tester.pumpWidget(
-        ReplicaMusicApp(core: _FakeUpdateCore(), adapters: adapters),
+        ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
+          core: _FakeUpdateCore(),
+          adapters: adapters,
+        ),
       );
       await tester.pumpAndSettle();
 
@@ -2072,6 +2107,7 @@ void main() {
 
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(persistWrites: true),
           core: core,
           adapters: adapters,
           audioEngine: _FakeAudioEngine(),
@@ -2160,6 +2196,7 @@ void main() {
 
     await tester.pumpWidget(
       ReplicaMusicApp(
+        jsonStore: TestJsonStore(),
         core: core,
         adapters: adapters,
         audioEngine: engine,
@@ -2213,6 +2250,7 @@ void main() {
       final core = _FakeVideoFeedCore();
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: _FakeMediaAdapters(),
           audioEngine: _FakeAudioEngine(),
@@ -2318,6 +2356,7 @@ void main() {
 
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: _FakeLoggedInAdapters(),
           audioEngine: engine,
@@ -2689,6 +2728,7 @@ void main() {
 
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: adapters,
           audioEngine: engine,
@@ -2886,6 +2926,7 @@ void main() {
       final core = _FakePlaylistDownloadCore();
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: adapters,
           audioEngine: _FakeAudioEngine(),
@@ -3013,6 +3054,7 @@ void main() {
 
       await tester.pumpWidget(
         ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
           core: core,
           adapters: adapters,
           audioEngine: engine,

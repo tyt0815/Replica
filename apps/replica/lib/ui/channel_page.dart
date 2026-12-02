@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'video_network_image.dart';
+
 import '../core/replica_music_core.dart';
 import '../models/account_playlist.dart';
 import '../models/library_models.dart';
@@ -844,7 +846,7 @@ class _ChannelPageState extends State<ChannelPage> {
               fit: StackFit.expand,
               children: [
                 if (track.thumbnail.isNotEmpty)
-                  Image.network(
+                  VideoNetworkImage(
                     track.thumbnail,
                     fit: BoxFit.cover,
                     errorBuilder: (_, _, _) =>
@@ -950,7 +952,7 @@ class _ChannelPageState extends State<ChannelPage> {
               borderRadius: BorderRadius.circular(12),
               child: AspectRatio(
                 aspectRatio: 6,
-                child: Image.network(
+                child: VideoNetworkImage(
                   _banner!,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => const SizedBox.shrink(),

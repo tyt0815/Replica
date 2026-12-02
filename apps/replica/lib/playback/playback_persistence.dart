@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import '../models/library_models.dart';
+import '../core/json_storage.dart';
 
 class PersistedPlaybackState {
   const PersistedPlaybackState({
@@ -20,11 +20,12 @@ class PersistedPlaybackState {
 }
 
 class PlaybackPersistence {
-  PlaybackPersistence({required this.getDataDir});
+  PlaybackPersistence({required this.getDataDir, JsonFileStore? store})
+    : _store = store ?? JsonFileStore();
 
   final String Function() getDataDir;
   Timer? _saveTimer;
-  Future<void> _writeChain = Future<void>.value();
+  final JsonFileStore _store;
 
   File? _file() {
     final dir = getDataDir();
@@ -34,13 +35,13 @@ class PlaybackPersistence {
     return File('$dir${Platform.pathSeparator}playback_state.json');
   }
 
-  PersistedPlaybackState? load() {
+  Future<PersistedPlaybackState?> load() async {
     final file = _file();
-    if (file == null || !file.existsSync()) {
+    if (file == null) {
       return null;
     }
     try {
-      final raw = jsonDecode(file.readAsStringSync());
+      final raw = await _store.read(file);
       if (raw is! Map<String, dynamic>) {
         return null;
       }
@@ -84,31 +85,12 @@ class PlaybackPersistence {
     if (file == null || state.queue.isEmpty) {
       return Future<void>.value();
     }
-    final payload = jsonEncode({
+    final payload = {
       'queue': state.queue.map((t) => t.toCoreJson()).toList(),
       'queue_index': state.queueIndex,
       'position_ms': state.positionMs,
-    });
-    _writeChain = _writeChain
-        .then((_) async {
-          try {
-            await file.parent.create(recursive: true);
-            final tmp = File(
-              '${file.path}.${DateTime.now().microsecondsSinceEpoch}.tmp',
-            );
-            await tmp.writeAsString(payload);
-            try {
-              await tmp.rename(file.path);
-            } catch (_) {
-              if (await file.exists()) {
-                await file.delete();
-              }
-              await tmp.rename(file.path);
-            }
-          } catch (_) {}
-        })
-        .catchError((_) {});
-    return _writeChain;
+    };
+    return _store.write(file, payload).catchError((Object _) {});
   }
 
   void dispose() {

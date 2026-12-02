@@ -1,5 +1,19 @@
 # 개발 상태
 
+## Android 0.22.4 UI 공통화·성능 최적화
+
+- 버전은 `0.22.4+60`이다. 배포 게시 없이 Release APK를 생성했다. 기존 저장 데이터 형식은 유지하며 데이터 초기화는 필요하지 않다.
+- [media_workspace.dart](../apps/replica/lib/ui/media_workspace.dart): 단일·분할·넓은 가로 화면의 독 조립을 `MediaWorkspaceDock`으로 통합했다. 음악·영상 재생창은 `PlaybackPresentation`의 같은 닫기 정책을 사용한다. `RetainedTabView`는 탭을 처음 방문할 때 생성하고, 비활성 탭의 위젯을 보존한 뒤 재선택 시 최신 데이터를 반영한다. PiP 핀치는 전용 컨트롤러를 통해 독만 갱신하며, 제스처 종료 시 목록 하단 여백을 반영한다.
+- [video_watch_session.dart](../apps/replica/lib/ui/video_watch_session.dart), [video_player_controls.dart](../apps/replica/lib/ui/video_player_controls.dart), [InlineVideoView.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt): 진행 알림과 컨트롤 알림을 분리했다. Android는 변경된 상태만 전송하고 Dart는 이를 병합한다. 위치 변경 시 화질·자막 목록과 전체 컨트롤을 다시 만들지 않고 진행 표시만 갱신한다.
+- [json_storage.dart](../apps/replica/lib/core/json_storage.dart): 설정·보관함·재생 대기열의 비동기 파일 읽기와 직렬 저장·삭제를 통합했다. 큰 JSON 인코딩과 64KiB 이상 문자열 디코딩은 isolate로 분리했다. 비동기 복원 완료 전에 사용자 재생·세션 변경·해제가 발생하면 이전 상태가 현재 상태를 덮어쓰지 않도록 보호했다. 테스트에는 저장소를 주입해 실제 파일 I/O와 UI 동작을 구분한다.
+- [thumbnail_cache.dart](../apps/replica/lib/core/thumbnail_cache.dart), [now_playing_sheet.dart](../apps/replica/lib/ui/now_playing_sheet.dart), [video_network_image.dart](../apps/replica/lib/ui/video_network_image.dart): 커버의 동기 디스크 조회 API와 불필요한 디스크 인덱스를 제거했다. 음악·재생목록 색상 추출을 통합하고 음악의 하단 색상 가중치를 유지했다. 색상 캐시는 최대 256개로 제한하고 동일 커버의 중복 추출을 합친다. 영상·Shorts·채널 이미지는 표시 폭과 화면 배율에 맞춰 디코딩하며 크기를 단계화한다.
+- [download_index.dart](../apps/replica/lib/playback/download_index.dart): 다운로드 상태 병합을 통합하고 변경 없는 곡·목록 객체를 재사용한다. 검색·홈뿐 아니라 구독·시청 기록·계정 및 음악 재생목록·탭 스택의 재생목록에도 같은 갱신 경로를 적용한다. 앱 테마도 재사용한다.
+- 검증: `./scripts/check-android.ps1` 종료 코드 0. 의존성 복원·포맷 검사·정적 분석·테스트 81개·Release 빌드·배포 서명·패키지 ID·버전 검증을 통과했다. 초기 빌드의 MinGW 경로 누락을 기존 도구 경로 지정으로 해결했다. Gradle/Kotlin의 향후 지원 버전 경고는 남아 있으며 이번 UI 변경에서 도구 버전을 올리지는 않았다.
+- 산출물: `dist/Replica-0.22.4-release.apk`와 `.sha256`. SHA-256은 `8df6dc11fbb6643f166de637f75b47f4caa01b992889ee16d0851a6c0d294aa7`이다.
+- Android 15 x86_64 에뮬레이터의 기존 `0.20.1+42` 위에 Release `0.22.4+60` 업데이트 설치를 확인했다. 검색 `10 second piano`의 결과 선택 후 YMusic 영상과 48kHz 오디오 출력(`state:started`)을 확인했다. `360×840`, `840×360`, `710×840`, `840×710`에서 화면 전환 후 영상 출력과 검색어 유지, 분할 화면 동시 표시를 스크린샷으로 확인했다. 단일 화면 복귀·PiP 유지·일시정지 후 `state:paused`·PiP 닫기를 확인했다. 확인한 Flutter/Android 로그에 런타임 예외는 없었다. 재생 중 UI Automator가 idle 상태를 얻지 못한 경우에는 이전 XML을 검증 근거로 사용하지 않고 크기 변경 완료 후 스크린샷으로 대체했다.
+- 미검증: Fold8 실기기의 커버·내부 화면과 실제 접기·펼치기, Profile 빌드의 UI/raster 프레임 시간·GPU 사용량·메모리 개선 폭, 실기기 앱 내 업데이트 설치. 다음 시작점은 같은 재생·PiP·댓글 흐름의 실기기 Profile 전후 비교다.
+- 미구현: 영상 `AndroidView`/`Texture` 수명주기 교체는 진행하지 않았다. 기존 GPU 가속 경로를 유지하며, 이 교체는 PiP·회전·접기·재생 세션의 별도 검증이 필요하다. GitHub Release 게시도 요청 범위에 포함하지 않았다.
+
 ## 0.22.3 배포 결과
 
 - [v0.22.3](https://github.com/tyt0815/Replica/releases/tag/v0.22.3)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `2c623172b16c56d0aad753f2f885dce32631471d`, 앱 버전은 `0.22.3+59`다.

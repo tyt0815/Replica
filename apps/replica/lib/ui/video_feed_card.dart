@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'video_network_image.dart';
+
 import '../models/library_models.dart';
 import '../models/video_metadata.dart';
 import '../theme/replica_theme.dart';
@@ -40,7 +42,7 @@ class VideoChannelAvatar extends StatelessWidget {
           color: theme.colorScheme.surfaceContainer,
           child: url == null || url!.isEmpty
               ? Icon(Icons.person_outline, size: size * 0.48)
-              : Image.network(
+              : VideoNetworkImage(
                   url!,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) =>
@@ -183,7 +185,7 @@ class VideoFeedCard extends StatelessWidget {
                           : Colors.black,
                     ),
                     if (track.thumbnail.isNotEmpty)
-                      Image.network(
+                      VideoNetworkImage(
                         track.thumbnail,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) =>

@@ -389,7 +389,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.session,
+    listenable: widget.session.controlsChanges,
     builder: (context, _) {
       final session = widget.session;
       final showControls = _controlsVisible && _holdOriginalSpeed == null;
@@ -397,71 +397,68 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
       final bottomInset = widget.fullscreen
           ? 42.0
           : (widget.layoutBuilder == null ? 30.0 : 12.0);
-      final maxPosition = session.durationMs > 0
-          ? session.durationMs.toDouble()
-          : 1.0;
-      final position = (_dragPosition ?? session.positionMs.toDouble()).clamp(
-        0.0,
-        maxPosition,
-      );
-      final durationLabel = session.durationMs > 0
-          ? videoClock(session.durationMs)
-          : session.track.duration.isNotEmpty
-          ? session.track.duration
-          : '0:00';
       final chapterFractions = session.durationMs > 0
           ? session.chapters
                 .map((c) => c.startMs / session.durationMs)
                 .where((f) => f > 0.005 && f < 0.995)
                 .toList(growable: false)
           : const <double>[];
-      final seekBar = SizedBox(
-        height: 30,
-        child: SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: showControls ? 5.0 : 3.0,
-            activeTrackColor: const Color(0xFFFF0035),
-            inactiveTrackColor: Colors.white30,
-            secondaryActiveTrackColor: Colors.white54,
-            thumbColor: const Color(0xFFFF0035),
-            overlayColor: const Color(0x33FF0035),
-            thumbShape: RoundSliderThumbShape(
-              enabledThumbRadius: showControls ? 7 : 0,
-              disabledThumbRadius: showControls ? 7 : 0,
+      final seekBar = ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final maxPosition = session.durationMs > 0
+              ? session.durationMs.toDouble()
+              : 1.0;
+          final position = (_dragPosition ?? session.positionMs.toDouble())
+              .clamp(0.0, maxPosition);
+          return SizedBox(
+            height: 30,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: showControls ? 5.0 : 3.0,
+                activeTrackColor: const Color(0xFFFF0035),
+                inactiveTrackColor: Colors.white30,
+                secondaryActiveTrackColor: Colors.white54,
+                thumbColor: const Color(0xFFFF0035),
+                overlayColor: const Color(0x33FF0035),
+                thumbShape: RoundSliderThumbShape(
+                  enabledThumbRadius: showControls ? 7 : 0,
+                  disabledThumbRadius: showControls ? 7 : 0,
+                ),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+                trackShape: _VideoSeekTrackShape(
+                  chapterFractions: chapterFractions,
+                ),
+              ),
+              child: Slider(
+                key: const Key('video-seek-slider'),
+                padding: EdgeInsets.zero,
+                min: 0,
+                max: maxPosition,
+                value: position,
+                secondaryTrackValue: session.bufferedPositionMs
+                    .toDouble()
+                    .clamp(0.0, maxPosition),
+                onChangeStart: !session.seekable
+                    ? null
+                    : (value) {
+                        _hideTimer?.cancel();
+                        setState(() => _dragPosition = value);
+                      },
+                onChanged: !session.seekable
+                    ? null
+                    : (value) => setState(() => _dragPosition = value),
+                onChangeEnd: !session.seekable
+                    ? null
+                    : (value) {
+                        setState(() => _dragPosition = null);
+                        unawaited(session.seekTo(value.round()));
+                        _armHideTimer();
+                      },
+              ),
             ),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-            trackShape: _VideoSeekTrackShape(
-              chapterFractions: chapterFractions,
-            ),
-          ),
-          child: Slider(
-            key: const Key('video-seek-slider'),
-            padding: EdgeInsets.zero,
-            min: 0,
-            max: maxPosition,
-            value: position,
-            secondaryTrackValue: session.bufferedPositionMs.toDouble().clamp(
-              0.0,
-              maxPosition,
-            ),
-            onChangeStart: !session.seekable
-                ? null
-                : (value) {
-                    _hideTimer?.cancel();
-                    setState(() => _dragPosition = value);
-                  },
-            onChanged: !session.seekable
-                ? null
-                : (value) => setState(() => _dragPosition = value),
-            onChangeEnd: !session.seekable
-                ? null
-                : (value) {
-                    setState(() => _dragPosition = null);
-                    unawaited(session.seekTo(value.round()));
-                    _armHideTimer();
-                  },
-          ),
-        ),
+          );
+        },
       );
       final player = GestureDetector(
         onVerticalDragStart: _startVerticalDrag,
@@ -695,14 +692,26 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                           horizontal: 10,
                           vertical: 8,
                         ),
-                        child: Text(
-                          '${videoClock(position.round())} / $durationLabel',
-                          key: const Key('video-progress-time'),
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                          ),
+                        child: ListenableBuilder(
+                          listenable: session,
+                          builder: (context, _) {
+                            final position =
+                                _dragPosition?.round() ?? session.positionMs;
+                            final durationLabel = session.durationMs > 0
+                                ? videoClock(session.durationMs)
+                                : session.track.duration.isNotEmpty
+                                ? session.track.duration
+                                : '0:00';
+                            return Text(
+                              '${videoClock(position)} / $durationLabel',
+                              key: const Key('video-progress-time'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ),
@@ -1069,7 +1078,7 @@ class VideoPlaybackButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: session,
+    listenable: session.controlsChanges,
     builder: (context, _) => PlayerCircleButton(
       tooltip: compact
           ? (session.playing ? 'PiP 일시정지' : 'PiP 재생')
@@ -1245,7 +1254,7 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.session,
+    listenable: widget.session.controlsChanges,
     builder: (context, _) {
       final session = widget.session;
       final actual = _qualityLabel(session.actualQuality);

@@ -333,6 +333,7 @@ class ReplicaAudioServiceHandler extends BaseAudioHandler with SeekHandler {
 }
 
 class ReplicaPlaybackController {
+  bool _disposed = false;
   ReplicaPlaybackController({
     required this.downloadManager,
     required this.persistence,
@@ -442,11 +443,12 @@ class ReplicaPlaybackController {
     }
   }
 
-  void restorePersistedState() {
+  Future<void> restorePersistedState() async {
     if (_activeTrack != null) {
       return;
     }
-    final restored = persistence.load();
+    final restored = await persistence.load();
+    if (_disposed || _activeTrack != null) return;
     if (restored == null || restored.currentTrack == null) {
       return;
     }
@@ -1136,6 +1138,7 @@ class ReplicaPlaybackController {
   }
 
   Future<void> dispose() async {
+    _disposed = true;
     _prefetchTimer?.cancel();
     persistence.dispose();
     await _playingSub?.cancel();
