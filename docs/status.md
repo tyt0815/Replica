@@ -1,5 +1,17 @@
 # 개발 상태
 
+## 0.22.1 배포 결과
+
+- [v0.22.1](https://github.com/tyt0815/Replica/releases/tag/v0.22.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `e500806328d89392c395c359b69f010246b8ccc2`, 앱 버전은 `0.22.1+57`이다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.22.1.md` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 66개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.22.1-release.apk`(27,738,559바이트)와 `Replica-0.22.1-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `b02a902ccef3a393a7804459d29379dbaaf5d3dce5e88abbe1ac11dee7de98ba`로 일치했다.
+- 구현 요약:
+  - [channel_page.dart](apps/replica/lib/ui/channel_page.dart): 채널 Shorts 탭을 3열(넓은 화면 4~5열) 9:16 세로 썸네일 그리드(`SliverGrid`)로 표시하고 우상단 더보기(`...`) 버튼과 좌하단 조회수 오버레이를 추가했다. 일반 채널 영상 카드에도 더보기(`...`) 메뉴를 연결했다.
+  - [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 영상 항목 더보기 메뉴 첫 항목을 `음악 재생`으로, 음악 항목 더보기 메뉴 첫 항목을 `영상 재생`으로 전환했다.
+  - [v015_features_test.dart](apps/replica/test/v015_features_test.dart), [widget_test.dart](apps/replica/test/widget_test.dart): 채널 Shorts 3열 그리드·조회수·더보기 메뉴 테스트와 영상·음악 항목 더보기 메뉴 라벨 검사를 추가·갱신했다.
+- 미구현 항목: 홈 화면 Shorts 섹션은 `vendor/YMusicV4`의 `extractHomeFeed`가 `reelShelfRenderer`·`shortsLockupViewModel`을 건너뛰어 구현하지 않았다. 영상 메뉴의 `관심 없음`·`채널 관심 없음`은 `vendor/YMusicV4` 및 프로젝트 내 YouTube `feedback` API 구현이 없어 제외했다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 채널 Shorts 그리드 외형 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.22.0 배포 결과
 
 - [v0.22.0](https://github.com/tyt0815/Replica/releases/tag/v0.22.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `751e4fc9dc446b8e81a610cc7aa9c879086aca16`, 앱 버전은 `0.22.0+56`이다.
