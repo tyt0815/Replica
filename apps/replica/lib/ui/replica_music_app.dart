@@ -81,6 +81,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   MusicFeedPlaylist? _selectedMusicPlaylist;
   final _musicPlaylistFeed = _VideoFeed();
   int _thumbnailRadius = 10;
+  int _videoMinDetailHeight = 30;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -655,6 +656,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             'thumbnail_radius',
             10,
           ).clamp(0, 24);
+          _videoMinDetailHeight = _readIntSetting(
+            raw,
+            'video_min_detail_height',
+            30,
+          ).clamp(0, 300);
           _splitCenterGap = _readIntSetting(
             raw,
             'split_center_gap',
@@ -746,6 +752,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'mobile_video_quality': _mobileVideoQuality,
       'wifi_video_quality': _wifiVideoQuality,
       'thumbnail_radius': _thumbnailRadius,
+      'video_min_detail_height': _videoMinDetailHeight,
       'audio_format': _audioFormat,
       'playlist_auto_download': _autoDownloadByPlaylist.map(
         (id, mode) => MapEntry(id, mode.name),
@@ -2597,6 +2604,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           unawaited(_openPlaylistQueueIndex(index)),
       onTogglePlaylistRepeat: _toggleVideoPlaylistRepeat,
       onTogglePlaylistShuffle: _toggleVideoPlaylistShuffle,
+      minDetailHeight: _videoMinDetailHeight.toDouble(),
       onOpenChannel: (url, title, avatar) {
         if (allowSwipeDown) _minimizeVideoWindow();
         _openChannelPage(url, title, avatar, tabIndex: _tabIndex);
@@ -5626,6 +5634,31 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ),
   );
 
+  Widget _animateMediaDock(
+    BuildContext context, {
+    required Widget child,
+    required AnimationController controller,
+    required double height,
+    required bool aboveTabs,
+  }) => AnimatedBuilder(
+    animation: controller,
+    child: child,
+    builder: (context, child) {
+      final travel =
+          height +
+          (aboveTabs ? _dockHeight + 16 : 0) +
+          MediaQuery.viewPaddingOf(context).bottom +
+          24;
+      return IgnorePointer(
+        ignoring: controller.value > .05,
+        child: Transform.translate(
+          offset: Offset(0, travel * controller.value),
+          child: child,
+        ),
+      );
+    },
+  );
+
   Widget _buildMediaDock(
     BuildContext context, {
     bool split = false,
@@ -5708,14 +5741,20 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             );
           }
 
+          final bottomClearance =
+              (aboveTabs ? _dockHeight + 16 : 0) +
+              MediaQuery.viewPaddingOf(context).bottom +
+              24;
+          final musicDismissTravel = _dockHeight + bottomClearance;
           Widget musicDock = _animateDismissDock(
             controller: _musicDismissController,
-            travel: _dockHeight + 80,
+            travel: musicDismissTravel,
             child: RepaintBoundary(
               child: _buildMiniPlayerCard(
                 context,
                 compact: video != null,
                 split: split,
+                dismissTravel: musicDismissTravel,
                 onHorizontalDragStart: video == null ? null : onMediaDragStart,
                 onHorizontalDragUpdate: video == null
                     ? null
@@ -5727,9 +5766,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               ),
             ),
           );
+          if (!split) {
+            musicDock = _animateMediaDock(
+              context,
+              child: musicDock,
+              controller: _nowPlayingSheetController,
+              height: _dockHeight,
+              aboveTabs: aboveTabs,
+            );
+          }
           if (video == null) return musicDock;
 
-          final pipDismissTravel = (pipWidth * 9 / 16) + 80;
+          final pipDismissTravel = (pipWidth * 9 / 16) + bottomClearance;
           final pipSurface = (showVideoWindow || forceMirrorSurface)
               ? InlineVideoMirror(
                   session: video,
@@ -5787,34 +5835,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   }
                 },
                 onDragOpenUpdate: (dy) {
-                  if (dy < 0 && !split) {
+                  if (dy <= 0) {
                     _pipDismissController.value = 0.0;
-                    final h = MediaQuery.sizeOf(context).height;
-                    if (h > 0) {
-                      _videoSheetController.value = (-dy / h).clamp(0.0, 1.0);
-                    }
-                  } else if (dy >= 0) {
-                    _pipDismissController.value = 0.0;
-                    if (!split && !_videoExpanded) {
-                      _videoSheetController.value = 0.0;
-                    }
-                    _pipDismissController.value = (dy / pipDismissTravel).clamp(
-                      0.0,
-                      1.0,
-                    );
+                    return;
                   }
+                  _pipDismissController.value = (dy / pipDismissTravel).clamp(
+                    0.0,
+                    1.0,
+                  );
                 },
                 onDragOpenEnd: (distance, velocity) {
-                  _pipDismissController.value = 0.0;
-                  if (!split && _videoSheetController.value > 0.0) {
-                    if (distance <= -30 ||
-                        _videoSheetController.value > 0.06 ||
-                        velocity < -220) {
-                      _openVideoWindow();
-                    } else {
-                      _minimizeVideoWindow();
-                    }
-                  } else if (_pipDismissController.value >= 0.35 ||
+                  if (_pipDismissController.value >= 0.35 ||
                       distance >= 48 ||
                       velocity >= 320) {
                     unawaited(
@@ -5843,6 +5874,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               ),
             ),
           );
+          if (!split) {
+            pip = _animateMediaDock(
+              context,
+              child: pip,
+              controller: _videoSheetController,
+              height: pipWidth * 9 / 16,
+              aboveTabs: aboveTabs,
+            );
+          }
           if (!music) {
             return Align(
               alignment: Alignment.bottomRight,
@@ -5867,6 +5907,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 )!;
                 return Stack(
                   key: const Key('paired-media-dock'),
+                  clipBehavior: Clip.none,
                   children: [
                     Positioned(
                       key: const Key('paired-music-position'),
@@ -7033,6 +7074,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         min: 0,
         max: 24,
       ),
+      (
+        id: 'video_min_detail_height',
+        title: '영상창 하단 상세 최소 높이',
+        value: _videoMinDetailHeight,
+        min: 0,
+        max: 300,
+      ),
       if (_hasFoldableGapSetting(context))
         (
           id: 'split_center_gap',
@@ -7094,6 +7142,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 setState(() {
                   if (row.id == 'thumbnail_radius') {
                     _thumbnailRadius = value;
+                  } else if (row.id == 'video_min_detail_height') {
+                    _videoMinDetailHeight = value;
                   } else if (row.id == 'split_center_gap') {
                     _splitCenterGap = value;
                   } else {
@@ -9915,6 +9965,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     BuildContext context, {
     required bool compact,
     required bool split,
+    double? dismissTravel,
     ValueChanged<double>? onSwipe,
     VoidCallback? onHorizontalDragStart,
     ValueChanged<double>? onHorizontalDragUpdate,
@@ -9945,48 +9996,25 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
     void open() => _openNowPlayingSheet(split: split);
 
-    final musicDismissTravel = _dockHeight + 80;
+    final musicDismissTravel = dismissTravel ?? (_dockHeight + 80);
     final dock = _VerticalSwipeArea(
       onSwipe: null,
       onDragUpdate: track == null
           ? null
           : (dy) {
-              if (dy < 0 && !split) {
+              if (dy <= 0) {
                 _musicDismissController.value = 0.0;
-                final h = MediaQuery.sizeOf(context).height;
-                if (h > 0) {
-                  _nowPlayingSheetController.value = (-dy / h).clamp(0.0, 1.0);
-                }
-              } else if (dy >= 0) {
-                _musicDismissController.value = 0.0;
-                if (!split && !_isNowPlayingOpen) {
-                  _nowPlayingSheetController.value = 0.0;
-                }
-                _musicDismissController.value = (dy / musicDismissTravel).clamp(
-                  0.0,
-                  1.0,
-                );
+                return;
               }
+              _musicDismissController.value = (dy / musicDismissTravel).clamp(
+                0.0,
+                1.0,
+              );
             },
       onDragEnd: track == null
           ? null
           : (distance, velocity) {
-              _musicDismissController.value = 0.0;
-              if (!split && _nowPlayingSheetController.value > 0.0) {
-                if (distance <= -30 ||
-                    _nowPlayingSheetController.value > 0.06 ||
-                    velocity < -220) {
-                  open();
-                } else {
-                  unawaited(
-                    _nowPlayingSheetController.animateTo(
-                      0.0,
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOutCubic,
-                    ),
-                  );
-                }
-              } else if (_musicDismissController.value >= 0.35 ||
+              if (_musicDismissController.value >= 0.35 ||
                   distance >= 48 ||
                   velocity >= 320) {
                 unawaited(

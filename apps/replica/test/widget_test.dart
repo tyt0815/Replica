@@ -1935,6 +1935,10 @@ void main() {
         800,
       );
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('now-playing-sheet')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('mini-player')));
+      await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('now-playing-sheet')), findsOneWidget);
       expect(
@@ -2544,7 +2548,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 80));
       expectFixedNavigation();
       expect(tester.getRect(music), musicRect);
-      expect(tester.getRect(pip), pipRect);
+      expect(tester.getRect(pip).top, greaterThan(pipRect.top));
       await tester.pumpAndSettle();
       final closingVideo = await tester.startGesture(tester.getCenter(zone));
       await closingVideo.moveBy(const Offset(0, 30));
@@ -2552,7 +2556,7 @@ void main() {
       await tester.pump();
       expectFixedNavigation();
       expect(tester.getRect(music), musicRect);
-      expect(tester.getRect(pip), pipRect);
+      expect(tester.getRect(pip).top, greaterThan(pipRect.top));
       await closingVideo.up();
       await tester.pumpAndSettle();
       expect(tester.getRect(pip), pipRect);
@@ -2566,12 +2570,21 @@ void main() {
       expect(tester.getRect(music), musicRect);
       await openingMusic.up();
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('now-playing-sheet')), findsNothing);
+
+      await tester.tapAt(tester.getTopLeft(music) + const Offset(12, 12));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expectFixedNavigation();
+      expect(tester.getRect(pip), pipRect);
+      expect(tester.getRect(music).top, greaterThan(musicRect.top));
+      await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
       expectFixedNavigation();
       expect(tester.getRect(pip), pipRect);
-      expect(tester.getRect(music), musicRect);
+      expect(tester.getRect(music).top, greaterThan(musicRect.top));
       await tester.pumpAndSettle();
       expect(tester.getRect(music), musicRect);
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
@@ -2594,6 +2607,12 @@ void main() {
       );
 
       await tester.drag(music, const Offset(0, -70));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('fullscreen-now-playing-overlay')),
+        findsNothing,
+      );
+      await tester.tapAt(tester.getTopLeft(music) + const Offset(12, 12));
       await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('fullscreen-now-playing-overlay')),

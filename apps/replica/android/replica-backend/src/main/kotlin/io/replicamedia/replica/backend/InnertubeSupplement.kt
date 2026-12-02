@@ -505,7 +505,7 @@ class InnertubeSupplement(
         if (id.isBlank() || title.isBlank()) return null
         val artist = readText(v["ownerText"] ?: v["shortBylineText"] ?: v["longBylineText"])
             .ifBlank { "YouTube" }
-        val duration = readText(v["lengthText"])
+        var duration = readText(v["lengthText"])
         val thumb = extractBestThumbUrl(v["thumbnail"]?.asObj()?.get("thumbnails"))
         val channelBrowseId = (v["ownerText"] ?: v["longBylineText"] ?: v["shortBylineText"])
             ?.asObj()?.get("runs")?.asArr()?.firstOrNull()?.asObj()
@@ -529,8 +529,18 @@ class InnertubeSupplement(
         }
         for (overlay in v["thumbnailOverlays"]?.asArr().orEmpty()) {
             val ov = overlay.asObj() ?: continue
-            val timeStyle = ov["thumbnailOverlayTimeStatusRenderer"]?.asObj()?.get("style")?.asStr()
-            if (timeStyle == "LIVE") isLive = true
+            val timeOverlay = ov["thumbnailOverlayTimeStatusRenderer"]?.asObj()
+            if (timeOverlay != null) {
+                val timeStyle = timeOverlay["style"]?.asStr().orEmpty()
+                if (timeStyle == "LIVE") {
+                    isLive = true
+                } else if (duration.isBlank()) {
+                    val overlayText = readText(timeOverlay["text"]).trim()
+                    if (CLOCK_DURATION_REGEX.matches(overlayText)) {
+                        duration = overlayText
+                    }
+                }
+            }
             ov["thumbnailOverlayResumePlaybackRenderer"]?.asObj()
                 ?.get("percentDurationWatched")?.jsonPrimitive?.content?.toIntOrNull()
                 ?.let { watchedPercent = it }
@@ -577,24 +587,28 @@ class InnertubeSupplement(
         val artist = rowTexts.firstOrNull().orEmpty().ifBlank { "YouTube" }
         val line2 = rowTexts.drop(1).joinToString(" · ")
 
-        val thumbVm = lv["contentImage"]?.asObj()?.get("thumbnailViewModel")?.asObj()
+        val contentImage = lv["contentImage"]
+        val thumbVm = contentImage?.asObj()?.get("thumbnailViewModel")?.asObj()
+            ?: contentImage?.let { findFirstObject(it, "thumbnailViewModel") }
         val thumb = extractBestThumbUrl(thumbVm?.get("image")?.asObj()?.get("sources"))
         var duration = ""
         var isLive = false
-        for (overlay in thumbVm?.get("overlays")?.asArr().orEmpty()) {
-            val badges = overlay.asObj()
-                ?.get("thumbnailOverlayBadgeViewModel")?.asObj()
-                ?.get("thumbnailBadges")?.asArr().orEmpty()
-            for (b in badges) {
-                val bvm = b.asObj()?.get("thumbnailBadgeViewModel")?.asObj() ?: continue
+        var watchedPercent: Int? = null
+        if (contentImage != null) {
+            val badgeVms = mutableListOf<JsonObject>()
+            collectObjectsByKey(contentImage, "thumbnailBadgeViewModel", badgeVms)
+            for (bvm in badgeVms) {
                 val style = bvm["badgeStyle"]?.asStr().orEmpty()
-                val text = bvm["text"]?.asStr().orEmpty()
-                if (style.contains("LIVE")) {
+                val text = bvm["text"]?.asStr()?.trim().orEmpty()
+                if (style.contains("LIVE", ignoreCase = true)) {
                     isLive = true
-                } else if (duration.isBlank() && text.isNotBlank()) {
+                } else if (duration.isBlank() && CLOCK_DURATION_REGEX.matches(text)) {
                     duration = text
                 }
             }
+            findFirstObject(contentImage, "thumbnailOverlayProgressBarViewModel")
+                ?.get("startPercent")?.jsonPrimitive?.content?.toIntOrNull()
+                ?.let { watchedPercent = it }
         }
         val avatarVm = metaVm?.get("image")?.asObj()?.get("decoratedAvatarViewModel")?.asObj()
         val channelAvatar = extractBestThumbUrl(
@@ -618,6 +632,7 @@ class InnertubeSupplement(
             put("thumbnail", thumb)
             if (isLive) put("is_live", true)
             if (line2.isNotBlank()) put("line2", line2)
+            watchedPercent?.let { put("watched_percent", it) }
             channelUrl?.let { put("channel_url", it) }
             if (channelAvatar.isNotBlank()) put("channel_avatar", channelAvatar)
             notInterested?.let { put("not_interested_token", it) }
@@ -759,5 +774,6 @@ class InnertubeSupplement(
     companion object {
         const val DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+        private val CLOCK_DURATION_REGEX = Regex("^\\d+(:\\d{1,2}){1,2}$")
     }
 }
