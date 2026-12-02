@@ -6813,6 +6813,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         trailing: Builder(
           builder: (context) => IconButton(
             tooltip: '재생목록 메뉴',
+            color: Theme.of(context).colorScheme.onSurface,
             icon: const Icon(Icons.more_vert),
             onPressed: () => unawaited(
               _openPlaylistCardMenu(

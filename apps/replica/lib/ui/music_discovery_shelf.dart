@@ -258,16 +258,16 @@ class MusicDiscoveryShelf extends StatelessWidget {
                                   customBorder: const CircleBorder(),
                                   onTap: () =>
                                       onPlaylistMenu!(anchorContext, entry),
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(
-                                      left: 2,
-                                      top: 1,
-                                      bottom: 4,
-                                    ),
-                                    child: Icon(
-                                      Icons.more_vert,
-                                      size: 18,
-                                      color: theme.colorScheme.onSurfaceVariant,
+                                  child: SizedBox(
+                                    width: 36,
+                                    height: 36,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 8),
+                                      child: Icon(
+                                        Icons.more_vert,
+                                        size: 22,
+                                        color: theme.colorScheme.onSurface,
+                                      ),
                                     ),
                                   ),
                                 ),

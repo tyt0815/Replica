@@ -1,5 +1,13 @@
 # 개발 상태
 
+## Android 0.23.2 후속: 추천·일반 재생목록 세로 `...` 크기·색상 통일
+
+- 아직 `0.23.3` 배포 전이며 `pubspec.yaml` 버전은 `0.23.2+65` 상태다.
+- [music_discovery_shelf.dart](../apps/replica/lib/ui/music_discovery_shelf.dart): 추천 음악 재생목록 카드 세로 `...` 아이콘을 음악 재생목록 카드와 동일한 크기(`size: 22`, `36×36`, `left: 8`) 및 색상(`colorScheme.onSurface`)으로 맞췄다.
+- [channel_page.dart](../apps/replica/lib/ui/channel_page.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 내 페이지·채널 일반 재생목록 카드의 `IconButton`에 `color: colorScheme.onSurface`를 지정해 다크 모드에서도 연하게 보이지 않도록 통일했다.
+- 검증: `./scripts/check-android.ps1` 종료 코드 0으로 포맷(60개 파일, 0 변경)·정적 분석(이슈 없음)·Flutter 테스트 99개·Release 빌드(`dist/Replica-0.23.2-release.apk`, 26.5MB)·서명·패키지 검사를 통과했다.
+- 미검증: 연결된 실기기가 없어 Fold8 실기기의 다크 모드 카드 외형은 미검증이다.
+
 ## 0.23.2 배포 결과
 
 - [v0.23.2](https://github.com/tyt0815/Replica/releases/tag/v0.23.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `a038a45128d5c093ca70d2e196c5229e8c197b8b`, 앱 버전은 `0.23.2+65`이다.
