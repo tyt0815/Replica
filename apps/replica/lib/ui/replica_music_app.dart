@@ -23,6 +23,7 @@ import 'account_playlist_card.dart';
 import 'channel_page.dart';
 import 'music_discovery_shelf.dart';
 import 'replica_back_button.dart';
+import 'replica_button_surface.dart';
 
 enum _SettingsSection { appInfo, display, quality, storage, advanced }
 
@@ -5551,31 +5552,27 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  Color _dockForeground(ThemeData theme) => theme.brightness == Brightness.dark
-      ? Colors.white.withValues(alpha: 0.9)
-      : theme.colorScheme.onSurface;
+  Color get _dockForeground => Colors.black87;
 
   Widget _buildDockShell({
     required Key key,
     required Widget circle,
     required Widget capsule,
-  }) => BackdropGroup(
-    child: SizedBox(
-      key: key,
-      height: _dockHeight,
-      child: Row(
-        children: [
-          circle,
-          const SizedBox(width: 10),
-          Expanded(
-            child: _FloatingDockCapsule(
-              height: _dockHeight,
-              padding: const EdgeInsets.all(4),
-              child: capsule,
-            ),
+  }) => SizedBox(
+    key: key,
+    height: _dockHeight,
+    child: Row(
+      children: [
+        circle,
+        const SizedBox(width: 10),
+        Expanded(
+          child: _FloatingDockCapsule(
+            height: _dockHeight,
+            padding: const EdgeInsets.all(4),
+            child: capsule,
           ),
-        ],
-      ),
+        ),
+      ],
     ),
   );
 
@@ -5586,12 +5583,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ValueChanged<double>? onHorizontalDragUpdate,
     void Function(double distance, double velocity)? onHorizontalDragEnd,
   }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final activePillColor = isDark
-        ? Colors.white.withValues(alpha: 0.14)
-        : Colors.black.withValues(alpha: 0.07);
-    final inactiveColor = _dockForeground(theme);
+    final activePillColor = Colors.black.withValues(alpha: 0.07);
+    final inactiveColor = _dockForeground;
     final myPageSelected = _tabIndex == 0;
 
     final dock = _buildDockShell(
@@ -8384,8 +8377,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _selectedEditingTracks.isNotEmpty && !_isSavingPlaylistEdit;
     final canSelectAll = _editingTracks.isNotEmpty && !_isSavingPlaylistEdit;
     final allSelected = _allEditingTracksSelected;
-    final theme = Theme.of(context);
-    final activeColor = _dockForeground(theme);
+    final theme = buildReplicaLightTheme();
+    final activeColor = _dockForeground;
     final disabledColor = theme.colorScheme.onSurfaceVariant.withValues(
       alpha: 0.4,
     );
@@ -8408,7 +8401,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   : Icons.radio_button_unchecked_rounded,
               label: '전체',
               color: allSelected
-                  ? Colors.white
+                  ? replicaAccentColor
                   : (canSelectAll ? activeColor : disabledColor),
               selected: allSelected,
               onTap: canSelectAll ? _toggleAllEditingTracks : null,
@@ -9040,7 +9033,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     void Function(double distance, double velocity)? onHorizontalDragEnd,
   }) {
     final track = _hasMusicDock ? _activeTrack : null;
-    final theme = Theme.of(context);
+    final theme = buildReplicaLightTheme();
     final iconColor = theme.colorScheme.onSurface;
     final disabledColor = theme.colorScheme.onSurfaceVariant.withValues(
       alpha: 0.35,
@@ -9417,8 +9410,8 @@ class _VideoPictureInPictureState extends State<_VideoPictureInPicture> {
                     tooltip: 'PiP 닫기',
                     onPressed: widget.onClose,
                     style: IconButton.styleFrom(
-                      backgroundColor: Colors.black.withValues(alpha: .27),
-                      foregroundColor: Colors.white,
+                      backgroundColor: Colors.white,
+                      foregroundColor: Colors.black87,
                       minimumSize: const Size.square(32),
                       padding: EdgeInsets.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -9595,66 +9588,22 @@ class _DockCircleSurface extends StatelessWidget {
     required this.child,
     this.accentActive = false,
   });
-
   final double size;
   final Widget child;
   final bool accentActive;
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.11),
-            blurRadius: 16,
-            spreadRadius: -2,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: ClipOval(
-        child: BackdropFilter.grouped(
-          filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-          child: Container(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: accentActive
-                  ? LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        replicaAccentColor.withValues(alpha: 0.96),
-                        replicaAccentColor.withValues(alpha: 0.88),
-                      ],
-                    )
-                  : LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: isDark
-                          ? const [Color(0xBA26262C), Color(0xAD18181D)]
-                          : const [Color(0xC9FFFFFF), Color(0xB3F4F4F8)],
-                    ),
-              border: Border.all(
-                color: accentActive
-                    ? replicaAccentColor
-                    : (isDark
-                          ? Colors.white.withValues(alpha: 0.18)
-                          : Colors.black.withValues(alpha: 0.08)),
-                width: 0.9,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: child,
-          ),
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: ReplicaButtonSurface(
+      shape: CircleBorder(
+        side: BorderSide(
+          color: accentActive ? replicaAccentColor : const Color(0x14000000),
         ),
       ),
-    );
-  }
+      child: child,
+    ),
+  );
 }
 
 class _DockCircleButton extends StatelessWidget {
@@ -9677,7 +9626,6 @@ class _DockCircleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final button = _DockCircleSurface(
       size: size,
       child: Material(
@@ -9693,7 +9641,7 @@ class _DockCircleButton extends StatelessWidget {
               icon,
               size: iconSize,
               color: onPressed == null
-                  ? theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4)
+                  ? Colors.black38
                   : (iconColor ?? replicaAccentColor),
             ),
           ),
@@ -9714,57 +9662,17 @@ class _FloatingDockCapsule extends StatelessWidget {
     required this.child,
     this.padding = EdgeInsets.zero,
   });
-
   final double height;
   final Widget child;
   final EdgeInsetsGeometry padding;
 
   @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final radius = BorderRadius.circular(999);
-
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        borderRadius: radius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.38 : 0.11),
-            blurRadius: 20,
-            spreadRadius: -2,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter.grouped(
-          filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: isDark
-                    ? const [Color(0xBA26262C), Color(0xAD18181D)]
-                    : const [Color(0xC9FFFFFF), Color(0xB3F4F4F8)],
-              ),
-              border: Border.all(
-                color: isDark
-                    ? Colors.white.withValues(alpha: 0.18)
-                    : Colors.black.withValues(alpha: 0.08),
-                width: 0.9,
-              ),
-            ),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SizedBox(
+    height: height,
+    child: ReplicaButtonSurface(
+      child: Padding(padding: padding, child: child),
+    ),
+  );
 }
 
 int _readIntSetting(Map<String, dynamic> json, String key, int fallback) {

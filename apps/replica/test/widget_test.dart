@@ -2332,22 +2332,26 @@ void main() {
       expect(find.byKey(const Key('mini-player-next')), findsOneWidget);
       expect(find.byKey(const Key('mini-player-previous')), findsOneWidget);
 
-      final pipPlayback = tester.widget<PlayerCircleButton>(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is PlayerCircleButton && widget.tooltip == 'PiP 재생',
-        ),
+      final pipPlayback = find.byWidgetPredicate(
+        (widget) => widget is PlayerCircleButton && widget.tooltip == 'PiP 재생',
       );
-      expect(pipPlayback.mediaOpacity, .205);
+      expect(
+        tester
+            .widget<Material>(
+              find
+                  .descendant(of: pipPlayback, matching: find.byType(Material))
+                  .first,
+            )
+            .color,
+        Colors.white,
+      );
+      expect(find.byType(BackdropFilter), findsNothing);
       final pipCloseButton = tester.widget<IconButton>(
         find.byWidgetPredicate(
           (widget) => widget is IconButton && widget.tooltip == 'PiP 닫기',
         ),
       );
-      expect(
-        pipCloseButton.style!.backgroundColor!.resolve({})!.a,
-        closeTo(.27, .005),
-      );
+      expect(pipCloseButton.style!.backgroundColor!.resolve({}), Colors.white);
       final navigation = find.byKey(const Key('bottom-nav-bar'));
       final profile = find.byKey(const Key('dock-my-page-button'));
       final navigationRect = tester.getRect(navigation);

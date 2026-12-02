@@ -1078,8 +1078,6 @@ class VideoPlaybackButton extends StatelessWidget {
           ? (session.playing ? 'PiP 일시정지' : 'PiP 재생')
           : (session.playing ? '영상 일시정지' : '영상 재생'),
       onTap: () => unawaited(session.togglePlayback()),
-      onMedia: true,
-      mediaOpacity: compact ? .205 : .41,
       showBorder: false,
       size: compact ? 32 : 64,
       iconSize: compact ? 19 : 42,
