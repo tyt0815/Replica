@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.21.1 배포 결과
+
+- [v0.21.1](https://github.com/tyt0815/Replica/releases/tag/v0.21.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `2d0e86c0e6531eb06a7a3a345e3f902a6c3dc29e`, 앱 버전은 `0.21.1+54`다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.21.1.md` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 64개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.21.1-release.apk`(27,764,555바이트)와 `Replica-0.21.1-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `e359023c066ca03970b70ccf11cfb1cdc99d322c7cf841d01be419a9339ac274`로 일치했다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 다이얼로그 표시 중 외부 PiP 진입, 인앱 PiP 핀치 시 음악 독 고정 및 앱 내 업데이트 설치는 미검증이다.
+
 ## Android 0.21.1 외부 PiP 다이얼로그 차단·인앱 PiP 최소 기본 크기·음악 독 고정
 
 - [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart):
