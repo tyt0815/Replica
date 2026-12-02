@@ -1,5 +1,14 @@
 # 개발 상태
 
+## 0.24.2 배포 결과
+
+- [v0.24.2](https://github.com/tyt0815/Replica/releases/tag/v0.24.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `cb978b1`, 앱 버전은 `0.24.2+69`이다.
+- `0.24.0`~`0.24.1`에서 추가한 음악 즉시 스트리밍·공용 `MediaCache`/`LocalMediaProxy` 경로를 제거하고 기존 다운로드 후 로컬 파일 재생 구조로 복원했다.
+- [replica_theme.dart](../apps/replica/lib/theme/replica_theme.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart), [channel_page.dart](../apps/replica/lib/ui/channel_page.dart): 다크 테마 기본 `FilledButton`(다이얼로그 저장·확인·만들기 등) 배경을 `#27272A` + `#3F3F46` 테두리로 변경하고, 영상 재생목록 `'모두 재생'` 버튼과 채널 `'구독'` 버튼이 다크 모드에서 하얗게 보이던 문제를 수정했다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.24.2.md` 종료 코드 0으로 포맷(60개 파일)·정적 분석·Flutter 테스트 99개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.24.2-release.apk`(27,796,011바이트)와 `Replica-0.24.2-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `34fff7fe984ffe2b21de070fddc3f69ded9cd13f775630a6a2d2975b11ee3962`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 다크 모드 버튼 외형 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.24.1 배포 결과
 
 - [v0.24.1](https://github.com/tyt0815/Replica/releases/tag/v0.24.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `8072d1086e9630dc4dc77a72adb63cf50f2d05ab`, 앱 버전은 `0.24.1+68`이다.
