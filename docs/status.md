@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.22.5 배포 결과
+
+- [v0.22.5](https://github.com/tyt0815/Replica/releases/tag/v0.22.5)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `0949970e29579f9681ca42abda04656e5e25d58e`, 앱 버전은 `0.22.5+61`이다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.22.5.md` 종료 코드 0으로 포맷·정적 분석·Flutter 테스트 96개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.22.5-release.apk`(27,807,859바이트)와 `Replica-0.22.5-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `326211b5fab23005525eb10ca9fbb12531ab2f0b6fbe7cad89603dcdeec70c97`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 실제 접기·펼치기, 실계정 대규모 재생목록, 실기기 Profile 수치 비교 및 앱 내 업데이트 설치는 미검증이다.
+
 ## Android 0.22.5 다운로드·저장소 구조 정리와 쇼츠 재생 경로 통합
 
 - 버전은 `0.22.5+61`이다. GitHub Release 게시 없이 Release APK를 생성했다. `vendor/YMusicV4`의 고정 커밋과 재생·서명 해독·SABR·FFmpeg 구현은 유지했다.
