@@ -1,5 +1,13 @@
 # 개발 상태
 
+## 0.24.1 배포 결과
+
+- [v0.24.1](https://github.com/tyt0815/Replica/releases/tag/v0.24.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `8072d1086e9630dc4dc77a72adb63cf50f2d05ab`, 앱 버전은 `0.24.1+68`이다.
+- [MainActivity.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt), [YMusicPlayerBridge.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/YMusicPlayerBridge.kt): `LocalMediaProxy(serveSabrHits = false)`로 오디오 전용 전환 시 캐시 히트 멈춤을 해결하고, `loadStream` 로드 직전 `stop()` 호출·`playWhenReady = true`·초기화/로드 12초 타임아웃·에러 시 자동 `resetStreamPlayer()` 복구·앱 시작 시 `warmUpStream()` 예열을 적용했다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.24.1.md` 종료 코드 0으로 포맷(61개 파일)·정적 분석·Flutter 테스트 101개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.24.1-release.apk`(27,867,183바이트)와 `Replica-0.24.1-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `7eb3e10daced4a5d0e777368ece9c216de929e171d58a48767124ef9d50af8eb`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 스트리밍+다운로드 병행 동작 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.24.0 배포 결과
 
 - [v0.24.0](https://github.com/tyt0815/Replica/releases/tag/v0.24.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `156b6b1ea0b473939889f63c9e6dcbf9e106200d`, 앱 버전은 `0.24.0+67`이다.
