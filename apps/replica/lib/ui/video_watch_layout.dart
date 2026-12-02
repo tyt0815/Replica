@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -91,6 +92,7 @@ class VideoWatchPane extends StatefulWidget {
     required this.onSubscribe,
     this.onOpenChannel,
     this.allowSwipeDown = true,
+    this.sheetProgress,
     this.onDragMinimizeStart,
     this.onDragMinimizeUpdate,
     this.onDragMinimizeEnd,
@@ -102,6 +104,7 @@ class VideoWatchPane extends StatefulWidget {
   final ValueChanged<String> onRate;
   final void Function(String url, String title, String? avatar)? onOpenChannel;
   final bool allowSwipeDown;
+  final ValueListenable<double>? sheetProgress;
   final VoidCallback? onDragMinimizeStart;
   final ValueChanged<double>? onDragMinimizeUpdate;
   final ValueChanged<double>? onDragMinimizeEnd;
@@ -115,10 +118,15 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
   VideoWatchPanel? _renderedPanel;
   late final AnimationController _panelController;
   final ScrollController _panelScrollController = ScrollController();
+  final ScrollController _overviewScrollController = ScrollController();
   bool _canDragSheet = false;
   bool _draggingSheet = false;
   Offset? _dragStartPos;
   VelocityTracker? _dragVelocity;
+  bool _canDragMinimizeOverview = false;
+  bool _draggingMinimizeOverview = false;
+  Offset? _overviewDragStartPos;
+  VelocityTracker? _overviewDragVelocity;
 
   @override
   void initState() {
@@ -241,6 +249,69 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
     }
   }
 
+  void _onOverviewPointerDown(PointerDownEvent event) {
+    _draggingMinimizeOverview = false;
+    _overviewDragStartPos = event.position;
+    final atTop =
+        !_overviewScrollController.hasClients ||
+        _overviewScrollController.offset <= 0.5;
+    _canDragMinimizeOverview =
+        widget.allowSwipeDown &&
+        _panel == null &&
+        _renderedPanel == null &&
+        atTop;
+    _overviewDragVelocity = VelocityTracker.withKind(event.kind);
+    _overviewDragVelocity?.addPosition(event.timeStamp, event.position);
+  }
+
+  void _onOverviewPointerMove(PointerMoveEvent event) {
+    if (!_canDragMinimizeOverview) return;
+    _overviewDragVelocity?.addPosition(event.timeStamp, event.position);
+    final start = _overviewDragStartPos;
+    if (start == null) return;
+    final totalDx = event.position.dx - start.dx;
+    final totalDy = event.position.dy - start.dy;
+    if (!_draggingMinimizeOverview) {
+      final atTop =
+          !_overviewScrollController.hasClients ||
+          _overviewScrollController.offset <= 0.5;
+      if (totalDy > 8 && totalDy.abs() > totalDx.abs() * 1.15 && atTop) {
+        _draggingMinimizeOverview = true;
+        widget.onDragMinimizeStart?.call();
+      } else if (totalDy < -8 || !atTop) {
+        _canDragMinimizeOverview = false;
+        return;
+      } else {
+        return;
+      }
+    }
+    if (totalDy > 0) {
+      widget.onDragMinimizeUpdate?.call(totalDy);
+    } else {
+      widget.onDragMinimizeUpdate?.call(0.0);
+    }
+  }
+
+  void _onOverviewPointerEnd() {
+    if (!_draggingMinimizeOverview) {
+      _canDragMinimizeOverview = false;
+      _overviewDragStartPos = null;
+      _overviewDragVelocity = null;
+      return;
+    }
+    final velocityY =
+        _overviewDragVelocity?.getVelocity().pixelsPerSecond.dy ?? 0.0;
+    _draggingMinimizeOverview = false;
+    _canDragMinimizeOverview = false;
+    _overviewDragStartPos = null;
+    _overviewDragVelocity = null;
+    if (widget.onDragMinimizeEnd != null) {
+      widget.onDragMinimizeEnd!(velocityY);
+    } else if (velocityY > 280) {
+      widget.onMinimize();
+    }
+  }
+
   @override
   void dispose() {
     if (widget.session.dismissPanel == _closePanel) {
@@ -249,6 +320,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
     _panelController.removeStatusListener(_onPanelAnimationStatus);
     _panelController.dispose();
     _panelScrollController.dispose();
+    _overviewScrollController.dispose();
     super.dispose();
   }
 
@@ -281,11 +353,30 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
     ),
   };
 
+  Widget _buildStatusBarBackdrop(double topInset, Color color) {
+    final progress = widget.sheetProgress;
+    if (progress == null) {
+      return ColoredBox(
+        color: color,
+        child: SizedBox(height: topInset, width: double.infinity),
+      );
+    }
+    return ValueListenableBuilder<double>(
+      valueListenable: progress,
+      builder: (context, value, _) => ColoredBox(
+        key: const Key('video-status-bar-backdrop'),
+        color: value >= 0.999 ? color : Colors.transparent,
+        child: SizedBox(height: topInset, width: double.infinity),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
+    final scaffoldColor = Theme.of(context).scaffoldBackgroundColor;
     return Material(
-      color: Theme.of(context).scaffoldBackgroundColor,
+      color: Colors.transparent,
       child: LayoutBuilder(
         builder: (context, constraints) {
           final keyboard = MediaQuery.viewInsetsOf(context).bottom.clamp(
@@ -301,41 +392,52 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
             0.0,
             available * maxPlayerRatio,
           );
-          final overview = RepaintBoundary(child: _buildOverview(context));
+          final overview = Listener(
+            onPointerDown: _onOverviewPointerDown,
+            onPointerMove: _onOverviewPointerMove,
+            onPointerUp: (_) => _onOverviewPointerEnd(),
+            onPointerCancel: (_) => _onOverviewPointerEnd(),
+            child: RepaintBoundary(child: _buildOverview(context)),
+          );
           final sideBySide =
               _renderedPanel != null &&
               constraints.maxWidth >= 600 &&
               available < 420;
-          final lowerArea = LayoutBuilder(
-            builder: (context, areaConstraints) => Stack(
-              fit: StackFit.expand,
-              children: [
-                overview,
-                if (_renderedPanel case final activePanel?)
-                  AnimatedBuilder(
-                    animation: _panelController,
-                    builder: (context, child) {
-                      final offsetY = (1.0 - _panelController.value).clamp(
-                        0.0,
-                        1.0,
-                      );
-                      return FractionalTranslation(
-                        translation: Offset(0, offsetY),
-                        child: child,
-                      );
-                    },
-                    child: Listener(
-                      onPointerDown: _onSheetPointerDown,
-                      onPointerMove: (event) =>
-                          _onSheetPointerMove(event, areaConstraints.maxHeight),
-                      onPointerUp: (_) => _onSheetPointerEnd(),
-                      onPointerCancel: (_) => _onSheetPointerEnd(),
-                      child: RepaintBoundary(
-                        child: _buildActivePanel(activePanel),
+          final lowerArea = ColoredBox(
+            color: scaffoldColor,
+            child: LayoutBuilder(
+              builder: (context, areaConstraints) => Stack(
+                fit: StackFit.expand,
+                children: [
+                  overview,
+                  if (_renderedPanel case final activePanel?)
+                    AnimatedBuilder(
+                      animation: _panelController,
+                      builder: (context, child) {
+                        final offsetY = (1.0 - _panelController.value).clamp(
+                          0.0,
+                          1.0,
+                        );
+                        return FractionalTranslation(
+                          translation: Offset(0, offsetY),
+                          child: child,
+                        );
+                      },
+                      child: Listener(
+                        onPointerDown: _onSheetPointerDown,
+                        onPointerMove: (event) => _onSheetPointerMove(
+                          event,
+                          areaConstraints.maxHeight,
+                        ),
+                        onPointerUp: (_) => _onSheetPointerEnd(),
+                        onPointerCancel: (_) => _onSheetPointerEnd(),
+                        child: RepaintBoundary(
+                          child: _buildActivePanel(activePanel),
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           );
           return Padding(
@@ -359,33 +461,33 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                   ? Column(
                       children: [
                         if (topInset > 0)
-                          ColoredBox(
-                            color: Colors.black,
-                            child: SizedBox(
-                              height: topInset,
-                              width: double.infinity,
-                            ),
-                          ),
+                          _buildStatusBarBackdrop(topInset, scaffoldColor),
                         Expanded(
-                          child: Row(
-                            key: const Key('video-panel-side-by-side'),
-                            children: [
-                              Expanded(
-                                flex: 5,
-                                child: Stack(
-                                  children: [
-                                    Positioned.fill(bottom: 15, child: player),
-                                    Positioned(
-                                      left: 0,
-                                      right: 0,
-                                      bottom: 0,
-                                      child: seekBar,
-                                    ),
-                                  ],
+                          child: ColoredBox(
+                            color: scaffoldColor,
+                            child: Row(
+                              key: const Key('video-panel-side-by-side'),
+                              children: [
+                                Expanded(
+                                  flex: 5,
+                                  child: Stack(
+                                    children: [
+                                      Positioned.fill(
+                                        bottom: 15,
+                                        child: player,
+                                      ),
+                                      Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: seekBar,
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              Expanded(flex: 6, child: lowerArea),
-                            ],
+                                Expanded(flex: 6, child: lowerArea),
+                              ],
+                            ),
                           ),
                         ),
                       ],
@@ -396,10 +498,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (topInset > 0)
-                              ColoredBox(
-                                color: Colors.black,
-                                child: SizedBox(height: topInset),
-                              ),
+                              _buildStatusBarBackdrop(topInset, scaffoldColor),
                             SizedBox(height: playerHeight, child: player),
                             Expanded(child: lowerArea),
                           ],
@@ -434,6 +533,7 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
           : video.track.channelUrl;
       return ListView(
         key: PageStorageKey('watch-details-${video.track.id}'),
+        controller: _overviewScrollController,
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewPaddingOf(context).bottom + 14,
         ),

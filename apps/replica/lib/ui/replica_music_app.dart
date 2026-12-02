@@ -2314,6 +2314,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
     return VideoWatchPane(
       allowSwipeDown: allowSwipeDown,
+      sheetProgress: allowSwipeDown ? _videoSheetController : null,
       key: const Key('video-watch-pane'),
       session: video,
       surface: InlineVideoSurface(key: _videoSurfaceKey, session: video),
@@ -4733,8 +4734,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 children: [
                                   Positioned.fill(child: mainWorkspaceContent),
                                   Positioned(
-                                    left: 14,
-                                    right: 14,
+                                    left: _dockHorizontalMargin,
+                                    right: _dockHorizontalMargin,
                                     bottom: 0,
                                     child: SafeArea(
                                       top: false,
@@ -4993,8 +4994,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                             ),
                             if (isWideLandscape) ...[
                               Positioned(
-                                left: 14,
-                                width: (halfWidth - 28).clamp(120.0, 800.0),
+                                left: _dockHorizontalMargin,
+                                width: (halfWidth - _dockHorizontalMargin * 2)
+                                    .clamp(120.0, 800.0),
                                 bottom: 0,
                                 child: SafeArea(
                                   top: false,
@@ -5021,8 +5023,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 ),
                               ),
                               Positioned(
-                                left: halfWidth + 14,
-                                width: (halfWidth - 28).clamp(120.0, 800.0),
+                                left: halfWidth + _dockHorizontalMargin,
+                                width: (halfWidth - _dockHorizontalMargin * 2)
+                                    .clamp(120.0, 800.0),
                                 bottom: 0,
                                 child: SafeArea(
                                   top: false,
@@ -5047,8 +5050,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                               ),
                             ] else
                               Positioned(
-                                left: 14,
-                                right: 14,
+                                left: _dockHorizontalMargin,
+                                right: _dockHorizontalMargin,
                                 bottom: 0,
                                 child: SafeArea(
                                   top: false,
@@ -5198,7 +5201,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  static const double _dockHeight = 62;
+  static const double _dockHeight = 52;
+  static const double _dockHorizontalMargin = 8;
 
   bool get _hasMusicDock => _activeTrack != null && !_musicDockDismissed;
 
@@ -5227,17 +5231,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           ? size.width / 2
           : size.width;
       final limits = _pipWidthLimits(
-        dockWidth - 28,
+        dockWidth - _dockHorizontalMargin * 2,
         music: _hasMusicDock && !split,
       );
       final pipWidth = (_pipWidthOverride ?? limits.max).clamp(
         limits.min,
         limits.max,
       );
-      final mediaHeight = (pipWidth * 9 / 16).clamp(62.0, 420.0);
-      return (sideBySide ? 35 : 102) + mediaHeight;
+      final mediaHeight = (pipWidth * 9 / 16).clamp(_dockHeight, 420.0);
+      return (sideBySide ? 35 : 92) + mediaHeight;
     }
-    return _hasMusicDock && (!split || showVideoWindow) ? 166 : 96;
+    return _hasMusicDock && (!split || showVideoWindow) ? 146 : 86;
   }
 
   Widget _animateMediaDock(
@@ -5744,6 +5748,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         label: label,
         color: selected ? replicaAccentColor : inactiveColor,
         selected: selected,
+        showLabel: false,
         onTap: () => _onDockTabPressed(index),
       ),
     );
@@ -5756,32 +5761,47 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     required Color color,
     required VoidCallback? onTap,
     bool selected = false,
-  }) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      key: key,
-      borderRadius: BorderRadius.circular(999),
-      onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 24, color: color),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.1,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: color,
-            ),
-          ),
-        ],
+    bool showLabel = true,
+  }) {
+    final button = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: showLabel
+            ? Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 22, color: color),
+                  const SizedBox(height: 1),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      height: 1.1,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: color,
+                    ),
+                  ),
+                ],
+              )
+            : Center(child: Icon(icon, size: 24, color: color)),
       ),
-    ),
-  );
+    );
+    if (showLabel) return button;
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        selected: selected,
+        button: true,
+        child: button,
+      ),
+    );
+  }
 
   double _tabHeaderHeight(BuildContext context) =>
       26 +
@@ -6265,7 +6285,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   height: 144,
                   child: Center(child: CircularProgressIndicator()),
                 )
-              else if (history.isEmpty)
+              else if (!_watchHistoryFeed.loading && history.isEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                   child: Text(_watchHistoryFeed.emptyMessage ?? '시청 기록이 없습니다.'),

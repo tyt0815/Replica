@@ -588,7 +588,7 @@ class _ChannelPageState extends State<ChannelPage> {
     final sections = state?.sections ?? const <_ChannelSection>[];
     final posts = state?.posts ?? const <_ChannelPost>[];
     final loading = active ? (_loading && !_refreshing) : state == null;
-    final loadingMore = active && _loadingMore;
+    final loadingMore = active && _loadingMore && !_refreshing;
     final error = state?.error;
     final emptyMessage = state?.emptyMessage;
     return NotificationListener<ScrollNotification>(

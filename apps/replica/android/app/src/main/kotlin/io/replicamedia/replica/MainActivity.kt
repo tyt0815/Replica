@@ -70,6 +70,7 @@ class MainActivity : AudioServiceActivity() {
     private var volumeReceiver: BroadcastReceiver? = null
     private var pipReceiver: BroadcastReceiver? = null
     private var inPipMode = false
+    private var suppressPipOnLeave = false
     private var semGetFineVolumeMethod: Method? = null
     private var semSetFineVolumeMethod: Method? = null
     private var lastReportedVolume: Double = -1.0
@@ -277,6 +278,7 @@ class MainActivity : AudioServiceActivity() {
                         if (!Regex("[A-Za-z0-9_-]{11}").matches(videoId)) {
                             result.error("invalid_video", "올바른 YouTube 영상 ID가 필요합니다.", null)
                         } else {
+                            suppressPipOnLeave = true
                             startActivity(Intent(this, ShortsExperimentActivity::class.java).apply {
                                 putExtra("videoId", videoId)
                             })
@@ -295,6 +297,7 @@ class MainActivity : AudioServiceActivity() {
                         }
                         pendingLoginResult = result
                         @Suppress("DEPRECATION")
+                        suppressPipOnLeave = true
                         startActivityForResult(Intent(this, WebLoginActivity::class.java), REQ_LOGIN)
                     }
                     else -> result.notImplemented()
@@ -496,11 +499,24 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        suppressPipOnLeave = false
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && canEnterPip() && !isInPictureInPictureMode) {
+        if (!suppressPipOnLeave && canEnterPip() && !isInPictureInPictureMode) {
             runCatching { enterPictureInPictureMode(buildPipParams()) }
         }
+    }
+
+    override fun onPictureInPictureRequested(): Boolean {
+        if (!suppressPipOnLeave && canEnterPip() && !isInPictureInPictureMode) {
+            runCatching { enterPictureInPictureMode(buildPipParams()) }
+            return true
+        }
+        return super.onPictureInPictureRequested()
     }
 
     override fun onPictureInPictureModeChanged(

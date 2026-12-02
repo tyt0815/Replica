@@ -1,5 +1,14 @@
 # 개발 상태
 
+## Android 0.21.0 영상창·독·댓글 트리·외부 PiP 개선
+
+- [video_watch_layout.dart](apps/replica/lib/ui/video_watch_layout.dart), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 영상창 상단 상태표시줄 배경을 테마 배경색으로 통일하고, `sheetProgress < 0.999`(PiP 드래그/애니메이션 시작) 시 즉시 투명 처리했다. 또한 패널이 닫힌 상태에서 상세 영역 스크롤이 최상단이면 아래로 스와이프해 실시간 애니메이션으로 PiP 전환하도록 연결했다.
+- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): PiP·하단 독 좌우 여백을 `8dp`(`_dockHorizontalMargin`)로 줄이고, 하단 탐색 탭 문구(`홈`/`음악`/`구독`/`검색`)를 제거해 `_dockHeight`를 `52dp`로 축소했다. 내 페이지 시청 기록 새로고침 중 빈 문구 깜빡임을 방지했다.
+- [video_comments_panel.dart](apps/replica/lib/ui/video_comments_panel.dart): 댓글·답글·답글의 답글(`@멘션` 기반 2단 중첩)과 `답글 N개`/`답글 더보기`/`답글 숨기기` 버튼을 곡선 트리 연결선(`_CommentTreeNode`)으로 연결했다.
+- [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): Android 12+에서도 `onUserLeaveHint`와 `onPictureInPictureRequested`로 외부 PiP에 진입하도록 수정해 최근 앱(Recents) 전환 시에도 PiP가 동작하도록 했다. 내부 액티비티(`WebLoginActivity`, `ShortsExperimentActivity`) 실행 시에는 `suppressPipOnLeave`로 보호한다.
+- [channel_page.dart](apps/replica/lib/ui/channel_page.dart): 당겨서 새로고침 중 추가 로딩 표시(`loadingMore`)가 겹치지 않도록 보강했다.
+- 버전은 `0.21.0+53`이며 [릴리스 노트](releases/0.21.0.md)를 작성했다. `./scripts/check-android.ps1` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 64개·서명과 패키지·버전 검사·Release 빌드를 통과했다.
+
 ## 0.20.11 배포 결과
 
 - [v0.20.11](https://github.com/tyt0815/Replica/releases/tag/v0.20.11)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `eea7f5ae7fc457b18f51e9e6497f2a4034ebe992`, 앱 버전은 `0.20.11+52`다.

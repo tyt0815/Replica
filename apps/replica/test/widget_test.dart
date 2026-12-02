@@ -1378,11 +1378,32 @@ void main() {
           )
           .dx;
       final libX = tester
-          .getCenter(find.descendant(of: navBar, matching: find.text('음악')))
+          .getCenter(
+            find.descendant(of: navBar, matching: find.byTooltip('음악')),
+          )
           .dx;
       final searchX = tester
-          .getCenter(find.descendant(of: navBar, matching: find.text('검색')))
+          .getCenter(
+            find.descendant(of: navBar, matching: find.byTooltip('검색')),
+          )
           .dx;
+      expect(
+        find.descendant(of: navBar, matching: find.text('홈')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: navBar, matching: find.text('음악')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: navBar, matching: find.text('구독')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: navBar, matching: find.text('검색')),
+        findsNothing,
+      );
+      expect(tester.getSize(navBar).height, 52);
       expect(setX, lessThan(libX));
       expect(libX, lessThan(searchX));
 
@@ -1746,7 +1767,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         final navRect = tester.getRect(find.byKey(const Key('bottom-nav-bar')));
-        expect(navRect.height, 62);
+        expect(navRect.height, 52);
         if (label == 'unfolded-landscape') {
           expect(
             find.byKey(const Key('unfolded-now-playing-pane')),
@@ -2581,7 +2602,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(music, findsNothing);
       expect(pip, findsOneWidget);
-      expect(tester.getSize(pip).width, closeTo(332, 0.5));
+      expect(tester.getSize(pip).width, closeTo(344, 0.5));
       await handler.play();
       await tester.pumpAndSettle();
       expect(music, findsOneWidget);
@@ -2711,7 +2732,7 @@ void main() {
       );
       expect(midIndicator.value, closeTo(0.6, 0.01));
 
-      await tester.tap(find.text('음악'));
+      await tester.tap(find.byTooltip('음악'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('playlist-tile-all-songs')));
       await tester.pumpAndSettle();
@@ -2780,7 +2801,7 @@ void main() {
       expect(tester.getSize(editDock), tabDockSize);
       final selectAll = find.byKey(const Key('detail-edit-select-all'));
       final selectAllSize = tester.getSize(selectAll);
-      expect(selectAllSize.width, closeTo(60.2, 2.0));
+      expect(selectAllSize.width, closeTo(52.0, 2.0));
       expect(selectAllSize.height, selectAllSize.width);
       expect(
         find.descendant(of: selectAll, matching: find.text('전체')),
