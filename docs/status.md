@@ -1,5 +1,15 @@
 # 개발 상태
 
+## Android 0.21.1 외부 PiP 다이얼로그 차단·인앱 PiP 최소 기본 크기·음악 독 고정
+
+- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart):
+  - `MaterialApp.builder` 최상단에 `_inSystemPip && _video != null` 조건의 `system-pip-video-overlay`(`InlineVideoMirror` + 검정 배경)를 추가해 다이얼로그·팝업 등 루트 `Navigator` 오버레이가 떠 있어도 외부 PiP에는 영상만 표시되도록 수정했다.
+  - 인앱 PiP 기본 폭을 `limits.max`에서 `limits.min`(최소 크기)으로 변경했다.
+  - PiP와 음악 독 공존 시(`compact: true`) 음악 독 폭을 PiP 크기와 무관하게 `_musicDockMinWidth`로 고정하고 제목·아티스트 영역을 제거했다.
+- [widget_test.dart](apps/replica/test/widget_test.dart): PiP 단독 기본 폭(`168dp`) 및 PiP 공존 음악 독의 고정 폭(`186dp`)과 제목·아티스트 미표시 검사를 갱신·추가했다.
+- 버전은 `0.21.1+54`다. `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷·정적 분석·위젯 테스트 64개·서명과 패키지·버전 검사·Release 빌드를 통과했다. 산출물은 `dist/Replica-0.21.1-release.apk`(27,764,555바이트, SHA-256 `e359023c066ca03970b70ccf11cfb1cdc99d322c7cf841d01be419a9339ac274`)와 해당 `.sha256`이다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 다이얼로그 표시 중 외부 PiP 진입 및 인앱 PiP 핀치 시 음악 독 고정 동작은 실기기 미검증이다. GitHub Release 게시는 미진행이다.
+
 ## 0.21.0 배포 결과
 
 - [v0.21.0](https://github.com/tyt0815/Replica/releases/tag/v0.21.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `54b3ecfd39b9426a8fe98e34ad93c21e12433ab3`, 앱 버전은 `0.21.0+53`이다.

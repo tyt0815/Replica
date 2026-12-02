@@ -4584,7 +4584,26 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       themeMode: _themeMode,
       builder: (_, child) => VideoAppearance(
         radius: _thumbnailRadius.toDouble(),
-        child: _DialogLayoutScope(layout: _dialogLayout, child: child!),
+        child: _DialogLayoutScope(
+          layout: _dialogLayout,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              child!,
+              if (_inSystemPip && _video != null)
+                Positioned.fill(
+                  key: const Key('system-pip-video-overlay'),
+                  child: ColoredBox(
+                    color: Colors.black,
+                    child: InlineVideoMirror(
+                      session: _video!,
+                      fallback: const ColoredBox(color: Colors.black),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
       home: LayoutBuilder(
         builder: (context, constraints) {
@@ -5234,7 +5253,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         dockWidth - _dockHorizontalMargin * 2,
         music: _hasMusicDock && !split,
       );
-      final pipWidth = (_pipWidthOverride ?? limits.max).clamp(
+      final pipWidth = (_pipWidthOverride ?? limits.min).clamp(
         limits.min,
         limits.max,
       );
@@ -5309,19 +5328,21 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       padding: EdgeInsets.only(bottom: aboveTabs ? 5 : 0),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          const gap = 8.0;
           final limits = _pipWidthLimits(constraints.maxWidth, music: music);
           final minPipWidth = limits.min;
           final maxPipWidth = limits.max;
-          final pipWidth = (_pipWidthOverride ?? maxPipWidth).clamp(
+          final pipWidth = (_pipWidthOverride ?? minPipWidth).clamp(
             minPipWidth,
             maxPipWidth,
           );
-          final musicWidth = (constraints.maxWidth - gap - pipWidth).clamp(
-            _musicDockMinWidth,
+          final musicWidth = _musicDockMinWidth.clamp(
+            0.0,
             constraints.maxWidth,
           );
-          final swapTravel = (musicWidth + gap).clamp(60.0, double.infinity);
+          final swapTravel = (constraints.maxWidth - pipWidth).clamp(
+            60.0,
+            double.infinity,
+          );
 
           void onMediaDragStart() {
             _mediaSwapStartValue = _mediaSwapController.value;
@@ -9234,45 +9255,53 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                             color: disabledColor,
                           ),
                         ),
-                      if (textLeadingGap > 0) SizedBox(width: textLeadingGap),
-                      Expanded(
-                        child: textBudget - textLeadingGap < 4
-                            ? const SizedBox.shrink()
-                            : track == null
-                            ? Text(
-                                '재생 중인 곡 없음',
-                                key: const Key('mini-player-empty-label'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium,
-                              )
-                            : Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    track.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w700,
+                      if (compact)
+                        const Spacer()
+                      else ...[
+                        if (textLeadingGap > 0) SizedBox(width: textLeadingGap),
+                        Expanded(
+                          child: textBudget - textLeadingGap < 4
+                              ? const SizedBox.shrink()
+                              : track == null
+                              ? Text(
+                                  '재생 중인 곡 없음',
+                                  key: const Key('mini-player-empty-label'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyMedium,
+                                )
+                              : Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      track.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                     ),
-                                  ),
-                                  Text(
-                                    _isDownloadingTrack
-                                        ? '${track.artist} • 다운로드 중...'
-                                        : track.artist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      fontSize: 12.5,
-                                      color: theme.colorScheme.onSurfaceVariant,
+                                    Text(
+                                      _isDownloadingTrack
+                                          ? '${track.artist} • 다운로드 중...'
+                                          : track.artist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            fontSize: 12.5,
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                      ),
+                                  ],
+                                ),
+                        ),
+                      ],
                       if (showPrevious) skip(next: false, size: skipSize),
                       CossIconButton(
                         key: const Key('mini-player-toggle'),

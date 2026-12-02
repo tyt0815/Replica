@@ -2495,6 +2495,10 @@ void main() {
       expect(pipPlay.dy, pipClose.dy);
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
       expect(tester.getSize(music).width, closeTo(186, 0.5));
+      expect(
+        find.descendant(of: music, matching: find.byType(Text)),
+        findsNothing,
+      );
       expect(tester.getSize(pip).aspectRatio, closeTo(16 / 9, 0.001));
       expect(
         tester.getTopLeft(pip).dx,
@@ -2602,7 +2606,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(music, findsNothing);
       expect(pip, findsOneWidget);
-      expect(tester.getSize(pip).width, closeTo(344, 0.5));
+      expect(tester.getSize(pip).width, closeTo(168, 0.5));
       await handler.play();
       await tester.pumpAndSettle();
       expect(music, findsOneWidget);
