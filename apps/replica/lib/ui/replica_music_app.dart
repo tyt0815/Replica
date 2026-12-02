@@ -9410,8 +9410,8 @@ class _VideoPictureInPictureState extends State<_VideoPictureInPicture> {
                     tooltip: 'PiP 닫기',
                     onPressed: widget.onClose,
                     style: IconButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      foregroundColor: Colors.black87,
+                      backgroundColor: Colors.black.withValues(alpha: .27),
+                      foregroundColor: Colors.white,
                       minimumSize: const Size.square(32),
                       padding: EdgeInsets.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
