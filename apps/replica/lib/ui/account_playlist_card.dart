@@ -36,6 +36,10 @@ class AccountPlaylistCard extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final width = (constraints.maxWidth * 0.44).clamp(144.0, 200.0);
+          final decodeHeight =
+              ((width * 9 / 16) * MediaQuery.devicePixelRatioOf(context))
+                  .round()
+                  .clamp(128, 420);
           return InkWell(
             borderRadius: BorderRadius.circular(radius),
             onTap: onTap,
@@ -73,6 +77,7 @@ class AccountPlaylistCard extends StatelessWidget {
                             children: [
                               CachedCoverImage(
                                 imageUrl: playlist.thumbnail,
+                                decodeHeight: decodeHeight,
                                 fit: BoxFit.cover,
                                 fallback: ColoredBox(
                                   color: theme.colorScheme.surfaceContainerHigh,

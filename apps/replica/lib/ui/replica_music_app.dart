@@ -25,6 +25,7 @@ import '../theme/replica_theme.dart';
 import 'coss_components.dart';
 import 'media_workspace.dart';
 import 'now_playing_sheet.dart';
+import 'video_network_image.dart';
 import 'video_playlist_panel.dart';
 import 'video_watch_pane.dart';
 import 'account_playlist_card.dart';
@@ -3343,12 +3344,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     final anchorPos = box.localToGlobal(Offset.zero);
     final anchorSize = box.size;
-    final media = MediaQuery.of(anchorContext);
-    final screen = media.size;
+    final screen = MediaQuery.sizeOf(anchorContext);
+    final mediaPadding = MediaQuery.paddingOf(anchorContext);
     const menuWidth = 200.0;
     const itemHeight = 48.0;
-    final safeTop = media.padding.top + 12;
-    final safeBottom = (screen.height - media.padding.bottom - 12).clamp(
+    final safeTop = mediaPadding.top + 12;
+    final safeBottom = (screen.height - mediaPadding.bottom - 12).clamp(
       safeTop,
       double.infinity,
     );
@@ -5067,6 +5068,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       builder: (context) {
                         final splitTravel = (splitPlayerWidth + splitCenterGap)
                             .clamp(120.0, double.infinity);
+                        late final splitPipDock = _buildMediaDock(
+                          context,
+                          split: true,
+                          showVideoWindow: false,
+                          forceMirrorSurface: true,
+                        );
+                        late final splitMusicDock = _buildMediaDock(
+                          context,
+                          split: true,
+                          showVideoWindow: true,
+                        );
                         final splitWorkspacePane = ClipRRect(
                           borderRadius: BorderRadius.circular(
                             nowPlayingSplitRadius,
@@ -5107,12 +5119,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                           }
                                           final pipDock = FractionalTranslation(
                                             translation: Offset(0, t * 1.35),
-                                            child: _buildMediaDock(
-                                              context,
-                                              split: true,
-                                              showVideoWindow: false,
-                                              forceMirrorSurface: true,
-                                            ),
+                                            child: splitPipDock,
                                           );
                                           final musicDock =
                                               FractionalTranslation(
@@ -5120,11 +5127,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                                   0,
                                                   (1.0 - t) * 1.35,
                                                 ),
-                                                child: _buildMediaDock(
-                                                  context,
-                                                  split: true,
-                                                  showVideoWindow: true,
-                                                ),
+                                                child: splitMusicDock,
                                               );
                                           return ClipRect(
                                             child: Stack(
@@ -5283,17 +5286,27 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 Positioned(
                                   top: 0,
                                   bottom: 0,
-                                  left: workspaceLeft,
+                                  left: 0,
                                   width: splitWorkspaceWidth,
-                                  child: splitWorkspacePane,
+                                  child: Transform.translate(
+                                    offset: Offset(workspaceLeft, 0),
+                                    child: splitWorkspacePane,
+                                  ),
                                 ),
                                 Positioned(
-                                  key: const Key('unfolded-now-playing-pane'),
                                   top: 0,
                                   bottom: 0,
-                                  left: playerLeft,
+                                  left: 0,
                                   width: splitPlayerWidth,
-                                  child: splitPlayerPane,
+                                  child: Transform.translate(
+                                    offset: Offset(playerLeft, 0),
+                                    child: KeyedSubtree(
+                                      key: const Key(
+                                        'unfolded-now-playing-pane',
+                                      ),
+                                      child: splitPlayerPane,
+                                    ),
+                                  ),
                                 ),
                               ],
                             );
@@ -5823,18 +5836,28 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     clipBehavior: Clip.none,
                     children: [
                       Positioned(
-                        key: const Key('paired-music-position'),
-                        left: musicLeft,
+                        left: 0,
                         width: musicWidth,
                         bottom: 0,
-                        child: musicDock,
+                        child: Transform.translate(
+                          offset: Offset(musicLeft, 0),
+                          child: KeyedSubtree(
+                            key: const Key('paired-music-position'),
+                            child: musicDock,
+                          ),
+                        ),
                       ),
                       Positioned(
-                        key: const Key('paired-video-position'),
-                        left: pipLeft,
+                        left: 0,
                         width: pipWidth,
                         bottom: 0,
-                        child: pip,
+                        child: Transform.translate(
+                          offset: Offset(pipLeft, 0),
+                          child: KeyedSubtree(
+                            key: const Key('paired-video-position'),
+                            child: pip,
+                          ),
+                        ),
                       ),
                     ],
                   );
@@ -6024,6 +6047,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                         key: const Key('dock-my-page-avatar'),
                         width: avatarDiameter,
                         height: avatarDiameter,
+                        cacheWidth:
+                            (avatarDiameter *
+                                    MediaQuery.devicePixelRatioOf(context))
+                                .round()
+                                .clamp(64, 192),
+                        cacheHeight:
+                            (avatarDiameter *
+                                    MediaQuery.devicePixelRatioOf(context))
+                                .round()
+                                .clamp(64, 192),
+                        filterQuality: FilterQuality.low,
+                        gaplessPlayback: true,
                         fit: BoxFit.cover,
                         errorBuilder: (_, _, _) => Icon(
                           selected
@@ -6175,6 +6210,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     required String? imageUrl,
     required String title,
     String? subtitle,
+    Widget? subtitleWidget,
     bool? isDownloaded,
     bool highlighted = false,
     bool showDivider = false,
@@ -6226,7 +6262,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                               color: highlighted ? replicaAccentColor : null,
                             ),
                           ),
-                          if (subtitle != null) ...[
+                          if (subtitleWidget != null || subtitle != null) ...[
                             const SizedBox(height: 4),
                             Row(
                               children: [
@@ -6243,16 +6279,21 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                   const SizedBox(width: 4),
                                 ],
                                 Expanded(
-                                  child: Text(
-                                    subtitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: highlighted
-                                          ? replicaAccentColor
-                                          : theme.colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
+                                  child:
+                                      subtitleWidget ??
+                                      Text(
+                                        subtitle!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: highlighted
+                                                  ? replicaAccentColor
+                                                  : theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                            ),
+                                      ),
                                 ),
                               ],
                             ),
@@ -6717,244 +6758,300 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         CancelableRefreshIndicator(
           edgeOffset: _tabHeaderHeight(context),
           onRefresh: _refreshMyPage,
-          child: ListView(
+          child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             key: const Key('my-page'),
             controller: _myPageScrollController,
-            padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-            children: [
-              _buildTabHeader(
-                context,
-                theme,
-                '내 페이지',
-                actions: [const SizedBox.square(dimension: 42)],
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-                child: InkWell(
-                  onTap: _webSession == null ? _handleAccountAction : null,
-                  borderRadius: BorderRadius.circular(16),
-                  child: Row(
-                    children: [
-                      SizedBox.square(
-                        dimension: 64,
-                        key: const Key('my-page-avatar'),
-                        child: FittedBox(child: _buildAccountAvatar(theme)),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildTabHeader(
+                      context,
+                      theme,
+                      '내 페이지',
+                      actions: [const SizedBox.square(dimension: 42)],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                      child: InkWell(
+                        onTap: _webSession == null
+                            ? _handleAccountAction
+                            : null,
+                        borderRadius: BorderRadius.circular(16),
+                        child: Row(
                           children: [
-                            Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                fontSize: 26,
-                                fontWeight: FontWeight.w800,
+                            SizedBox.square(
+                              dimension: 64,
+                              key: const Key('my-page-avatar'),
+                              child: FittedBox(
+                                child: _buildAccountAvatar(theme),
                               ),
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              handle.isEmpty
-                                  ? (_webSession == null ? '계정을 연결하세요' : '')
-                                  : (handle.startsWith('@')
-                                        ? handle
-                                        : '@$handle'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.headlineSmall
+                                        ?.copyWith(
+                                          fontSize: 26,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    handle.isEmpty
+                                        ? (_webSession == null
+                                              ? '계정을 연결하세요'
+                                              : '')
+                                        : (handle.startsWith('@')
+                                              ? handle
+                                              : '@$handle'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
+                            if (_webSession != null)
+                              TextButton(
+                                key: const Key('my-page-logout'),
+                                onPressed: _handleAccountAction,
+                                child: const Text('로그아웃'),
+                              ),
                           ],
                         ),
                       ),
-                      if (_webSession != null)
-                        TextButton(
-                          key: const Key('my-page-logout'),
+                    ),
+                    _buildShelfHeading(
+                      context,
+                      '기록',
+                      moreKey: const Key('my-history-more'),
+                      onMore: () {
+                        setState(() => _showWatchHistory = true);
+                        if (!_watchHistoryFeed.requested &&
+                            _webSession != null) {
+                          unawaited(
+                            _loadVideoFeed(_watchHistoryFeed, reset: true),
+                          );
+                        }
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) _maybeLoadMoreVideos(_watchHistoryFeed);
+                        });
+                      },
+                    ),
+                    if (_webSession == null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                        child: TextButton(
                           onPressed: _handleAccountAction,
-                          child: const Text('로그아웃'),
+                          child: const Text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'),
+                        ),
+                      )
+                    else if (_watchHistoryFeed.error != null)
+                      TextButton(
+                        onPressed: () =>
+                            _loadVideoFeed(_watchHistoryFeed, reset: true),
+                        child: const Text('시청 기록을 불러오지 못했습니다. 다시 시도'),
+                      )
+                    else if (_watchHistoryFeed.loading &&
+                        !_watchHistoryFeed.refreshing &&
+                        history.isEmpty)
+                      const SizedBox(
+                        height: 144,
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (!_watchHistoryFeed.loading && history.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                        child: Text(
+                          _watchHistoryFeed.emptyMessage ?? '시청 기록이 없습니다.',
+                        ),
+                      )
+                    else
+                      SizedBox(
+                        height: 144,
+                        child: Builder(
+                          builder: (context) {
+                            final historyDecodeHeight =
+                                (72 * MediaQuery.devicePixelRatioOf(context))
+                                    .round()
+                                    .clamp(96, 320);
+                            return ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                              ),
+                              itemCount: history.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 12),
+                              itemBuilder: (context, index) {
+                                final track = history[index];
+                                return SizedBox(
+                                  width: 128,
+                                  child: InkWell(
+                                    onTap: () => _openVideo(track),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            _thumbnailRadius.toDouble(),
+                                          ),
+                                          child: AspectRatio(
+                                            aspectRatio: 16 / 9,
+                                            child: Stack(
+                                              fit: StackFit.expand,
+                                              children: [
+                                                CachedCoverImage(
+                                                  imageUrl: track.thumbnail,
+                                                  decodeHeight:
+                                                      historyDecodeHeight,
+                                                  fallback: ColoredBox(
+                                                    color: track.coverColor,
+                                                  ),
+                                                  fit: BoxFit.cover,
+                                                ),
+                                                if (track.duration.isNotEmpty &&
+                                                    !track.isLive)
+                                                  Positioned(
+                                                    right: 4,
+                                                    bottom: 5,
+                                                    child: DecoratedBox(
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.black87,
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                              4,
+                                                            ),
+                                                      ),
+                                                      child: Padding(
+                                                        padding:
+                                                            const EdgeInsets.symmetric(
+                                                              horizontal: 4,
+                                                              vertical: 1.5,
+                                                            ),
+                                                        child: Text(
+                                                          track.duration,
+                                                          style: const TextStyle(
+                                                            color: Colors.white,
+                                                            fontSize:
+                                                                ReplicaFontSize
+                                                                    .badge,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                Positioned(
+                                                  left: 0,
+                                                  right: 0,
+                                                  bottom: 0,
+                                                  child: VideoWatchedProgressBar(
+                                                    track: track,
+                                                    barKey: ValueKey(
+                                                      'history-progress-${track.id}',
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          track.title,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                        Text(
+                                          track.artist,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            );
+                          },
+                        ),
+                      ),
+                    const SizedBox(height: 20),
+                    _buildShelfHeading(context, '재생목록'),
+                    if (_webSession == null)
+                      const Padding(
+                        padding: EdgeInsets.all(20),
+                        child: Text('로그인 후 YouTube 재생목록을 확인할 수 있습니다.'),
+                      ),
+                  ],
+                ),
+              ),
+              if (_webSession != null) ...[
+                if (_accountPlaylists.items.isNotEmpty)
+                  SliverList.builder(
+                    itemCount: _accountPlaylists.items.length,
+                    itemBuilder: (context, index) => _buildAccountPlaylistCard(
+                      _accountPlaylists.items[index],
+                    ),
+                  ),
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_accountPlaylists.loading &&
+                          !_accountPlaylists.refreshing)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(child: CircularProgressIndicator()),
+                        ),
+                      if (_accountPlaylists.error != null)
+                        TextButton(
+                          onPressed: () => _loadAccountPlaylists(
+                            reset: _accountPlaylists.items.isEmpty,
+                          ),
+                          child: const Text('재생목록을 불러오지 못했습니다. 다시 시도'),
+                        ),
+                      if (_accountPlaylists.requested &&
+                          !_accountPlaylists.loading &&
+                          _accountPlaylists.error == null &&
+                          _accountPlaylists.items.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Text(
+                            _accountPlaylists.emptyMessage ?? '재생목록이 없습니다.',
+                          ),
                         ),
                     ],
                   ),
                 ),
-              ),
-              _buildShelfHeading(
-                context,
-                '기록',
-                moreKey: const Key('my-history-more'),
-                onMore: () {
-                  setState(() => _showWatchHistory = true);
-                  if (!_watchHistoryFeed.requested && _webSession != null) {
-                    unawaited(_loadVideoFeed(_watchHistoryFeed, reset: true));
-                  }
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) _maybeLoadMoreVideos(_watchHistoryFeed);
-                  });
-                },
-              ),
-              if (_webSession == null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                  child: TextButton(
-                    onPressed: _handleAccountAction,
-                    child: const Text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'),
-                  ),
-                )
-              else if (_watchHistoryFeed.error != null)
-                TextButton(
-                  onPressed: () =>
-                      _loadVideoFeed(_watchHistoryFeed, reset: true),
-                  child: const Text('시청 기록을 불러오지 못했습니다. 다시 시도'),
-                )
-              else if (_watchHistoryFeed.loading &&
-                  !_watchHistoryFeed.refreshing &&
-                  history.isEmpty)
-                const SizedBox(
-                  height: 144,
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (!_watchHistoryFeed.loading && history.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                  child: Text(_watchHistoryFeed.emptyMessage ?? '시청 기록이 없습니다.'),
-                )
-              else
-                SizedBox(
-                  height: 144,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    itemCount: history.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 12),
-                    itemBuilder: (context, index) {
-                      final track = history[index];
-                      return SizedBox(
-                        width: 128,
-                        child: InkWell(
-                          onTap: () => _openVideo(track),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(
-                                  _thumbnailRadius.toDouble(),
-                                ),
-                                child: AspectRatio(
-                                  aspectRatio: 16 / 9,
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    children: [
-                                      CachedCoverImage(
-                                        imageUrl: track.thumbnail,
-                                        fallback: ColoredBox(
-                                          color: track.coverColor,
-                                        ),
-                                        fit: BoxFit.cover,
-                                      ),
-                                      if (track.duration.isNotEmpty &&
-                                          !track.isLive)
-                                        Positioned(
-                                          right: 4,
-                                          bottom: 5,
-                                          child: DecoratedBox(
-                                            decoration: BoxDecoration(
-                                              color: Colors.black87,
-                                              borderRadius:
-                                                  BorderRadius.circular(4),
-                                            ),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 4,
-                                                    vertical: 1.5,
-                                                  ),
-                                              child: Text(
-                                                track.duration,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize:
-                                                      ReplicaFontSize.badge,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      Positioned(
-                                        left: 0,
-                                        right: 0,
-                                        bottom: 0,
-                                        child: VideoWatchedProgressBar(
-                                          track: track,
-                                          barKey: ValueKey(
-                                            'history-progress-${track.id}',
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                track.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              Text(
-                                track.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              const SizedBox(height: 20),
-              _buildShelfHeading(context, '재생목록'),
-              if (_webSession == null)
-                const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('로그인 후 YouTube 재생목록을 확인할 수 있습니다.'),
-                )
-              else ...[
-                for (final playlist in _accountPlaylists.items)
-                  _buildAccountPlaylistCard(playlist),
-                if (_accountPlaylists.loading && !_accountPlaylists.refreshing)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()),
-                  ),
-                if (_accountPlaylists.error != null)
-                  TextButton(
-                    onPressed: () => _loadAccountPlaylists(
-                      reset: _accountPlaylists.items.isEmpty,
-                    ),
-                    child: const Text('재생목록을 불러오지 못했습니다. 다시 시도'),
-                  ),
-                if (_accountPlaylists.requested &&
-                    !_accountPlaylists.loading &&
-                    _accountPlaylists.error == null &&
-                    _accountPlaylists.items.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Text(
-                      _accountPlaylists.emptyMessage ?? '재생목록이 없습니다.',
-                    ),
-                  ),
               ],
+              SliverToBoxAdapter(
+                child: SizedBox(height: _dockBottomPadding(context)),
+              ),
             ],
           ),
         ),
@@ -7537,6 +7634,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           url,
           width: 40,
           height: 40,
+          cacheWidth: 160,
+          cacheHeight: 160,
+          filterQuality: FilterQuality.low,
+          gaplessPlayback: true,
           fit: BoxFit.cover,
           errorBuilder: (_, _, _) => fallback,
         ),
@@ -8220,8 +8321,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           fit: StackFit.expand,
                           children: [
                             if (shortTrack.thumbnail.isNotEmpty)
-                              Image.network(
+                              VideoNetworkImage(
                                 shortTrack.thumbnail,
+                                width: 162,
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, _, _) =>
                                     ColoredBox(color: shortTrack.coverColor),
@@ -9595,8 +9697,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Widget _buildPlaylistDetailPane(BuildContext context, PlaylistItem playlist) {
     final isAllSongs = playlist.id == _allSongsPlaylistId;
-    final media = MediaQuery.of(context);
-    final topInset = media.padding.top;
+    final topInset = MediaQuery.paddingOf(context).top;
+    final fallbackWidth = MediaQuery.sizeOf(context).width;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     final displayTitle = _displayTitleForPlaylist(playlist);
     final heroTrack = playlist.tracks.isNotEmpty ? playlist.tracks.first : null;
     final heroImageUrl = (heroTrack != null && heroTrack.thumbnail.isNotEmpty)
@@ -9610,15 +9713,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       builder: (context, paneConstraints) {
         final paneWidth = paneConstraints.maxWidth.isFinite
             ? paneConstraints.maxWidth
-            : media.size.width;
+            : fallbackWidth;
         final isWideHero = paneWidth >= 580;
         final squareSize = isWideHero
             ? (paneWidth / 2).clamp(280.0, 440.0)
             : paneWidth.clamp(240.0, 560.0);
         final heroHeight = squareSize;
-        final heroDecodeHeight = (squareSize * media.devicePixelRatio)
-            .round()
-            .clamp(480, 1440);
+        final heroDecodeHeight = (squareSize * dpr).round().clamp(480, 1440);
         final heroPalette = _resolvePlaylistHeroPalette(
           heroImageUrl,
           heroItemId,
@@ -10002,67 +10103,78 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           itemCount: activeDownloads.length,
                           itemBuilder: (context, index) {
                             final track = activeDownloads[index];
-                            return ValueListenableBuilder<
-                              Map<String, UpdateDownloadProgress>
-                            >(
-                              valueListenable:
-                                  _downloadManager.downloadProgress,
-                              builder: (context, progressMap, _) {
-                                final prog = progressMap[track.id];
-                                final ratio = prog != null ? prog.ratio : 0.0;
-                                final statusText =
-                                    prog != null && prog.totalBytes > 0
-                                    ? '${(ratio * 100).floor()}%'
-                                    : '대기 중';
-                                return _buildMediaListRow(
-                                  context,
-                                  key: Key(
-                                    'downloading-track-tile-${track.id}',
-                                  ),
-                                  coverColor: track.coverColor,
-                                  imageUrl: track.thumbnail,
-                                  title: track.title,
-                                  subtitle: '${track.artist} • $statusText',
-                                  showDivider:
-                                      index < activeDownloads.length - 1 ||
-                                      playlist.tracks.isNotEmpty,
-                                  trailing: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      _buildRowProgressIndicator(
-                                        key: Key(
-                                          'track-downloading-${track.id}',
-                                        ),
-                                        progress: ratio,
-                                      ),
-                                      Tooltip(
-                                        message: '다운로드 취소',
-                                        child: InkWell(
-                                          key: Key(
-                                            'downloading-track-cancel-${track.id}',
-                                          ),
-                                          customBorder: const CircleBorder(),
-                                          onTap: () => _downloadManager
-                                              .cancelDownload(track.id),
-                                          child: SizedBox(
-                                            width: 32,
-                                            height: 32,
-                                            child: Icon(
-                                              Icons.close_rounded,
-                                              size: 18,
-                                              color: Theme.of(context)
-                                                  .colorScheme
-                                                  .onSurfaceVariant,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  onTap: () => _downloadManager
-                                      .promoteTrackDownload(track.id),
+                            final subtitleStyle = Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 );
-                              },
+                            return _buildMediaListRow(
+                              context,
+                              key: Key('downloading-track-tile-${track.id}'),
+                              coverColor: track.coverColor,
+                              imageUrl: track.thumbnail,
+                              title: track.title,
+                              subtitleWidget:
+                                  ValueListenableBuilder<
+                                    Map<String, UpdateDownloadProgress>
+                                  >(
+                                    valueListenable:
+                                        _downloadManager.downloadProgress,
+                                    builder: (_, progressMap, _) {
+                                      final prog = progressMap[track.id];
+                                      final ratio = prog != null
+                                          ? prog.ratio
+                                          : 0.0;
+                                      final statusText =
+                                          prog != null && prog.totalBytes > 0
+                                          ? '${(ratio * 100).floor()}%'
+                                          : '대기 중';
+                                      return Text(
+                                        '${track.artist} • $statusText',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: subtitleStyle,
+                                      );
+                                    },
+                                  ),
+                              showDivider:
+                                  index < activeDownloads.length - 1 ||
+                                  playlist.tracks.isNotEmpty,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _buildTrackDownloadProgressIndicator(
+                                    track.id,
+                                  ),
+                                  Tooltip(
+                                    message: '다운로드 취소',
+                                    child: InkWell(
+                                      key: Key(
+                                        'downloading-track-cancel-${track.id}',
+                                      ),
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => _downloadManager
+                                          .cancelDownload(track.id),
+                                      child: SizedBox(
+                                        width: 32,
+                                        height: 32,
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 18,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              onTap: () => _downloadManager
+                                  .promoteTrackDownload(track.id),
                             );
                           },
                         ),

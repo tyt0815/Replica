@@ -31,35 +31,69 @@ class VideoAppearance extends InheritedWidget {
       watchedPercentsListenable != oldWidget.watchedPercentsListenable;
 }
 
-class VideoWatchedProgressBar extends StatelessWidget {
+class VideoWatchedProgressBar extends StatefulWidget {
   const VideoWatchedProgressBar({super.key, required this.track, this.barKey});
 
   final TrackItem track;
   final Key? barKey;
 
-  Widget _buildBar(int? progress) {
-    if (progress == null || progress <= 0) return const SizedBox.shrink();
-    return LinearProgressIndicator(
-      key: barKey,
-      value: (progress / 100).clamp(0, 1),
-      color: replicaAccentColor,
-      backgroundColor: Colors.white24,
-      minHeight: 3,
-    );
+  @override
+  State<VideoWatchedProgressBar> createState() =>
+      _VideoWatchedProgressBarState();
+}
+
+class _VideoWatchedProgressBarState extends State<VideoWatchedProgressBar> {
+  ValueListenable<Map<String, int>>? _listenable;
+  int? _progress;
+
+  int? _resolveProgress(Map<String, int>? map) {
+    final local = map?[widget.track.id];
+    return (local != null && local > 0) ? local : widget.track.watchedPercent;
+  }
+
+  void _onMapChanged() {
+    final next = _resolveProgress(_listenable?.value);
+    if (next == _progress || !mounted) return;
+    setState(() => _progress = next);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextListenable = VideoAppearance.watchedPercentsOf(context);
+    if (!identical(_listenable, nextListenable)) {
+      _listenable?.removeListener(_onMapChanged);
+      _listenable = nextListenable;
+      _listenable?.addListener(_onMapChanged);
+    }
+    _progress = _resolveProgress(_listenable?.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant VideoWatchedProgressBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.track.id != widget.track.id ||
+        oldWidget.track.watchedPercent != widget.track.watchedPercent) {
+      _progress = _resolveProgress(_listenable?.value);
+    }
+  }
+
+  @override
+  void dispose() {
+    _listenable?.removeListener(_onMapChanged);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final listenable = VideoAppearance.watchedPercentsOf(context);
-    if (listenable == null) return _buildBar(track.watchedPercent);
-    return ValueListenableBuilder<Map<String, int>>(
-      valueListenable: listenable,
-      builder: (context, map, _) {
-        final local = map[track.id];
-        return _buildBar(
-          (local != null && local > 0) ? local : track.watchedPercent,
-        );
-      },
+    final progress = _progress;
+    if (progress == null || progress <= 0) return const SizedBox.shrink();
+    return LinearProgressIndicator(
+      key: widget.barKey,
+      value: (progress / 100).clamp(0, 1),
+      color: replicaAccentColor,
+      backgroundColor: Colors.white24,
+      minHeight: 3,
     );
   }
 }
@@ -87,6 +121,8 @@ class VideoChannelAvatar extends StatelessWidget {
               ? Icon(Icons.person_outline, size: size * 0.48)
               : VideoNetworkImage(
                   url!,
+                  width: size,
+                  height: size,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) =>
                       Icon(Icons.person_outline, size: size * 0.48),
@@ -145,6 +181,8 @@ class VideoChannelAvatar extends StatelessWidget {
 }
 
 class VideoFeedCard extends StatelessWidget {
+  static final _metadataSeparator = RegExp(r'\s*[·•]\s*');
+
   const VideoFeedCard({
     super.key,
     required this.track,
@@ -180,7 +218,7 @@ class VideoFeedCard extends StatelessWidget {
             ]
             .expand(
               (line) => line.text
-                  .split(RegExp(r'\s*[·•]\s*'))
+                  .split(_metadataSeparator)
                   .map(
                     (part) => formatVideoMetadata(
                       part,

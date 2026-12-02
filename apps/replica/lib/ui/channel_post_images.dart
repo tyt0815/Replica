@@ -62,13 +62,16 @@ class _ChannelPostImagesState extends State<ChannelPostImages> {
     super.dispose();
   }
 
-  Widget _image(String url) => ClipRRect(
+  Widget _image(String url, int decodeWidth) => ClipRRect(
     borderRadius: BorderRadius.circular(10),
     child: Image.network(
       url,
       fit: BoxFit.contain,
       width: double.infinity,
       height: double.infinity,
+      cacheWidth: decodeWidth,
+      filterQuality: FilterQuality.low,
+      gaplessPlayback: true,
       errorBuilder: (_, _, _) =>
           const Center(child: Icon(Icons.broken_image_outlined)),
     ),
@@ -77,18 +80,23 @@ class _ChannelPostImagesState extends State<ChannelPostImages> {
   @override
   Widget build(BuildContext context) {
     if (widget.images.isEmpty) return const SizedBox.shrink();
+    final dpr = MediaQuery.devicePixelRatioOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final imageWidth = (constraints.maxWidth - 28).clamp(
           1.0,
           double.infinity,
         );
+        final decodeWidth = (((imageWidth * dpr) / 64).ceil() * 64).clamp(
+          128,
+          2048,
+        );
         return SizedBox(
           height: imageWidth / _aspectRatio,
           child: widget.images.length == 1
               ? Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: _image(widget.images.first),
+                  child: _image(widget.images.first, decodeWidth),
                 )
               : _ImagePages(
                   key: ValueKey(constraints.maxWidth),
@@ -106,7 +114,7 @@ class _ChannelPostImagesState extends State<ChannelPostImages> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            _image(widget.images[index]),
+                            _image(widget.images[index], decodeWidth),
                             Positioned(
                               top: 8,
                               right: 8,

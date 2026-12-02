@@ -638,22 +638,31 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
     return const SizedBox(height: 12);
   }
 
-  Widget _avatar(VideoComment comment, double size) => CircleAvatar(
-    radius: size / 2,
-    backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-    child: ClipOval(
-      child: comment.avatar?.isNotEmpty == true
-          ? Image.network(
-              comment.avatar!,
-              width: size,
-              height: size,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) =>
-                  Icon(Icons.person_outline_rounded, size: size * 0.65),
-            )
-          : Icon(Icons.person_outline_rounded, size: size * 0.65),
-    ),
-  );
+  Widget _avatar(VideoComment comment, double size) {
+    final decodeSize = (size * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(48, 160);
+    return CircleAvatar(
+      radius: size / 2,
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: ClipOval(
+        child: comment.avatar?.isNotEmpty == true
+            ? Image.network(
+                comment.avatar!,
+                width: size,
+                height: size,
+                cacheWidth: decodeSize,
+                cacheHeight: decodeSize,
+                filterQuality: FilterQuality.low,
+                gaplessPlayback: true,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) =>
+                    Icon(Icons.person_outline_rounded, size: size * 0.65),
+              )
+            : Icon(Icons.person_outline_rounded, size: size * 0.65),
+      ),
+    );
+  }
 
   Widget _commentRow(
     VideoComment comment, {

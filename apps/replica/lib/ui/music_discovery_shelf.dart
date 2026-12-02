@@ -29,6 +29,9 @@ class MusicDiscoveryShelf extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final radius = VideoAppearance.radiusOf(context);
+    final decodeHeight = (99 * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(128, 360);
     final queue = [
       for (final entry in section.entries)
         if (entry is MusicFeedSong) entry.track,
@@ -112,6 +115,7 @@ class MusicDiscoveryShelf extends StatelessWidget {
                             children: [
                               CachedCoverImage(
                                 imageUrl: thumbnail,
+                                decodeHeight: decodeHeight,
                                 fit: BoxFit.cover,
                                 fallback: ColoredBox(
                                   color:

@@ -532,18 +532,17 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
     required double coverHeight,
     required bool hasQueueBelow,
   }) {
-    final media = MediaQuery.of(context);
-    final topInset = media.padding.top;
-    final bottomInset = hasQueueBelow ? 0.0 : media.padding.bottom;
+    final padding = MediaQuery.paddingOf(context);
+    final topInset = padding.top;
+    final bottomInset = hasQueueBelow ? 0.0 : padding.bottom;
     final remainingHeight = (paneHeight - coverHeight - bottomInset).clamp(
       0.0,
       paneHeight,
     );
     final useCompactControls = remainingHeight < 340;
-    final decodeHeight = (coverHeight * media.devicePixelRatio).round().clamp(
-      480,
-      1440,
-    );
+    final decodeHeight = (coverHeight * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(480, 1440);
 
     return Stack(
       fit: StackFit.expand,
@@ -622,14 +621,13 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
     required double squareSize,
     required bool hasQueueBelow,
   }) {
-    final media = MediaQuery.of(context);
-    final topInset = media.padding.top;
-    final bottomInset = hasQueueBelow ? 0.0 : media.padding.bottom;
+    final padding = MediaQuery.paddingOf(context);
+    final topInset = padding.top;
+    final bottomInset = hasQueueBelow ? 0.0 : padding.bottom;
     final isCompactHeight = paneHeight < 460;
-    final decodeHeight = (squareSize * media.devicePixelRatio).round().clamp(
-      480,
-      1440,
-    );
+    final decodeHeight = (squareSize * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(480, 1440);
 
     return Stack(
       fit: StackFit.expand,

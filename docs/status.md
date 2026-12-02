@@ -1,13 +1,18 @@
 # 개발 상태
 
-## Android 0.23.0 음악 탭 국가별 추천 음악·즐겨찾기 국가·16:9 영상 재생목록 카드
+## Android 0.23.0 음악 탭 국가별 추천·UI 렌더링/메모리 최적화
 
-- 버전은 `0.23.0+63`이다. GitHub Release 게시는 미진행이다.
+- 버전은 `0.23.0+63`이다.
 - [InnertubeSupplement.kt](../apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt), [ReplicaBackend.kt](../apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt): 국가 코드 지정 시 `UC-9-kyTW8ZkZNDHQJ6FgpwQ` YouTube Music Hub를 해당 `gl`로 조회하는 `fetchMusicHub`를 추가하고, `popular_music` 요청의 `country` 파라미터 및 YouTube 지원 지역 목록을 반환하는 `music_regions` 요청을 연결했다.
 - [music_feed.dart](../apps/replica/lib/models/music_feed.dart), [music_discovery_shelf.dart](../apps/replica/lib/ui/music_discovery_shelf.dart): 인기 음악 섹션의 가로 스크롤을 유지하면서 카드를 정사각형 음악 재생목록 형식에서 16:9 영상·영상 재생목록 형식(상단 겹침 바·우측 하단 `동영상 N개` 배지·재생 시간·시청 진행 바)으로 변경했다.
 - [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): `'인기 음악'` 제목을 가로 국가 선택 바(`현재 위치` + 즐겨찾기한 국가 칩 + 끝부분 별표 아이콘)로 교체했다. 별표 아이콘을 누르면 즐겨찾기 국가 설정 다이얼로그가 열리며 즐겨찾기한 국가가 항상 최상단에 고정 표시되고 `app_settings.json`에 저장된다. 국가 칩 선택 시 해당 국가 추천 음악을 불러오며, 재생목록 탭 시 영상 재생목록 상세 화면을, 곡 탭 시 영상 재생창(`VideoWatchPane`)을 연다.
-- 검증: `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷(59개 파일, 0개 변경)·정적 분석(이슈 없음)·Flutter 테스트 96개·Release 빌드(`dist/Replica-0.23.0-release.apk`, 26.5MB, SHA-256 `b955db7f9e8646cd57ca073b3879273dac8df6ad90ebb37cc53ae67601bd4229`)·서명·패키지·버전 검사를 통과했다.
-- 미검증: 실기기(Fold8 커버·내부 화면 세로·가로, 회전·접기·펼치기) 및 에뮬레이터에서 실제 YouTube Music Hub 국가별 실시간 응답·영상 재생목록 상세·영상 재생 확인은 미진행이다.
+- UI 최적화 10종 적용:
+  - [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 분할 화면 전환(`_splitMediaController`) 중 매 프레임 `_buildMediaDock` 재생성 제거, 분할 화면·PiP/음악 독 좌우 스왑을 `Positioned(left)`에서 `Transform.translate`로 전환, 다운로드 중인 곡 행의 `ValueListenableBuilder`를 진행률 문구·인디케이터로 축소, 내 페이지 계정 재생목록을 `CustomScrollView` + `SliverList.builder`로 가상화, 잔존 `MediaQuery.of`를 속성별 API로 교체, 홈 Shorts·시청 기록·독/계정 아바타에 디코딩 크기 제한 적용.
+  - [video_feed_card.dart](../apps/replica/lib/ui/video_feed_card.dart), [video_network_image.dart](../apps/replica/lib/ui/video_network_image.dart): `VideoWatchedProgressBar`를 자기 `track.id` 변경 시에만 리빌드되도록 분리하고, `VideoFeedCard`의 정규식을 정적 상수로 추출했다. `VideoNetworkImage`에 고정 폭 `LayoutBuilder` 생략과 `gaplessPlayback: true`를 적용했다.
+  - [now_playing_sheet.dart](../apps/replica/lib/ui/now_playing_sheet.dart), [music_discovery_shelf.dart](../apps/replica/lib/ui/music_discovery_shelf.dart), [account_playlist_card.dart](../apps/replica/lib/ui/account_playlist_card.dart), [video_comments_panel.dart](../apps/replica/lib/ui/video_comments_panel.dart), [video_description_panel.dart](../apps/replica/lib/ui/video_description_panel.dart), [channel_post_images.dart](../apps/replica/lib/ui/channel_post_images.dart): 잔존 `MediaQuery.of`를 속성별 API로 교체하고 카드·아바타·커뮤니티 이미지에 `decodeHeight`/`cacheWidth`/`cacheHeight` 및 `gaplessPlayback`을 적용했다.
+  - [ui_optimization_test.dart](../apps/replica/test/ui_optimization_test.dart): `VideoWatchedProgressBar`의 타 ID 무리빌드와 `VideoNetworkImage` 고정 폭 `LayoutBuilder` 생략 회귀 테스트 2건을 추가했다.
+- 검증: `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷(60개 파일, 0개 변경)·정적 분석(이슈 없음)·Flutter 테스트 98개·Release 빌드(`dist/Replica-0.23.0-release.apk`, 26.5MB)·서명·패키지·버전 검사를 통과했다.
+- 미검증: 실기기(Fold8 커버·내부 화면 세로·가로, 회전·접기·펼치기) 및 에뮬레이터에서 실제 YouTube Music Hub 국가별 실시간 응답·영상 재생목록 상세·영상 재생·UI 최적화 프레임 실측은 미진행이다.
 
 ## 0.22.6 배포 결과
 

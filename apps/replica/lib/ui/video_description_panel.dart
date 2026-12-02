@@ -227,17 +227,26 @@ class _DescriptionAvatar extends StatelessWidget {
   const _DescriptionAvatar({required this.session});
   final VideoWatchSession session;
   @override
-  Widget build(BuildContext context) => ClipOval(
-    child: SizedBox.square(
-      dimension: 28,
-      child: session.avatar?.isNotEmpty == true
-          ? Image.network(
-              session.avatar!,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) =>
-                  const Icon(Icons.person_outline_rounded),
-            )
-          : const Icon(Icons.person_outline_rounded),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final decodeSize = (28 * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(48, 128);
+    return ClipOval(
+      child: SizedBox.square(
+        dimension: 28,
+        child: session.avatar?.isNotEmpty == true
+            ? Image.network(
+                session.avatar!,
+                cacheWidth: decodeSize,
+                cacheHeight: decodeSize,
+                filterQuality: FilterQuality.low,
+                gaplessPlayback: true,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) =>
+                    const Icon(Icons.person_outline_rounded),
+              )
+            : const Icon(Icons.person_outline_rounded),
+      ),
+    );
+  }
 }
