@@ -1,5 +1,15 @@
 # 개발 상태
 
+## Android 0.22.0 설정 세부창 아이콘 제거·영상 재생목록 UI/독/패널·방향별 전체화면
+
+- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): `_buildSettingsNavigationRow`의 기본 `Icons.tune_rounded`를 제거해 설정 메인 화면에만 아이콘을 표시하고, 앱 정보·디스플레이·품질·저장소 관리·고급 세부 화면의 항목 아이콘을 제거했다.
+- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart), [video_playlist_panel.dart](apps/replica/lib/ui/video_playlist_panel.dart): 영상 재생목록 상세(`_buildAccountPlaylistPage`)를 썸네일 메인 컬러 추출(`_resolvePlaylistHeroPalette`) 그라데이션 히어로 + 좌우 꽉 찬 16:9 썸네일 + `모두 재생`/공유 버튼 + 16:9 가로 썸네일 영상 목록(`VideoPlaylistTrackRow`)으로 개편했다.
+- [video_watch_models.dart](apps/replica/lib/models/video_watch_models.dart), [video_playlist_panel.dart](apps/replica/lib/ui/video_playlist_panel.dart), [video_watch_layout.dart](apps/replica/lib/ui/video_watch_layout.dart), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 재생목록 영상을 실행할 때 일반 영상 재생창 하단에 반투명 재생목록 독(`VideoPlaylistDockBar`)을 배치하고, 탭하면 댓글창과 같은 실시간 슬라이드 패널(`VideoWatchPanel.playlist`, `VideoPlaylistPanel`)로 열리도록 구현했다. 반복·셔플 및 영상 종료 시 재생목록 다음 영상 자동 이동을 지원한다.
+- [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt), [platform_adapters.dart](apps/replica/lib/core/platform_adapters.dart), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 영상 전체화면 진입 시 영상 종횡비(`videoSurface.value.$2 < 1.0`)가 세로로 길면 `SCREEN_ORIENTATION_SENSOR_PORTRAIT`, 가로로 길면 `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`로 전환하도록 수정했다.
+- [video_comments_panel_test.dart](apps/replica/test/video_comments_panel_test.dart): `VideoWatchPanel.playlist` 헤더 드래그 스크롤 유지 테스트를 포함해 전체 65개 테스트가 통과했다.
+- 버전은 `0.22.0+56`이다. `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷·정적 분석·위젯 테스트 65개·서명과 패키지·버전 검사·Release 빌드를 통과했다. 산출물은 `dist/Replica-0.22.0-release.apk`(27,723,239바이트, SHA-256 `939085f58f8b12406d6f05ca2a9888b77beaf61ac01cd144c02d0df2e2989b8a`)와 해당 `.sha256`이다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 세로/가로 영상 전체화면 방향 전환, 재생목록 히어로 팔레트 및 재생목록 독·패널 실기기 동작은 미검증이다. GitHub Release 게시는 미진행이다.
+
 ## 0.21.2 배포 결과
 
 - [v0.21.2](https://github.com/tyt0815/Replica/releases/tag/v0.21.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `aadb3492b1bdd1050497cbc8eab9bad03d5ceff9`, 앱 버전은 `0.21.2+55`다.

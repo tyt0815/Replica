@@ -1,4 +1,57 @@
-enum VideoWatchPanel { details, comments }
+import 'library_models.dart';
+
+enum VideoWatchPanel { details, comments, playlist }
+
+class VideoPlaylistQueue {
+  const VideoPlaylistQueue({
+    required this.id,
+    required this.title,
+    this.subtitle = '',
+    required this.tracks,
+    required this.currentIndex,
+    this.repeat = false,
+    this.shuffle = false,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final List<TrackItem> tracks;
+  final int currentIndex;
+  final bool repeat;
+  final bool shuffle;
+
+  String get positionLabel =>
+      tracks.isEmpty ? '0/0' : '${currentIndex + 1}/${tracks.length}';
+
+  int? get nextIndex {
+    if (tracks.isEmpty) return null;
+    if (currentIndex + 1 < tracks.length) return currentIndex + 1;
+    if (repeat) return 0;
+    return null;
+  }
+
+  TrackItem? get nextTrack {
+    final idx = nextIndex;
+    if (idx == null || idx < 0 || idx >= tracks.length) return null;
+    return tracks[idx];
+  }
+
+  VideoPlaylistQueue copyWith({
+    List<TrackItem>? tracks,
+    int? currentIndex,
+    bool? repeat,
+    bool? shuffle,
+  }) => VideoPlaylistQueue(
+    id: id,
+    title: title,
+    subtitle: subtitle,
+    tracks: tracks ?? this.tracks,
+    currentIndex: currentIndex ?? this.currentIndex,
+    repeat: repeat ?? this.repeat,
+    shuffle: shuffle ?? this.shuffle,
+  );
+}
 
 class VideoComment {
   const VideoComment({

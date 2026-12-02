@@ -223,9 +223,12 @@ class PlatformAdapters {
 
   bool get supportsInlineVideo => Platform.isAndroid;
 
-  Future<void> setVideoFullscreen(bool enabled) async {
+  Future<void> setVideoFullscreen(bool enabled, {bool portrait = false}) async {
     if (Platform.isAndroid) {
-      await videoChannel.invokeMethod<void>('fullscreen', {'enabled': enabled});
+      await videoChannel.invokeMethod<void>('fullscreen', {
+        'enabled': enabled,
+        'portrait': portrait,
+      });
     }
   }
 

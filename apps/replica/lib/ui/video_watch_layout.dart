@@ -13,6 +13,7 @@ import 'video_comments_panel.dart';
 import 'video_description_panel.dart';
 import 'video_feed_card.dart';
 import 'video_player_controls.dart';
+import 'video_playlist_panel.dart';
 import 'video_watch_session.dart';
 
 class InlineVideoSurface extends StatelessWidget {
@@ -96,6 +97,10 @@ class VideoWatchPane extends StatefulWidget {
     this.onDragMinimizeStart,
     this.onDragMinimizeUpdate,
     this.onDragMinimizeEnd,
+    this.playlistQueue,
+    this.onSelectPlaylistIndex,
+    this.onTogglePlaylistRepeat,
+    this.onTogglePlaylistShuffle,
   });
   final VideoWatchSession session;
   final Widget surface;
@@ -108,6 +113,10 @@ class VideoWatchPane extends StatefulWidget {
   final VoidCallback? onDragMinimizeStart;
   final ValueChanged<double>? onDragMinimizeUpdate;
   final ValueChanged<double>? onDragMinimizeEnd;
+  final VideoPlaylistQueue? playlistQueue;
+  final ValueChanged<int>? onSelectPlaylistIndex;
+  final VoidCallback? onTogglePlaylistRepeat;
+  final VoidCallback? onTogglePlaylistShuffle;
   @override
   State<VideoWatchPane> createState() => _VideoWatchPaneState();
 }
@@ -351,6 +360,19 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
       onClose: _closePanel,
       scrollController: _panelScrollController,
     ),
+    VideoWatchPanel.playlist =>
+      widget.playlistQueue == null
+          ? const SizedBox.shrink()
+          : VideoPlaylistPanel(
+              key: ValueKey('playlist-${widget.playlistQueue!.id}'),
+              queue: widget.playlistQueue!,
+              onClose: _closePanel,
+              onSelectIndex: (index) =>
+                  widget.onSelectPlaylistIndex?.call(index),
+              onToggleRepeat: () => widget.onTogglePlaylistRepeat?.call(),
+              onToggleShuffle: () => widget.onTogglePlaylistShuffle?.call(),
+              scrollController: _panelScrollController,
+            ),
   };
 
   Widget _buildStatusBarBackdrop(double topInset, Color color) {
@@ -410,6 +432,16 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
                 fit: StackFit.expand,
                 children: [
                   overview,
+                  if (widget.playlistQueue case final queue?)
+                    Positioned(
+                      left: 8,
+                      right: 8,
+                      bottom: MediaQuery.viewPaddingOf(context).bottom + 6,
+                      child: VideoPlaylistDockBar(
+                        queue: queue,
+                        onOpen: () => _openPanel(VideoWatchPanel.playlist),
+                      ),
+                    ),
                   if (_renderedPanel case final activePanel?)
                     AnimatedBuilder(
                       animation: _panelController,
@@ -535,7 +567,10 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
         key: PageStorageKey('watch-details-${video.track.id}'),
         controller: _overviewScrollController,
         padding: EdgeInsets.only(
-          bottom: MediaQuery.viewPaddingOf(context).bottom + 14,
+          bottom:
+              MediaQuery.viewPaddingOf(context).bottom +
+              14 +
+              (widget.playlistQueue != null ? 76 : 0),
         ),
         children: [
           Padding(

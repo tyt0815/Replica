@@ -18,6 +18,7 @@ import '../playback/replica_audio_handler.dart';
 import '../theme/replica_theme.dart';
 import 'coss_components.dart';
 import 'now_playing_sheet.dart';
+import 'video_playlist_panel.dart';
 import 'video_watch_pane.dart';
 import 'account_playlist_card.dart';
 import 'channel_page.dart';
@@ -102,6 +103,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _isNowPlayingOpen = false;
   bool _nowPlayingOnRight = false;
   bool _musicDockDismissed = false;
+  VideoPlaylistQueue? _videoPlaylistQueue;
   bool _videoExpanded = false;
   bool _videoFullscreen = false;
   bool _inSystemPip = false;
@@ -1898,7 +1900,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     unawaited(_downloadAndPlay(track, queue: queue));
   }
 
-  Future<void> _openSearchVideo(TrackItem track) async {
+  Future<void> _openSearchVideo(
+    TrackItem track, {
+    VideoPlaylistQueue? playlistQueue,
+  }) async {
     if (!_adapters.supportsInlineVideo) {
       _showSnack('영상 스트리밍은 Android에서 지원합니다.');
       return;
@@ -1908,6 +1913,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
+    _videoPlaylistQueue = playlistQueue;
     final openGeneration = ++_videoOpenGeneration;
     if (_video?.track.id != track.id) {
       final onWifi = await _adapters.isWifiConnected();
@@ -1926,7 +1932,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           unawaited(_saveAppSettings());
         },
         onEnded: () {
-          if (!mounted || !identical(_video, video) || !video.autoplay) return;
+          if (!mounted || !identical(_video, video)) return;
+          final queue = _videoPlaylistQueue;
+          if (queue != null) {
+            final nextIdx = queue.nextIndex;
+            if (nextIdx != null) {
+              unawaited(_openPlaylistQueueIndex(nextIdx));
+              return;
+            }
+          }
+          if (!video.autoplay) return;
           final next = video.related.firstOrNull;
           if (next != null) _openSearchVideo(next.track);
         },
@@ -1944,6 +1959,59 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (!_video!.playing) unawaited(_video!.togglePlayback());
     }
     _openVideoWindow();
+  }
+
+  Future<void> _openAccountPlaylistVideo(
+    AccountPlaylist playlist,
+    List<TrackItem> tracks,
+    int index,
+  ) async {
+    if (index < 0 || index >= tracks.length) return;
+    final queue = VideoPlaylistQueue(
+      id: playlist.id,
+      title: playlist.title,
+      subtitle: playlist.subtitle,
+      tracks: List<TrackItem>.unmodifiable(tracks),
+      currentIndex: index,
+    );
+    await _openSearchVideo(tracks[index], playlistQueue: queue);
+  }
+
+  Future<void> _openPlaylistQueueIndex(int index) async {
+    final queue = _videoPlaylistQueue;
+    if (queue == null || index < 0 || index >= queue.tracks.length) return;
+    final updated = queue.copyWith(currentIndex: index);
+    await _openSearchVideo(updated.tracks[index], playlistQueue: updated);
+  }
+
+  void _toggleVideoPlaylistRepeat() {
+    final queue = _videoPlaylistQueue;
+    if (queue == null) return;
+    setState(() {
+      _videoPlaylistQueue = queue.copyWith(repeat: !queue.repeat);
+    });
+  }
+
+  void _toggleVideoPlaylistShuffle() {
+    final queue = _videoPlaylistQueue;
+    if (queue == null || queue.tracks.length <= 1) return;
+    final nextShuffle = !queue.shuffle;
+    final current = queue.tracks[queue.currentIndex];
+    final rest = [
+      for (var i = 0; i < queue.tracks.length; i++)
+        if (i != queue.currentIndex) queue.tracks[i],
+    ];
+    if (nextShuffle) {
+      rest.shuffle();
+    }
+    final reordered = [current, ...rest];
+    setState(() {
+      _videoPlaylistQueue = queue.copyWith(
+        tracks: List<TrackItem>.unmodifiable(reordered),
+        currentIndex: 0,
+        shuffle: nextShuffle,
+      );
+    });
   }
 
   void _openVideoWindow() {
@@ -2028,6 +2096,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _pipDismissController.value = 0.0;
     setState(() {
       _video = null;
+      _videoPlaylistQueue = null;
       _videoExpanded = false;
       _preferredMedia = _MediaWindow.music;
       _videoOnLeft = _defaultVideoOnLeft;
@@ -2040,9 +2109,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   void _setVideoFullscreen(bool enabled) {
     if (_videoFullscreen == enabled) return;
+    final aspect = _video?.videoSurface.value.$2 ?? (16 / 9);
+    final portrait = enabled && aspect < 1.0;
     setState(() => _videoFullscreen = enabled);
     _syncOverlayMounts();
-    unawaited(_videoAction(() => _adapters.setVideoFullscreen(enabled)));
+    unawaited(
+      _videoAction(
+        () => _adapters.setVideoFullscreen(enabled, portrait: portrait),
+      ),
+    );
   }
 
   Future<void> _videoAction(Future<void> Function() action) async {
@@ -2335,6 +2410,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       onSelectVideo: _openSearchVideo,
       onRate: (status) => unawaited(_videoAction(() => video.rate(status))),
       onSubscribe: () => unawaited(_videoAction(video.toggleSubscription)),
+      playlistQueue: _videoPlaylistQueue,
+      onSelectPlaylistIndex: (index) =>
+          unawaited(_openPlaylistQueueIndex(index)),
+      onTogglePlaylistRepeat: _toggleVideoPlaylistRepeat,
+      onTogglePlaylistShuffle: _toggleVideoPlaylistShuffle,
       onOpenChannel: (url, title, avatar) {
         if (allowSwipeDown) _minimizeVideoWindow();
         _openChannelPage(url, title, avatar, tabIndex: _tabIndex);
@@ -6146,21 +6226,223 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Widget _buildAccountPlaylistPage(
     BuildContext context,
     AccountPlaylist playlist,
-  ) => ReplicaFloatingBackOverlay(
-    tooltip: '뒤로',
-    onBack: _closeAccountPlaylist,
-    child: _buildRefreshableVideoFeed(
-      context,
-      _accountPlaylistVideos,
-      bottomPadding: _dockBottomPadding(context),
-      header: _buildTabHeader(
-        context,
-        Theme.of(context),
-        playlist.title,
-        reserveBackSpace: true,
+  ) {
+    final feed = _accountPlaylistVideos;
+    final heroThumb = playlist.thumbnail.isNotEmpty
+        ? playlist.thumbnail
+        : (feed.results.firstOrNull?.thumbnail ?? '');
+    final heroPalette = _resolvePlaylistHeroPalette(
+      heroThumb,
+      playlist.id,
+      const Color(0xFF423A36),
+    );
+    final heroRadius = _thumbnailRadius.toDouble().clamp(8.0, 20.0);
+    final countLabel = playlist.itemCount.isNotEmpty
+        ? (playlist.itemCount.contains('동영상') ||
+                  playlist.itemCount.contains('개')
+              ? playlist.itemCount
+              : '동영상 ${playlist.itemCount}개')
+        : (feed.results.isNotEmpty ? '동영상 ${feed.results.length}개' : '');
+    final metaParts = [
+      '재생목록',
+      if (countLabel.isNotEmpty) countLabel,
+      if (playlist.subtitle.isNotEmpty) playlist.subtitle,
+    ];
+    return ReplicaFloatingBackOverlay(
+      tooltip: '뒤로',
+      onBack: _closeAccountPlaylist,
+      child: RefreshIndicator(
+        edgeOffset: 56,
+        onRefresh: () => _loadVideoFeed(
+          _accountPlaylistVideos,
+          reset: true,
+          pullToRefresh: true,
+        ),
+        child: CustomScrollView(
+          key: const Key('account-playlist-videos'),
+          controller: feed.scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverToBoxAdapter(
+              child: DecoratedBox(
+                key: const Key('account-playlist-hero'),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [heroPalette.mainColor, heroPalette.deepColor],
+                  ),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 62, 16, 18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(heroRadius),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: heroThumb.isNotEmpty
+                              ? CachedCoverImage(
+                                  imageUrl: heroThumb,
+                                  itemId: playlist.id,
+                                  highRes: true,
+                                  fit: BoxFit.cover,
+                                  fallback: ColoredBox(
+                                    color: heroPalette.deepColor,
+                                    child: const Icon(
+                                      Icons.playlist_play_rounded,
+                                      size: 56,
+                                      color: Colors.white54,
+                                    ),
+                                  ),
+                                )
+                              : ColoredBox(
+                                  color: heroPalette.deepColor,
+                                  child: const Icon(
+                                    Icons.playlist_play_rounded,
+                                    size: 56,
+                                    color: Colors.white54,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        playlist.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: ReplicaFontSize.displayTitle,
+                          fontWeight: FontWeight.w800,
+                          height: 1.2,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        metaParts.join(' • '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: ReplicaFontSize.meta,
+                          height: 1.3,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              key: const Key('account-playlist-play-all'),
+                              onPressed: feed.results.isEmpty
+                                  ? null
+                                  : () => unawaited(
+                                      _openAccountPlaylistVideo(
+                                        playlist,
+                                        feed.results,
+                                        0,
+                                      ),
+                                    ),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: Colors.black87,
+                                disabledBackgroundColor: Colors.white
+                                    .withValues(alpha: 0.45),
+                                disabledForegroundColor: Colors.black45,
+                                minimumSize: const Size(0, 44),
+                                shape: const StadiumBorder(),
+                                textStyle: const TextStyle(
+                                  fontSize: ReplicaFontSize.body,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 22,
+                              ),
+                              label: const Text('모두 재생'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          IconButton(
+                            tooltip: 'YouTube에서 보기',
+                            onPressed: () => unawaited(
+                              _videoAction(
+                                () => _adapters.openExternalUrl(
+                                  'https://www.youtube.com${playlist.url}',
+                                ),
+                              ),
+                            ),
+                            style: IconButton.styleFrom(
+                              backgroundColor: Colors.white.withValues(
+                                alpha: 0.18,
+                              ),
+                              foregroundColor: Colors.white,
+                              minimumSize: const Size.square(44),
+                            ),
+                            icon: const Icon(Icons.share_rounded, size: 20),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SliverToBoxAdapter(child: SizedBox(height: 6)),
+            SliverList(
+              delegate: SliverChildBuilderDelegate((context, index) {
+                final track = feed.results[index];
+                return VideoPlaylistTrackRow(
+                  key: ValueKey('video-card-${track.id}'),
+                  track: track,
+                  thumbnailWidth: 148,
+                  radius: _thumbnailRadius.toDouble(),
+                  onTap: () => unawaited(
+                    _openAccountPlaylistVideo(playlist, feed.results, index),
+                  ),
+                );
+              }, childCount: feed.results.length),
+            ),
+            if (!feed.refreshing && feed.loading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(
+                    child: CircularProgressIndicator(color: replicaAccentColor),
+                  ),
+                ),
+              )
+            else if (!feed.refreshing && feed.error != null)
+              SliverToBoxAdapter(
+                child: Center(
+                  child: TextButton(
+                    onPressed: () =>
+                        _loadVideoFeed(feed, reset: feed.results.isEmpty),
+                    child: const Text('영상을 불러오지 못했습니다. 다시 시도'),
+                  ),
+                ),
+              )
+            else if (!feed.refreshing && feed.requested && feed.results.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    feed.emptyMessage ?? '표시할 영상이 없습니다.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: SizedBox(height: _dockBottomPadding(context)),
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _buildAccountPlaylistCard(AccountPlaylist playlist) =>
       AccountPlaylistCard(
@@ -6782,14 +7064,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     Key? key,
     required String title,
     String? subtitle,
-    IconData icon = Icons.tune_rounded,
+    IconData? icon,
     Widget? trailing,
     required VoidCallback? onTap,
   }) => ListTile(
     key: key,
     contentPadding: const EdgeInsets.symmetric(horizontal: 20),
     minVerticalPadding: 12,
-    leading: Icon(icon, size: 28, color: theme.colorScheme.onSurface),
+    leading: icon == null
+        ? null
+        : Icon(icon, size: 28, color: theme.colorScheme.onSurface),
     title: Text(
       title,
       style: theme.textTheme.bodyLarge?.copyWith(

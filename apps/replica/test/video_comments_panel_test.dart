@@ -166,6 +166,24 @@ void main() {
             body: VideoWatchPane(
               session: session,
               surface: const ColoredBox(color: Colors.black),
+              playlistQueue: panel == VideoWatchPanel.playlist
+                  ? VideoPlaylistQueue(
+                      id: 'PLtest',
+                      title: '테스트 재생목록',
+                      subtitle: '테스트 채널',
+                      currentIndex: 0,
+                      tracks: [
+                        for (var i = 0; i < 20; i++)
+                          TrackItem.fromCoreJson({
+                            'video_id':
+                                'plvideo${i.toString().padLeft(4, '0')}',
+                            'title': 'Playlist video $i',
+                            'artist': 'Channel',
+                            'duration': '3:20',
+                          }),
+                      ],
+                    )
+                  : null,
               onMinimize: () {},
               onFullscreen: () {},
               onShare: () {},
@@ -179,15 +197,24 @@ void main() {
       );
       await tester.pumpAndSettle();
       final panelFinder = find.byKey(
-        Key(
-          panel == VideoWatchPanel.comments
-              ? 'video-comments-panel'
-              : 'video-description-panel',
-        ),
+        Key(switch (panel) {
+          VideoWatchPanel.comments => 'video-comments-panel',
+          VideoWatchPanel.details => 'video-description-panel',
+          VideoWatchPanel.playlist => 'video-playlist-panel',
+        }),
       );
-      final list = panel == VideoWatchPanel.comments
-          ? find.byKey(const Key('video-comments-list'))
-          : find.descendant(of: panelFinder, matching: find.byType(ListView));
+      final list = switch (panel) {
+        VideoWatchPanel.comments => find.byKey(
+          const Key('video-comments-list'),
+        ),
+        VideoWatchPanel.playlist => find.byKey(
+          const Key('video-playlist-items'),
+        ),
+        VideoWatchPanel.details => find.descendant(
+          of: panelFinder,
+          matching: find.byType(ListView),
+        ),
+      };
       await tester.drag(list, const Offset(0, -300));
       await tester.pumpAndSettle();
       final scroll = tester

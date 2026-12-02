@@ -215,7 +215,10 @@ class MainActivity : AudioServiceActivity() {
                             window.attributes = attributes
                         }
                         if (previousVideoOrientation == null) previousVideoOrientation = requestedOrientation
-                        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        val portrait = call.argument<Boolean>("portrait") == true
+                        requestedOrientation = if (portrait)
+                            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                         controller.hide(systemBars)
                     } else {
