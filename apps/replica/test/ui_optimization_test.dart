@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:replica/models/library_models.dart';
+import 'package:replica/theme/replica_theme.dart';
+import 'package:replica/ui/replica_back_button.dart';
+import 'package:replica/ui/replica_button_surface.dart';
 import 'package:replica/ui/video_feed_card.dart';
 import 'package:replica/ui/video_network_image.dart';
 
@@ -91,6 +94,46 @@ void main() {
       );
       final image = tester.widget<Image>(find.byType(Image));
       expect(image.gaplessPlayback, isTrue);
+    },
+  );
+
+  testWidgets(
+    'ReplicaButtonSurface and ReplicaBackButton use dark surface in dark theme',
+    (tester) async {
+      final darkTheme = buildReplicaDarkTheme();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: darkTheme,
+          home: Scaffold(
+            body: Column(
+              children: [
+                const ReplicaButtonSurface(
+                  key: Key('dark-surface'),
+                  child: SizedBox(width: 80, height: 40),
+                ),
+                ReplicaBackButton(onPressed: () {}),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final surfaceMaterial = tester.widget<Material>(
+        find.descendant(
+          of: find.byKey(const Key('dark-surface')),
+          matching: find.byType(Material),
+        ),
+      );
+      expect(surfaceMaterial.color, darkTheme.colorScheme.surfaceContainerHigh);
+      expect(surfaceMaterial.color, isNot(Colors.white));
+
+      final backMaterial = tester.widget<Material>(
+        find.descendant(
+          of: find.byType(ReplicaBackButton),
+          matching: find.byType(Material),
+        ),
+      );
+      expect(backMaterial.color, darkTheme.colorScheme.surfaceContainerHigh);
     },
   );
 }

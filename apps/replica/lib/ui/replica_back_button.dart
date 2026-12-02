@@ -19,17 +19,25 @@ class ReplicaBackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const accent = Color(0xFFFF0035);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
     final button = SizedBox.square(
       dimension: size,
       child: ReplicaButtonSurface(
-        shape: const CircleBorder(),
+        shape: CircleBorder(
+          side: BorderSide(
+            color: isDark ? theme.colorScheme.outline : const Color(0x14000000),
+          ),
+        ),
         child: InkWell(
           customBorder: const CircleBorder(),
           onTap: onPressed,
           child: Icon(
             Icons.chevron_left_rounded,
             size: iconSize,
-            color: onPressed == null ? Colors.black38 : accent,
+            color: onPressed == null
+                ? theme.colorScheme.onSurface.withValues(alpha: 0.35)
+                : accent,
           ),
         ),
       ),

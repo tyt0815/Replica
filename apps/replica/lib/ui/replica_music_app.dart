@@ -5981,7 +5981,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  Color get _dockForeground => Colors.black87;
+  Color _dockForeground(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.brightness == Brightness.dark
+        ? theme.colorScheme.onSurface
+        : Colors.black87;
+  }
 
   Widget _buildDockShell({
     required Key key,
@@ -6012,8 +6017,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ValueChanged<double>? onHorizontalDragUpdate,
     void Function(double distance, double velocity)? onHorizontalDragEnd,
   }) {
-    final activePillColor = Colors.black.withValues(alpha: 0.07);
-    final inactiveColor = _dockForeground;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activePillColor = isDark
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.black.withValues(alpha: 0.07);
+    final inactiveColor = _dockForeground(context);
     final myPageSelected = _tabIndex == 0;
 
     final dock = _buildDockShell(
@@ -9693,8 +9701,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _selectedEditingTracks.isNotEmpty && !_isSavingPlaylistEdit;
     final canSelectAll = _editingTracks.isNotEmpty && !_isSavingPlaylistEdit;
     final allSelected = _allEditingTracksSelected;
-    final theme = buildReplicaLightTheme();
-    final activeColor = _dockForeground;
+    final theme = Theme.of(context);
+    final activeColor = _dockForeground(context);
     final disabledColor = theme.colorScheme.onSurfaceVariant.withValues(
       alpha: 0.4,
     );
@@ -10368,7 +10376,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     void Function(double distance, double velocity)? onHorizontalDragEnd,
   }) {
     final track = _hasMusicDock ? _activeTrack : null;
-    final theme = buildReplicaLightTheme();
+    final theme = Theme.of(context);
     final iconColor = theme.colorScheme.onSurface;
     final disabledColor = theme.colorScheme.onSurfaceVariant.withValues(
       alpha: 0.35,
@@ -10973,18 +10981,28 @@ class _DockCircleSurface extends StatelessWidget {
   final bool accentActive;
 
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
-    child: ReplicaButtonSurface(
-      color: accentActive ? replicaAccentColor : Colors.white,
-      shape: CircleBorder(
-        side: accentActive
-            ? BorderSide.none
-            : const BorderSide(color: Color(0x14000000)),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return SizedBox.square(
+      dimension: size,
+      child: ReplicaButtonSurface(
+        color: accentActive
+            ? replicaAccentColor
+            : (isDark ? theme.colorScheme.surfaceContainerHigh : Colors.white),
+        shape: CircleBorder(
+          side: accentActive
+              ? BorderSide.none
+              : BorderSide(
+                  color: isDark
+                      ? theme.colorScheme.outline
+                      : const Color(0x14000000),
+                ),
+        ),
+        child: child,
       ),
-      child: child,
-    ),
-  );
+    );
+  }
 }
 
 class _DockCircleButton extends StatelessWidget {
@@ -11022,7 +11040,8 @@ class _DockCircleButton extends StatelessWidget {
               icon,
               size: iconSize,
               color: onPressed == null
-                  ? Colors.black38
+                  ? Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.35)
                   : (iconColor ?? replicaAccentColor),
             ),
           ),
@@ -11048,12 +11067,21 @@ class _FloatingDockCapsule extends StatelessWidget {
   final EdgeInsetsGeometry padding;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: height,
-    child: ReplicaButtonSurface(
-      child: Padding(padding: padding, child: child),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return SizedBox(
+      height: height,
+      child: ReplicaButtonSurface(
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: isDark ? theme.colorScheme.outline : const Color(0x14000000),
+          ),
+        ),
+        child: Padding(padding: padding, child: child),
+      ),
+    );
+  }
 }
 
 int _readIntSetting(Map<String, dynamic> json, String key, int fallback) {
