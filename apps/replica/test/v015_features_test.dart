@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:replica/core/replica_music_core.dart';
@@ -10,6 +12,7 @@ class _ChannelTestCore extends ReplicaMusicCoreBridge {
 
   final bool longList;
   final List<Map<String, dynamic>> requests = [];
+  Completer<Map<String, dynamic>>? pendingPage;
 
   @override
   String get coreVersion => 'test';
@@ -27,6 +30,7 @@ class _ChannelTestCore extends ReplicaMusicCoreBridge {
     requests.add(request);
     final url = request['url'] as String? ?? '';
     if (request['op'] == 'channel_page') {
+      if (pendingPage != null) return pendingPage!.future;
       final isVideos = url.contains('videos');
       final isShorts = url.endsWith('/shorts');
       return {
@@ -333,6 +337,63 @@ void main() {
         core.requests.where((r) => '${r['url']}'.endsWith('/shorts')),
         hasLength(1),
       );
+    },
+  );
+
+  testWidgets(
+    'Channel pull-to-refresh keeps content and uses one loading indicator',
+    (tester) async {
+      final core = _ChannelTestCore();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChannelPage(
+            core: core,
+            url: '/channel/UC1234567890',
+            initialTitle: '박종윤(축구)',
+            bottomPadding: 24,
+            onBack: () {},
+            onSelectVideo: (_) {},
+            onSelectPlaylist: (_) {},
+            onSelectChannel: (_, _, _) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final refreshFinder = find.byKey(
+        const ValueKey('channel-refresh-/channel/UC1234567890'),
+      );
+      expect(find.byType(VideoFeedCard), findsOneWidget);
+      core.pendingPage = Completer<Map<String, dynamic>>();
+      final refresh = tester.state<RefreshIndicatorState>(refreshFinder).show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CustomScrollView).first,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+      expect(find.byType(VideoFeedCard), findsOneWidget);
+      core.pendingPage!.complete({
+        'sections': [
+          {
+            'title': '동영상',
+            'items': [
+              {
+                'video_id': 'fresh_ch_001',
+                'title': '새 채널 영상',
+                'artist': '박종윤(축구)',
+                'duration': '5:00',
+              },
+            ],
+          },
+        ],
+      });
+      await tester.pumpAndSettle();
+      await refresh;
+      expect(find.text('새 채널 영상'), findsOneWidget);
     },
   );
 }

@@ -120,7 +120,7 @@ class _ChannelPageState extends State<ChannelPage> {
   void _selectTab(String url) {
     if (url == _activeTabUrl) return;
     final currentUrl = _activeTabUrl;
-    if (currentUrl != null && !_loading) {
+    if (currentUrl != null && (!_loading || _refreshing)) {
       _tabStates[currentUrl] = _currentTabState;
     }
     final cached = _tabStates[url];
@@ -141,6 +141,7 @@ class _ChannelPageState extends State<ChannelPage> {
       _error = cached.error;
       _emptyMessage = cached.emptyMessage;
       _loading = false;
+      _refreshing = false;
       _loadingMore = false;
     });
   }
@@ -180,6 +181,7 @@ class _ChannelPageState extends State<ChannelPage> {
   String? _continuation;
   final Set<String> _seenCursors = {};
   bool _loading = true;
+  bool _refreshing = false;
   bool _loadingMore = false;
   String? _error;
   String? _emptyMessage;
@@ -231,19 +233,23 @@ class _ChannelPageState extends State<ChannelPage> {
     required String url,
     String? continuation,
     bool resetHeader = false,
+    bool pullToRefresh = false,
   }) async {
     final gen = ++_generation;
     setState(() {
       _loading = true;
+      _refreshing = pullToRefresh;
       _loadingMore = false;
       _error = null;
       _emptyMessage = null;
       _activeTabUrl = url;
-      _sections = const [];
-      _posts = const [];
+      if (!pullToRefresh) {
+        _sections = const [];
+        _posts = const [];
+        _chips = const [];
+      }
       _continuation = null;
       _seenCursors.clear();
-      _chips = const [];
     });
     if (url == _postsTabSentinel) {
       await _loadPosts(gen: gen, append: false);
@@ -262,6 +268,7 @@ class _ChannelPageState extends State<ChannelPage> {
       if (!mounted || gen != _generation) return;
       setState(() {
         _loading = false;
+        _refreshing = false;
         _error = '채널 정보를 불러오지 못했습니다.';
       });
     }
@@ -316,12 +323,14 @@ class _ChannelPageState extends State<ChannelPage> {
             ? nextCursor
             : null;
         _loading = false;
+        _refreshing = false;
         _loadingMore = false;
       });
     } catch (_) {
       if (!mounted || gen != _generation) return;
       setState(() {
         _loading = false;
+        _refreshing = false;
         _loadingMore = false;
         if (!append) _error = '게시물을 불러오지 못했습니다.';
       });
@@ -474,6 +483,7 @@ class _ChannelPageState extends State<ChannelPage> {
           : null;
       _emptyMessage = data['empty_message'] as String? ?? _emptyMessage;
       _loading = false;
+      _refreshing = false;
       _loadingMore = false;
     });
   }
@@ -577,7 +587,7 @@ class _ChannelPageState extends State<ChannelPage> {
     final chips = state?.chips ?? const <_ChannelChip>[];
     final sections = state?.sections ?? const <_ChannelSection>[];
     final posts = state?.posts ?? const <_ChannelPost>[];
-    final loading = active ? _loading : state == null;
+    final loading = active ? (_loading && !_refreshing) : state == null;
     final loadingMore = active && _loadingMore;
     final error = state?.error;
     final emptyMessage = state?.emptyMessage;
@@ -596,7 +606,7 @@ class _ChannelPageState extends State<ChannelPage> {
       },
       child: RefreshIndicator(
         key: ValueKey('channel-refresh-$url'),
-        onRefresh: () => _loadPage(url: url),
+        onRefresh: () => _loadPage(url: url, pullToRefresh: true),
         child: CustomScrollView(
           key: PageStorageKey(url),
           physics: const AlwaysScrollableScrollPhysics(),

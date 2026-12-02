@@ -321,6 +321,142 @@ void main() {
     },
   );
 
+  testWidgets(
+    'My page, subscriptions and library pull-to-refresh use one loading indicator',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      final core = _FakeWatchableMusicCore();
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          core: core,
+          adapters: _FakeLoggedInAdapters(),
+          audioEngine: _FakeAudioEngine(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      await tester.pumpAndSettle();
+      final myPage = find.byKey(const Key('my-page'));
+      expect(find.text('Account watched video'), findsOneWidget);
+      expect(find.text('Ordinary YouTube playlist'), findsOneWidget);
+      core.pendingHistory = Completer<Map<String, dynamic>>();
+      core.pendingPlaylists = Completer<Map<String, dynamic>>();
+      final myPageRefresh = tester
+          .state<RefreshIndicatorState>(
+            find.ancestor(of: myPage, matching: find.byType(RefreshIndicator)),
+          )
+          .show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      expect(
+        find.descendant(
+          of: myPage,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+      expect(find.text('Account watched video'), findsOneWidget);
+      expect(find.text('Ordinary YouTube playlist'), findsOneWidget);
+      core.pendingHistory!.complete({
+        'tracks': [
+          {
+            'video_id': 'watch999999',
+            'title': '새 시청 기록',
+            'artist': 'YouTube channel',
+            'duration': '2:00',
+          },
+        ],
+      });
+      core.pendingPlaylists!.complete({
+        'playlists': [
+          {'id': 'PLfresh', 'title': '새 재생목록', 'url': '/playlist?list=PLfresh'},
+        ],
+      });
+      await tester.pumpAndSettle();
+      await myPageRefresh;
+      expect(find.text('새 시청 기록'), findsOneWidget);
+      expect(find.text('새 재생목록'), findsOneWidget);
+      core.pendingHistory = null;
+      core.pendingPlaylists = null;
+
+      await tester.tap(find.byIcon(Icons.subscriptions_outlined));
+      await tester.pumpAndSettle();
+      final subFeed = find.byKey(const Key('subscriptions-video-feed'));
+      expect(
+        find.byKey(const ValueKey('video-card-sub0000001')),
+        findsOneWidget,
+      );
+      core.pendingSubscriptions = Completer<Map<String, dynamic>>();
+      final subRefresh = tester
+          .state<RefreshIndicatorState>(
+            find.ancestor(of: subFeed, matching: find.byType(RefreshIndicator)),
+          )
+          .show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      expect(
+        find.descendant(
+          of: subFeed,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('video-card-sub0000001')),
+        findsOneWidget,
+      );
+      core.pendingSubscriptions!.complete({
+        'tracks': [
+          {
+            'video_id': 'sub0000099',
+            'title': '새 구독 영상',
+            'artist': '구독 채널',
+            'duration': '4:00',
+          },
+        ],
+      });
+      await tester.pumpAndSettle();
+      await subRefresh;
+      expect(
+        find.byKey(const ValueKey('video-card-sub0000099')),
+        findsOneWidget,
+      );
+      core.pendingSubscriptions = null;
+
+      await tester.tap(find.byIcon(Icons.music_note_outlined));
+      await tester.pumpAndSettle();
+      final libRefreshFinder = find.byKey(
+        const Key('library-refresh-indicator'),
+      );
+      core.pendingPopularMusic = Completer<Map<String, dynamic>>();
+      final libRefresh = tester
+          .state<RefreshIndicatorState>(libRefreshFinder)
+          .show();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.descendant(
+            of: libRefreshFinder,
+            matching: find.byType(ListView),
+          ),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+      core.pendingPopularMusic!.complete({'sections': const []});
+      await tester.pumpAndSettle();
+      await libRefresh;
+      core.pendingPopularMusic = null;
+    },
+  );
+
   testWidgets('Main tabs display pull-to-refresh below their headers', (
     tester,
   ) async {
@@ -2950,11 +3086,37 @@ class _FakeWatchableMusicCore extends _FakeSearchVideoCore {
   final List<Map<String, dynamic>> accountPlaylistRequests = [];
   final List<Map<String, dynamic>> accountPlaylistVideoRequests = [];
   Completer<Map<String, dynamic>>? pendingPlaylists;
+  Completer<Map<String, dynamic>>? pendingSubscriptions;
+  Completer<Map<String, dynamic>>? pendingPopularMusic;
   final List<Map<String, dynamic>> watchHistoryRequests = [];
   bool failHistory = false;
   Completer<Map<String, dynamic>>? pendingHistory;
   @override
   Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
+    if (request['op'] == 'subscriptions') {
+      if (pendingSubscriptions != null) return pendingSubscriptions!.future;
+      return {
+        'channels': [
+          {
+            'id': 'UCsub1',
+            'title': '구독 채널',
+            'url': '/channel/UCsub1',
+            'avatar': '',
+          },
+        ],
+        'tracks': [
+          {
+            'video_id': 'sub0000001',
+            'title': '기존 구독 영상',
+            'artist': '구독 채널',
+            'duration': '3:00',
+          },
+        ],
+      };
+    }
+    if (request['op'] == 'popular_music' && pendingPopularMusic != null) {
+      return pendingPopularMusic!.future;
+    }
     if (request['op'] == 'account_playlists') {
       accountPlaylistRequests.add(Map.of(request));
       if (pendingPlaylists != null) return pendingPlaylists!.future;

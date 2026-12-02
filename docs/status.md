@@ -1,5 +1,13 @@
 # 개발 상태
 
+## Android 0.20.9 전 영역 당겨서 새로고침 중복 로딩 제거
+
+- `_VideoFeed` 기반 화면(홈·구독·시청 기록·계정 재생목록)을 공통 헬퍼 `_buildRefreshableVideoFeed`로 통합해 항상 `pullToRefresh: true`로 동작하도록 구조화했다.
+- 내 페이지(`_refreshMyPage`, `_AccountPlaylistFeed`), 음악 탭(`_refreshLibrary`, `_popularMusicRefreshing`), 인기 음악 재생목록 상세(`_loadMusicPlaylist`), 보관함 재생목록 상세(`_loadPlaylistTracks`, `_refreshingPlaylistIds`), 채널 페이지(`channel_page.dart`, `_refreshing`) 모두 당겨서 새로고침 중 기존 콘텐츠를 유지하고 `RefreshIndicator` 원형 표시만 띄우도록 수정했다.
+- `widget_test.dart`(내 페이지·구독·음악 탭)와 `v015_features_test.dart`(채널 페이지)에 당겨서 새로고침 중 단일 로딩 표시와 목록 유지·교체를 검증하는 회귀 테스트 2건을 추가했다.
+- 버전은 `0.20.9+50`이다. `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷·정적 분석·위젯 테스트 64개·서명과 패키지·버전 검사·Release 빌드를 통과했다. 산출물은 `dist/Replica-0.20.9-release.apk`(27,751,375바이트, SHA-256 `2e55933f6db90dc7fe16567d575ad1d4028483201c99e08faed2d9757ac3bfae`)와 해당 `.sha256`이다.
+- 실행 시점에 연결된 Android 기기가 없어(`adb: no devices/emulators found`) 실기기 설치와 Fold8 커버·내부 화면 세로·가로, 접기·펼치기 검증은 미검증이다. 내부 데이터 형식 변경과 새 API·네트워크 기능 추가는 없으며 GitHub Release는 게시하지 않았다. 다음 시작점은 Fold8 실기기 설치 후 각 탭·채널 당겨서 새로고침 외형 확인이다.
+
 ## Android 0.20.8 영상·PiP 버튼 스타일 원복
 
 - 아크릴 재질(배경 블러)이 아니었던 영상 재생/일시정지 버튼(`VideoPlaybackButton` / `PlayerCircleButton`)과 PiP 재생·닫기 버튼을 기존 반투명 검정 배경(영상 `0.41`, PiP 재생 `0.205`, PiP 닫기 `0.27`)과 흰색 아이콘으로 원복했다. 하단 탐색 독·음악 미니 플레이어·뒤로 가기 버튼의 불투명 흰색 표면과 `BackdropFilter` 제거 상태는 유지한다.

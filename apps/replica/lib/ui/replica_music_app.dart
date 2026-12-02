@@ -73,6 +73,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final _accountPlaylistVideos = _VideoFeed();
   List<MusicFeedSection> _popularMusic = const [];
   bool _popularMusicLoading = false;
+  bool _popularMusicRefreshing = false;
   String? _popularMusicError;
   String? _popularMusicNotice;
   int _popularMusicGeneration = 0;
@@ -168,6 +169,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final Map<String, int> _syncingPlaylistCounts = {};
   final Map<String, Future<void>> _inFlightPlaylistLoads = {};
   final Set<String> _loadedRemotePlaylistIds = {};
+  final Set<String> _refreshingPlaylistIds = {};
   final Map<String, ({int done, int total})> _playlistDownloadProgress = {};
   final Set<String> _cancelledBulkPlaylists = {};
   Future<void> _jsonWriteChain = Future<void>.value();
@@ -1338,7 +1340,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Future<void> _refreshLibrary() async {
     await Future.wait([
       _refreshDownloadedTracks(),
-      _loadPopularMusic(refresh: true),
+      _loadPopularMusic(refresh: true, pullToRefresh: true),
     ]);
     if (_webSession != null) {
       await _syncRemotePlaylists(silent: false);
@@ -1474,6 +1476,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Future<void> _loadPlaylistTracks(
     PlaylistItem playlist, {
     bool forceRefresh = false,
+    bool pullToRefresh = false,
   }) {
     if (!playlist.isRemote) {
       return Future<void>.value();
@@ -1485,6 +1488,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final future = _loadPlaylistTracksInternal(
       playlist,
       forceRefresh: forceRefresh,
+      pullToRefresh: pullToRefresh,
     );
     _inFlightPlaylistLoads[playlist.id] = future;
     future.whenComplete(() {
@@ -1498,6 +1502,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Future<void> _loadPlaylistTracksInternal(
     PlaylistItem playlist, {
     bool forceRefresh = false,
+    bool pullToRefresh = false,
   }) async {
     final gen = _sessionGeneration;
 
@@ -1527,6 +1532,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return;
     }
 
+    if (pullToRefresh) {
+      _refreshingPlaylistIds.add(playlist.id);
+    }
     _beginPlaylistSync(playlist.id);
     try {
       final data = await widget.core.invoke({
@@ -1589,6 +1597,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         );
       }
     } finally {
+      if (pullToRefresh) {
+        _refreshingPlaylistIds.remove(playlist.id);
+      }
       _endPlaylistSync(playlist.id);
     }
   }
@@ -6002,8 +6013,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Future<void> _refreshMyPage() async {
     await Future.wait([
-      _loadVideoFeed(_watchHistoryFeed, reset: true),
-      _loadAccountPlaylists(reset: true),
+      _loadVideoFeed(_watchHistoryFeed, reset: true, pullToRefresh: true),
+      _loadAccountPlaylists(reset: true, pullToRefresh: true),
     ]);
   }
 
@@ -6024,14 +6035,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     unawaited(_loadAccountPlaylists());
   }
 
-  Future<void> _loadAccountPlaylists({bool reset = false}) async {
+  Future<void> _loadAccountPlaylists({
+    bool reset = false,
+    bool pullToRefresh = false,
+  }) async {
     if (_webSession == null || !mounted) return;
     final feed = _accountPlaylists;
     if (!reset && (feed.loading || feed.continuation == null)) return;
     setState(() {
-      if (reset) feed.reset();
+      if (reset) feed.reset(keepResults: pullToRefresh);
       feed.requested = true;
       feed.loading = true;
+      feed.refreshing = pullToRefresh;
       feed.error = null;
     });
     final generation = feed.generation;
@@ -6042,7 +6057,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         'session': _webSession,
       });
       if (!mounted || feed.generation != generation) return;
-      final merged = {for (final item in feed.items) item.id: item};
+      final merged = {
+        if (!reset)
+          for (final item in feed.items) item.id: item,
+      };
       for (final raw
           in (data['playlists'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()) {
@@ -6066,7 +6084,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       }
     } finally {
       if (mounted && feed.generation == generation) {
-        setState(() => feed.loading = false);
+        setState(() {
+          feed.loading = false;
+          feed.refreshing = false;
+        });
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _maybeLoadMoreAccountPlaylists();
         });
@@ -6092,19 +6113,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   ) => ReplicaFloatingBackOverlay(
     tooltip: '뒤로',
     onBack: _closeAccountPlaylist,
-    child: RefreshIndicator(
-      edgeOffset: _tabHeaderHeight(context),
-      onRefresh: () => _loadVideoFeed(_accountPlaylistVideos, reset: true),
-      child: _buildVideoFeed(
+    child: _buildRefreshableVideoFeed(
+      context,
+      _accountPlaylistVideos,
+      bottomPadding: _dockBottomPadding(context),
+      header: _buildTabHeader(
         context,
-        _accountPlaylistVideos,
-        bottomPadding: _dockBottomPadding(context),
-        header: _buildTabHeader(
-          context,
-          Theme.of(context),
-          playlist.title,
-          reserveBackSpace: true,
-        ),
+        Theme.of(context),
+        playlist.title,
+        reserveBackSpace: true,
       ),
     ),
   );
@@ -6241,7 +6258,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       _loadVideoFeed(_watchHistoryFeed, reset: true),
                   child: const Text('시청 기록을 불러오지 못했습니다. 다시 시도'),
                 )
-              else if (_watchHistoryFeed.loading && history.isEmpty)
+              else if (_watchHistoryFeed.loading &&
+                  !_watchHistoryFeed.refreshing &&
+                  history.isEmpty)
                 const SizedBox(
                   height: 144,
                   child: Center(child: CircularProgressIndicator()),
@@ -6317,7 +6336,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               else ...[
                 for (final playlist in _accountPlaylists.items)
                   _buildAccountPlaylistCard(playlist),
-                if (_accountPlaylists.loading)
+                if (_accountPlaylists.loading && !_accountPlaylists.refreshing)
                   const Padding(
                     padding: EdgeInsets.all(24),
                     child: Center(child: CircularProgressIndicator()),
@@ -6362,11 +6381,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       ReplicaFloatingBackOverlay(
         tooltip: '뒤로',
         onBack: () => setState(() => _showWatchHistory = false),
-        child: RefreshIndicator(
-          edgeOffset: _tabHeaderHeight(context),
-          onRefresh: () => _loadVideoFeed(_watchHistoryFeed, reset: true),
-          child: _webSession == null
-              ? ListView(
+        child: _webSession == null
+            ? RefreshIndicator(
+                edgeOffset: _tabHeaderHeight(context),
+                onRefresh: () => _loadVideoFeed(
+                  _watchHistoryFeed,
+                  reset: true,
+                  pullToRefresh: true,
+                ),
+                child: ListView(
                   children: [
                     _watchHistoryHeader(context),
                     TextButton(
@@ -6374,14 +6397,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       child: const Text('YouTube에 로그인하면 시청 기록을 볼 수 있습니다.'),
                     ),
                   ],
-                )
-              : _buildVideoFeed(
-                  context,
-                  _watchHistoryFeed,
-                  bottomPadding: _dockBottomPadding(context),
-                  header: _watchHistoryHeader(context),
                 ),
-        ),
+              )
+            : _buildRefreshableVideoFeed(
+                context,
+                _watchHistoryFeed,
+                bottomPadding: _dockBottomPadding(context),
+                header: _watchHistoryHeader(context),
+              ),
       );
 
   Widget _watchHistoryHeader(BuildContext context) => _buildTabHeader(
@@ -7015,20 +7038,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  Widget _buildHomePane(BuildContext context) => RefreshIndicator(
-    edgeOffset: _tabHeaderHeight(context),
-    onRefresh: () => _loadVideoFeed(
-      _homeFeed,
-      reset: true,
-      refresh: true,
-      pullToRefresh: true,
-    ),
-    child: _buildVideoFeed(
-      context,
-      _homeFeed,
-      bottomPadding: _dockBottomPadding(context),
-      header: _buildTabHeader(context, Theme.of(context), '홈'),
-    ),
+  Widget _buildHomePane(BuildContext context) => _buildRefreshableVideoFeed(
+    context,
+    _homeFeed,
+    refresh: true,
+    bottomPadding: _dockBottomPadding(context),
+    header: _buildTabHeader(context, Theme.of(context), '홈'),
   );
 
   Widget _buildSubscriptionsPane(BuildContext context) {
@@ -7173,227 +7188,222 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final activeFeed = selectedChannel != null
         ? _subscriptionChannelFeed
         : _subscriptionsFeed;
-    final feedView = RefreshIndicator(
-      edgeOffset: _tabHeaderHeight(context),
-      onRefresh: () => _loadVideoFeed(activeFeed, reset: true, refresh: true),
-      child: _buildVideoFeed(
-        context,
-        activeFeed,
-        bottomPadding: _dockBottomPadding(context),
-        header: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildTabHeader(
-              context,
-              theme,
-              selectedChannel?.title ?? '구독',
-              reserveBackSpace: selectedChannel != null,
-            ),
-            if (_subscribedChannels.isNotEmpty)
-              SizedBox(
-                key: const Key('subscribed-channels-strip'),
-                height: 98,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
-                        itemCount: _subscribedChannels.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 12),
-                        itemBuilder: (context, index) {
-                          final channel = _subscribedChannels[index];
-                          final isSelected = selectedChannel?.id == channel.id;
-                          return GestureDetector(
-                            key: ValueKey('subscribed-channel-${channel.id}'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (isSelected) {
-                                setState(
-                                  () => _selectedSubscriptionChannel = null,
-                                );
-                              } else {
-                                setState(
-                                  () => _selectedSubscriptionChannel = channel,
-                                );
-                                unawaited(
-                                  _loadVideoFeed(
-                                    _subscriptionChannelFeed,
-                                    reset: true,
-                                  ),
-                                );
-                              }
-                            },
-                            child: SizedBox(
-                              width: 68,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(2),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: isSelected
-                                            ? theme.colorScheme.onSurface
-                                            : Colors.transparent,
-                                        width: 2,
-                                      ),
+    final feedView = _buildRefreshableVideoFeed(
+      context,
+      activeFeed,
+      refresh: true,
+      bottomPadding: _dockBottomPadding(context),
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildTabHeader(
+            context,
+            theme,
+            selectedChannel?.title ?? '구독',
+            reserveBackSpace: selectedChannel != null,
+          ),
+          if (_subscribedChannels.isNotEmpty)
+            SizedBox(
+              key: const Key('subscribed-channels-strip'),
+              height: 98,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.fromLTRB(14, 4, 8, 4),
+                      itemCount: _subscribedChannels.length,
+                      separatorBuilder: (_, _) => const SizedBox(width: 12),
+                      itemBuilder: (context, index) {
+                        final channel = _subscribedChannels[index];
+                        final isSelected = selectedChannel?.id == channel.id;
+                        return GestureDetector(
+                          key: ValueKey('subscribed-channel-${channel.id}'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (isSelected) {
+                              setState(
+                                () => _selectedSubscriptionChannel = null,
+                              );
+                            } else {
+                              setState(
+                                () => _selectedSubscriptionChannel = channel,
+                              );
+                              unawaited(
+                                _loadVideoFeed(
+                                  _subscriptionChannelFeed,
+                                  reset: true,
+                                ),
+                              );
+                            }
+                          },
+                          child: SizedBox(
+                            width: 68,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(2),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? theme.colorScheme.onSurface
+                                          : Colors.transparent,
+                                      width: 2,
                                     ),
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        VideoChannelAvatar(
-                                          url: channel.avatar,
-                                          size: 52,
-                                        ),
-                                        if (channel.isLive)
-                                          Positioned(
-                                            right: 1,
-                                            bottom: 1,
-                                            child: Container(
-                                              width: 13,
-                                              height: 13,
-                                              decoration: BoxDecoration(
-                                                color: replicaAccentColor,
-                                                shape: BoxShape.circle,
-                                                border: Border.all(
-                                                  color: theme
-                                                      .scaffoldBackgroundColor,
-                                                  width: 2,
-                                                ),
+                                  ),
+                                  child: Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      VideoChannelAvatar(
+                                        url: channel.avatar,
+                                        size: 52,
+                                      ),
+                                      if (channel.isLive)
+                                        Positioned(
+                                          right: 1,
+                                          bottom: 1,
+                                          child: Container(
+                                            width: 13,
+                                            height: 13,
+                                            decoration: BoxDecoration(
+                                              color: replicaAccentColor,
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: theme
+                                                    .scaffoldBackgroundColor,
+                                                width: 2,
                                               ),
                                             ),
                                           ),
-                                      ],
-                                    ),
+                                        ),
+                                    ],
                                   ),
-                                  const SizedBox(height: 5),
-                                  Text(
-                                    channel.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.center,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      fontSize: 12,
-                                      fontWeight: isSelected
-                                          ? FontWeight.w700
-                                          : FontWeight.w400,
-                                      color: theme.colorScheme.onSurface,
-                                    ),
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  channel.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 12,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w400,
+                                    color: theme.colorScheme.onSurface,
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                          );
-                        },
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6, bottom: 20),
+                    child: TextButton(
+                      key: const Key('subscriptions-all-button'),
+                      onPressed: () =>
+                          setState(() => _showAllSubscriptions = true),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xFF065FD4),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: const Size(44, 36),
+                      ),
+                      child: const Text(
+                        '전체',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6, bottom: 20),
-                      child: TextButton(
-                        key: const Key('subscriptions-all-button'),
-                        onPressed: () =>
-                            setState(() => _showAllSubscriptions = true),
-                        style: TextButton.styleFrom(
-                          foregroundColor: const Color(0xFF065FD4),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          minimumSize: const Size(44, 36),
-                        ),
-                        child: const Text(
-                          '전체',
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w600,
+                  ),
+                ],
+              ),
+            ),
+          if (selectedChannel != null)
+            InkWell(
+              key: const Key('subscriptions-view-channel'),
+              onTap: () => _openChannelPage(
+                selectedChannel.url,
+                selectedChannel.title,
+                selectedChannel.avatar,
+                tabIndex: 4,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Row(
+                  children: [
+                    VideoChannelAvatar(url: selectedChannel.avatar, size: 48),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            selectedChannel.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '채널 보기',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    Builder(
+                      builder: (_) {
+                        final subscribed = !_unsubscribedChannelIds.contains(
+                          selectedChannel.id,
+                        );
+                        final busy = _updatingSubscriptionChannelIds.contains(
+                          selectedChannel.id,
+                        );
+                        return FilledButton.tonal(
+                          key: const Key(
+                            'subscriptions-channel-subscribe-button',
+                          ),
+                          style: FilledButton.styleFrom(
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            backgroundColor: subscribed
+                                ? theme.colorScheme.surfaceContainerHigh
+                                : null,
+                            foregroundColor: subscribed
+                                ? theme.colorScheme.onSurface
+                                : null,
+                            shape: const StadiumBorder(),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            minimumSize: const Size(64, 34),
+                          ),
+                          onPressed: busy
+                              ? null
+                              : () => unawaited(
+                                  _toggleSubscriptionForChannel(
+                                    selectedChannel.id,
+                                  ),
+                                ),
+                          child: Text(subscribed ? '구독 취소' : '구독'),
+                        );
+                      },
                     ),
                   ],
                 ),
               ),
-            if (selectedChannel != null)
-              InkWell(
-                key: const Key('subscriptions-view-channel'),
-                onTap: () => _openChannelPage(
-                  selectedChannel.url,
-                  selectedChannel.title,
-                  selectedChannel.avatar,
-                  tabIndex: 4,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                  child: Row(
-                    children: [
-                      VideoChannelAvatar(url: selectedChannel.avatar, size: 48),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              selectedChannel.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '채널 보기',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Builder(
-                        builder: (_) {
-                          final subscribed = !_unsubscribedChannelIds.contains(
-                            selectedChannel.id,
-                          );
-                          final busy = _updatingSubscriptionChannelIds.contains(
-                            selectedChannel.id,
-                          );
-                          return FilledButton.tonal(
-                            key: const Key(
-                              'subscriptions-channel-subscribe-button',
-                            ),
-                            style: FilledButton.styleFrom(
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              backgroundColor: subscribed
-                                  ? theme.colorScheme.surfaceContainerHigh
-                                  : null,
-                              foregroundColor: subscribed
-                                  ? theme.colorScheme.onSurface
-                                  : null,
-                              shape: const StadiumBorder(),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              minimumSize: const Size(64, 34),
-                            ),
-                            onPressed: busy
-                                ? null
-                                : () => unawaited(
-                                    _toggleSubscriptionForChannel(
-                                      selectedChannel.id,
-                                    ),
-                                  ),
-                            child: Text(subscribed ? '구독 취소' : '구독'),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
     if (selectedChannel == null) return feedView;
@@ -7404,6 +7414,28 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       child: feedView,
     );
   }
+
+  Widget _buildRefreshableVideoFeed(
+    BuildContext context,
+    _VideoFeed feed, {
+    required double bottomPadding,
+    required Widget header,
+    bool refresh = false,
+  }) => RefreshIndicator(
+    edgeOffset: _tabHeaderHeight(context),
+    onRefresh: () => _loadVideoFeed(
+      feed,
+      reset: true,
+      refresh: refresh,
+      pullToRefresh: true,
+    ),
+    child: _buildVideoFeed(
+      context,
+      feed,
+      bottomPadding: bottomPadding,
+      header: header,
+    ),
+  );
 
   Widget _buildVideoFeed(
     BuildContext context,
@@ -7718,12 +7750,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  Future<void> _loadPopularMusic({bool refresh = false}) async {
+  Future<void> _loadPopularMusic({
+    bool refresh = false,
+    bool pullToRefresh = false,
+  }) async {
     if (!mounted) return;
     if (_popularMusicLoading && !refresh) return;
     final generation = ++_popularMusicGeneration;
     setState(() {
       _popularMusicLoading = true;
+      _popularMusicRefreshing = pullToRefresh;
       _popularMusicError = null;
       _popularMusicNotice = null;
     });
@@ -7753,7 +7789,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       }
     } finally {
       if (mounted && generation == _popularMusicGeneration) {
-        setState(() => _popularMusicLoading = false);
+        setState(() {
+          _popularMusicLoading = false;
+          _popularMusicRefreshing = false;
+        });
       }
     }
   }
@@ -7785,15 +7824,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     unawaited(_loadMusicPlaylist());
   }
 
-  Future<void> _loadMusicPlaylist({bool reset = false}) async {
+  Future<void> _loadMusicPlaylist({
+    bool reset = false,
+    bool pullToRefresh = false,
+  }) async {
     final playlist = _selectedMusicPlaylist;
     final feed = _musicPlaylistFeed;
     if (playlist == null || !mounted) return;
     if (!reset && (feed.loading || feed.continuation == null)) return;
     setState(() {
-      if (reset) feed.reset();
+      if (reset) feed.reset(keepResults: pullToRefresh);
       feed.requested = true;
       feed.loading = true;
+      feed.refreshing = pullToRefresh;
       feed.error = null;
     });
     final generation = feed.generation;
@@ -7805,7 +7848,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         if (_webSession != null) 'session': _webSession,
       });
       if (!mounted || generation != feed.generation) return;
-      final merged = {for (final track in feed.results) track.id: track};
+      final merged = {
+        if (!reset)
+          for (final track in feed.results) track.id: track,
+      };
       for (final raw
           in (data['tracks'] as List<dynamic>? ?? const [])
               .whereType<Map<String, dynamic>>()) {
@@ -7827,7 +7873,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       }
     } finally {
       if (mounted && generation == feed.generation) {
-        setState(() => feed.loading = false);
+        setState(() {
+          feed.loading = false;
+          feed.refreshing = false;
+        });
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _maybeLoadMoreMusicPlaylist();
         });
@@ -7856,7 +7905,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       onBack: _closeMusicPlaylist,
       child: RefreshIndicator(
         edgeOffset: _tabHeaderHeight(context),
-        onRefresh: () => _loadMusicPlaylist(reset: true),
+        onRefresh: () => _loadMusicPlaylist(reset: true, pullToRefresh: true),
         child: ListView.builder(
           key: const Key('popular-music-playlist-tracks'),
           controller: feed.scroll,
@@ -7873,6 +7922,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               );
             }
             if (index == feed.results.length + 1) {
+              if (feed.refreshing) {
+                return const SizedBox.shrink();
+              }
               if (feed.loading) {
                 return const Padding(
                   padding: EdgeInsets.all(24),
@@ -7946,7 +7998,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               ),
               _buildPlaylistShelf(context, musicPlaylists),
               _buildShelfHeading(context, '인기 음악'),
-              if (_popularMusicLoading && _popularMusic.isEmpty)
+              if (_popularMusicLoading &&
+                  !_popularMusicRefreshing &&
+                  _popularMusic.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(24),
                   child: Center(child: CircularProgressIndicator()),
@@ -8610,7 +8664,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               onRefresh: () async {
                 await _refreshDownloadedTracks();
                 if (!isAllSongs) {
-                  await _loadPlaylistTracks(playlist, forceRefresh: true);
+                  await _loadPlaylistTracks(
+                    playlist,
+                    forceRefresh: true,
+                    pullToRefresh: true,
+                  );
                 }
               },
               child: CustomScrollView(
@@ -8775,7 +8833,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   ),
                   if (!isAllSongs &&
                       (_playlistDownloadProgress.containsKey(playlist.id) ||
-                          _isPlaylistSyncing(playlist.id)))
+                          (_isPlaylistSyncing(playlist.id) &&
+                              !_refreshingPlaylistIds.contains(playlist.id))))
                     SliverToBoxAdapter(
                       child: Builder(
                         builder: (context) {
@@ -9240,17 +9299,19 @@ class _AccountPlaylistFeed {
   String? error;
   bool requested = false;
   bool loading = false;
+  bool refreshing = false;
   int generation = 0;
   final Set<String> seenCursors = {};
 
-  void reset() {
+  void reset({bool keepResults = false}) {
     generation++;
-    items = const [];
+    if (!keepResults) items = const [];
     continuation = null;
     emptyMessage = null;
     error = null;
     requested = false;
     loading = false;
+    refreshing = false;
     seenCursors.clear();
   }
 }
