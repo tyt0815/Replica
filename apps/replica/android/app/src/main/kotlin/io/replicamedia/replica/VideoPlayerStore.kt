@@ -38,6 +38,12 @@ internal class VideoPlayerStore(private val create: () -> MsePlayer) {
         if (activePlaying) current.pause() else current.play()
     }
 
+    fun pauseActive() {
+        val current = player ?: return
+        if (owner == null || closed) return
+        if (activePlaying) current.pause()
+    }
+
     fun warmUp() {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (closed || player != null) return

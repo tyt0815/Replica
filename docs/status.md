@@ -1,5 +1,13 @@
 # 개발 상태
 
+## Android 0.21.2 외부 PiP 종료 시 오디오 즉시 일시정지
+
+- 외부 PiP를 닫을 때 `Activity.onStop()` 시점에는 아직 `onPictureInPictureModeChanged(false)`가 호출되기 전이라 `_inSystemPip == true` 상태로 일시정지가 건너뛰어지던 문제를 수정했다.
+- [VideoPlayerStore.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/VideoPlayerStore.kt)에 `pauseActive()`를 추가하고, [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt)의 `onStop()`에서 즉시 네이티브 영상·오디오를 일시정지하도록 수정했다.
+- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart)의 `pipModeStream` 리스너에서도 외부 PiP 종료 시 앱 생명주기가 `paused` 또는 `hidden`이면 `_video?.pause()`를 호출하도록 이중 보호를 추가했다.
+- 버전은 `0.21.2+55`다. `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷·정적 분석·위젯 테스트 64개·서명과 패키지·버전 검사·Release 빌드를 통과했다. 산출물은 `dist/Replica-0.21.2-release.apk`(27,764,663바이트, SHA-256 `5a5b2b855084172afe929cd6597dee1856bf8b5ad7fe36dd43ab7d311bdb0ce4`)와 해당 `.sha256`이다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 실기기의 외부 PiP 닫기 시 오디오 즉시 중단 및 전체화면 복귀 시 연속 재생은 실기기 미검증이다. GitHub Release 게시는 미진행이다.
+
 ## 0.21.1 배포 결과
 
 - [v0.21.1](https://github.com/tyt0815/Replica/releases/tag/v0.21.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `2d0e86c0e6531eb06a7a3a345e3f902a6c3dc29e`, 앱 버전은 `0.21.1+54`다.

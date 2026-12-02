@@ -312,8 +312,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _adapters = widget.adapters ?? PlatformAdapters();
     _pipSubscription = _adapters.pipModeStream.listen((inPip) {
       if (!mounted) return;
+      final wasInPip = _inSystemPip;
       setState(() => _inSystemPip = inPip);
       _syncOverlayMounts();
+      if (wasInPip && !inPip) {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (lifecycle == AppLifecycleState.paused ||
+            lifecycle == AppLifecycleState.hidden) {
+          unawaited(_video?.pause());
+        }
+      }
     });
     _errorReporter = ErrorReporter(core: widget.core);
     _downloadManager = DownloadManager(
