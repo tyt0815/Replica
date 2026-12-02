@@ -54,6 +54,7 @@ class VideoPlaylistTrackRow extends StatelessWidget {
             .toSet()
             .toList(growable: false);
     final meta = metaParts.join('  ');
+    final progress = VideoAppearance.watchedPercentOf(context, track);
     return Material(
       color: selected
           ? theme.colorScheme.onSurface.withValues(alpha: 0.08)
@@ -117,6 +118,21 @@ class VideoPlaylistTrackRow extends StatelessWidget {
                                   ),
                                 ),
                               ),
+                            ),
+                          ),
+                        if (progress != null && progress > 0)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: LinearProgressIndicator(
+                              key: ValueKey(
+                                'playlist-video-progress-${track.id}',
+                              ),
+                              value: (progress / 100).clamp(0, 1),
+                              color: replicaAccentColor,
+                              backgroundColor: Colors.white24,
+                              minHeight: 3,
                             ),
                           ),
                       ],

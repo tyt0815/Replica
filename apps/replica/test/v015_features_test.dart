@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:replica/core/replica_music_core.dart';
 import 'package:replica/models/library_models.dart';
+import 'package:replica/ui/cancelable_refresh_indicator.dart';
 import 'package:replica/ui/channel_page.dart';
 import 'package:replica/ui/video_feed_card.dart';
 import 'package:replica/ui/video_playlist_panel.dart';
@@ -480,4 +481,77 @@ void main() {
     expect(find.text('▷44만  7년 전'), findsOneWidget);
     expect(find.textContaining('조회수'), findsNothing);
   });
+
+  testWidgets(
+    'VideoAppearance watchedPercents shows red bar on feed and playlist cards',
+    (tester) async {
+      const track = TrackItem(
+        id: 'watched-vid-1',
+        title: '이어보기 테스트 영상',
+        artist: '테스트 채널',
+        duration: '10:00',
+        coverColor: Colors.blueGrey,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoAppearance(
+            radius: 10,
+            watchedPercents: const {'watched-vid-1': 65},
+            child: Scaffold(
+              body: ListView(
+                children: [
+                  VideoFeedCard(track: track, onTap: () {}),
+                  VideoPlaylistTrackRow(track: track, onTap: () {}),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('video-progress-watched-vid-1')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('playlist-video-progress-watched-vid-1')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'CancelableRefreshIndicator cancels when dragged back up before release',
+    (tester) async {
+      var refreshCount = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CancelableRefreshIndicator(
+              onRefresh: () async => refreshCount++,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: const [SizedBox(height: 600, child: Text('목록'))],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final gesture = await tester.startGesture(const Offset(200, 100));
+      await gesture.moveBy(const Offset(0, 260));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, -100));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(refreshCount, 0);
+
+      final normalGesture = await tester.startGesture(const Offset(200, 100));
+      await normalGesture.moveBy(const Offset(0, 260));
+      await tester.pump();
+      await normalGesture.up();
+      await tester.pumpAndSettle();
+      expect(refreshCount, 1);
+    },
+  );
 }

@@ -101,7 +101,6 @@ class VideoWatchPane extends StatefulWidget {
     this.onSelectPlaylistIndex,
     this.onTogglePlaylistRepeat,
     this.onTogglePlaylistShuffle,
-    this.minDetailHeight = 30,
   });
   final VideoWatchSession session;
   final Widget surface;
@@ -118,7 +117,6 @@ class VideoWatchPane extends StatefulWidget {
   final ValueChanged<int>? onSelectPlaylistIndex;
   final VoidCallback? onTogglePlaylistRepeat;
   final VoidCallback? onTogglePlaylistShuffle;
-  final double minDetailHeight;
   @override
   State<VideoWatchPane> createState() => _VideoWatchPaneState();
 }
@@ -401,160 +399,150 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
     final scaffoldColor = Theme.of(context).scaffoldBackgroundColor;
     return Material(
       color: Colors.transparent,
-      child: ValueListenableBuilder<(int?, double)>(
-        valueListenable: widget.session.videoSurface,
-        builder: (context, surfaceInfo, _) => LayoutBuilder(
-          builder: (context, constraints) {
-            final aspect = surfaceInfo.$2 > 0.1 ? surfaceInfo.$2 : (16 / 9);
-            final fullAvailable = (constraints.maxHeight - topInset).clamp(
-              0.0,
-              double.infinity,
-            );
-            final minDetail = widget.minDetailHeight.clamp(0.0, fullAvailable);
-            final maxPlayerHeight = (fullAvailable - minDetail).clamp(
-              0.0,
-              fullAvailable,
-            );
-            final playerHeight = (constraints.maxWidth / aspect).clamp(
-              0.0,
-              maxPlayerHeight,
-            );
-            final sideBySide =
-                _renderedPanel != null &&
-                constraints.maxWidth >= 600 &&
-                fullAvailable < 420;
-            final keyboard = MediaQuery.viewInsetsOf(context).bottom.clamp(
-              0.0,
-              ((sideBySide ? fullAvailable : fullAvailable - playerHeight) - 80)
-                  .clamp(0.0, double.infinity),
-            );
-            final overview = Listener(
-              onPointerDown: _onOverviewPointerDown,
-              onPointerMove: _onOverviewPointerMove,
-              onPointerUp: (_) => _onOverviewPointerEnd(),
-              onPointerCancel: (_) => _onOverviewPointerEnd(),
-              child: RepaintBoundary(child: _buildOverview(context)),
-            );
-            final lowerArea = ColoredBox(
-              color: scaffoldColor,
-              child: Padding(
-                padding: EdgeInsets.only(bottom: keyboard.toDouble()),
-                child: LayoutBuilder(
-                  builder: (context, areaConstraints) => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      overview,
-                      if (widget.playlistQueue case final queue?)
-                        Positioned(
-                          left: 8,
-                          right: 8,
-                          bottom: MediaQuery.viewPaddingOf(context).bottom + 6,
-                          child: VideoPlaylistDockBar(
-                            queue: queue,
-                            onOpen: () => _openPanel(VideoWatchPanel.playlist),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final fullAvailable = (constraints.maxHeight - topInset).clamp(
+            0.0,
+            double.infinity,
+          );
+          final playerHeight = (constraints.maxWidth * 9 / 16).clamp(
+            0.0,
+            fullAvailable * .65,
+          );
+          final sideBySide =
+              _renderedPanel != null &&
+              constraints.maxWidth >= 600 &&
+              fullAvailable < 420;
+          final keyboard = MediaQuery.viewInsetsOf(context).bottom.clamp(
+            0.0,
+            ((sideBySide ? fullAvailable : fullAvailable - playerHeight) - 80)
+                .clamp(0.0, double.infinity),
+          );
+          final overview = Listener(
+            onPointerDown: _onOverviewPointerDown,
+            onPointerMove: _onOverviewPointerMove,
+            onPointerUp: (_) => _onOverviewPointerEnd(),
+            onPointerCancel: (_) => _onOverviewPointerEnd(),
+            child: RepaintBoundary(child: _buildOverview(context)),
+          );
+          final lowerArea = ColoredBox(
+            color: scaffoldColor,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: keyboard.toDouble()),
+              child: LayoutBuilder(
+                builder: (context, areaConstraints) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    overview,
+                    if (widget.playlistQueue case final queue?)
+                      Positioned(
+                        left: 8,
+                        right: 8,
+                        bottom: MediaQuery.viewPaddingOf(context).bottom + 6,
+                        child: VideoPlaylistDockBar(
+                          queue: queue,
+                          onOpen: () => _openPanel(VideoWatchPanel.playlist),
+                        ),
+                      ),
+                    if (_renderedPanel case final activePanel?)
+                      AnimatedBuilder(
+                        animation: _panelController,
+                        builder: (context, child) {
+                          final offsetY = (1.0 - _panelController.value).clamp(
+                            0.0,
+                            1.0,
+                          );
+                          return FractionalTranslation(
+                            translation: Offset(0, offsetY),
+                            child: child,
+                          );
+                        },
+                        child: Listener(
+                          onPointerDown: _onSheetPointerDown,
+                          onPointerMove: (event) => _onSheetPointerMove(
+                            event,
+                            areaConstraints.maxHeight,
+                          ),
+                          onPointerUp: (_) => _onSheetPointerEnd(),
+                          onPointerCancel: (_) => _onSheetPointerEnd(),
+                          child: RepaintBoundary(
+                            child: _buildActivePanel(activePanel),
                           ),
                         ),
-                      if (_renderedPanel case final activePanel?)
-                        AnimatedBuilder(
-                          animation: _panelController,
-                          builder: (context, child) {
-                            final offsetY = (1.0 - _panelController.value)
-                                .clamp(0.0, 1.0);
-                            return FractionalTranslation(
-                              translation: Offset(0, offsetY),
-                              child: child,
-                            );
-                          },
-                          child: Listener(
-                            onPointerDown: _onSheetPointerDown,
-                            onPointerMove: (event) => _onSheetPointerMove(
-                              event,
-                              areaConstraints.maxHeight,
-                            ),
-                            onPointerUp: (_) => _onSheetPointerEnd(),
-                            onPointerCancel: (_) => _onSheetPointerEnd(),
-                            child: RepaintBoundary(
-                              child: _buildActivePanel(activePanel),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
               ),
-            );
-            return VideoPlayerViewport(
-              session: widget.session,
-              surface: widget.surface,
-              onFullscreen: widget.onFullscreen,
-              onSwipeDown: widget.allowSwipeDown ? widget.onMinimize : () {},
-              onMinimize: widget.onMinimize,
-              onDragMinimizeStart: widget.allowSwipeDown
-                  ? widget.onDragMinimizeStart
-                  : null,
-              onDragMinimizeUpdate: widget.allowSwipeDown
-                  ? widget.onDragMinimizeUpdate
-                  : null,
-              onDragMinimizeEnd: widget.allowSwipeDown
-                  ? widget.onDragMinimizeEnd
-                  : null,
-              layoutBuilder: (player, seekBar) => sideBySide
-                  ? Column(
-                      children: [
-                        if (topInset > 0)
-                          _buildStatusBarBackdrop(topInset, scaffoldColor),
-                        Expanded(
-                          child: ColoredBox(
-                            color: scaffoldColor,
-                            child: Row(
-                              key: const Key('video-panel-side-by-side'),
-                              children: [
-                                Expanded(
-                                  flex: 5,
-                                  child: Stack(
-                                    children: [
-                                      Positioned.fill(
-                                        bottom: 15,
-                                        child: player,
-                                      ),
-                                      Positioned(
-                                        left: 0,
-                                        right: 0,
-                                        bottom: 0,
-                                        child: seekBar,
-                                      ),
-                                    ],
-                                  ),
+            ),
+          );
+          return VideoPlayerViewport(
+            session: widget.session,
+            surface: widget.surface,
+            onFullscreen: widget.onFullscreen,
+            onSwipeDown: widget.allowSwipeDown ? widget.onMinimize : () {},
+            onMinimize: widget.onMinimize,
+            onDragMinimizeStart: widget.allowSwipeDown
+                ? widget.onDragMinimizeStart
+                : null,
+            onDragMinimizeUpdate: widget.allowSwipeDown
+                ? widget.onDragMinimizeUpdate
+                : null,
+            onDragMinimizeEnd: widget.allowSwipeDown
+                ? widget.onDragMinimizeEnd
+                : null,
+            layoutBuilder: (player, seekBar) => sideBySide
+                ? Column(
+                    children: [
+                      if (topInset > 0)
+                        _buildStatusBarBackdrop(topInset, scaffoldColor),
+                      Expanded(
+                        child: ColoredBox(
+                          color: scaffoldColor,
+                          child: Row(
+                            key: const Key('video-panel-side-by-side'),
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(bottom: 15, child: player),
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 0,
+                                      child: seekBar,
+                                    ),
+                                  ],
                                 ),
-                                Expanded(flex: 6, child: lowerArea),
-                              ],
-                            ),
+                              ),
+                              Expanded(flex: 6, child: lowerArea),
+                            ],
                           ),
                         ),
-                      ],
-                    )
-                  : Stack(
-                      children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (topInset > 0)
-                              _buildStatusBarBackdrop(topInset, scaffoldColor),
-                            SizedBox(height: playerHeight, child: player),
-                            Expanded(child: lowerArea),
-                          ],
-                        ),
-                        Positioned(
-                          top: topInset + playerHeight - 15,
-                          left: 0,
-                          right: 0,
-                          child: seekBar,
-                        ),
-                      ],
-                    ),
-            );
-          },
-        ),
+                      ),
+                    ],
+                  )
+                : Stack(
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (topInset > 0)
+                            _buildStatusBarBackdrop(topInset, scaffoldColor),
+                          SizedBox(height: playerHeight, child: player),
+                          Expanded(child: lowerArea),
+                        ],
+                      ),
+                      Positioned(
+                        top: topInset + playerHeight - 15,
+                        left: 0,
+                        right: 0,
+                        child: seekBar,
+                      ),
+                    ],
+                  ),
+          );
+        },
       ),
     );
   }

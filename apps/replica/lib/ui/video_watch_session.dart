@@ -58,6 +58,8 @@ class VideoWatchSession extends ChangeNotifier {
     this.autoplay = true,
     this.onAutoplayChanged,
     this.preferredQuality,
+    this.initialPositionMs,
+    this.onProgressChanged,
   });
 
   final ReplicaMusicCoreBridge core;
@@ -66,6 +68,17 @@ class VideoWatchSession extends ChangeNotifier {
   final VoidCallback? onEnded;
   final ValueChanged<bool>? onAutoplayChanged;
   final String? preferredQuality;
+  final int? initialPositionMs;
+  final void Function(
+    String videoId,
+    int positionMs,
+    int durationMs,
+    bool ended,
+    bool flush,
+  )?
+  onProgressChanged;
+  bool _resumeApplied = false;
+  int _lastReportedBucket = -1;
   VoidCallback? dismissPanel;
   VideoWatchPanel? activePanel;
   double commentsScrollOffset = 0;
@@ -608,10 +621,49 @@ class VideoWatchSession extends ChangeNotifier {
     );
     playbackError = state['error'] as String?;
     if (!wasPlaying && playing) onPlaying();
+    if (!_resumeApplied && !isLive && durationMs > 0) {
+      _resumeApplied = true;
+      int? target;
+      if (initialPositionMs != null) {
+        if (initialPositionMs! >= 3000 &&
+            initialPositionMs! < durationMs - 3000) {
+          target = initialPositionMs!;
+        }
+      } else {
+        final serverPercent = track.watchedPercent ?? 0;
+        if (serverPercent >= 2 && serverPercent <= 96) {
+          final estimated = (durationMs * serverPercent / 100).round();
+          if (estimated >= 3000 && estimated < durationMs - 3000) {
+            target = estimated;
+          }
+        }
+      }
+      if (target != null && positionMs < 2500 && _pendingSeek == null) {
+        unawaited(seekTo(target));
+      }
+    }
     if (seekable && _pendingSeek != null) {
       final position = _pendingSeek!;
       _pendingSeek = null;
       unawaited(seekTo(position));
+    }
+    if (!isLive && durationMs > 0) {
+      if (ended) {
+        _lastReportedBucket = durationMs ~/ 2000;
+        onProgressChanged?.call(track.id, durationMs, durationMs, true, true);
+      } else if (positionMs >= 1000) {
+        final bucket = positionMs ~/ 2000;
+        if (bucket != _lastReportedBucket || (wasPlaying && !playing)) {
+          _lastReportedBucket = bucket;
+          onProgressChanged?.call(
+            track.id,
+            positionMs,
+            durationMs,
+            false,
+            wasPlaying && !playing,
+          );
+        }
+      }
     }
     notifyListeners();
   }
@@ -662,6 +714,15 @@ class VideoWatchSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (!isLive && durationMs > 0 && (ended || positionMs >= 1000)) {
+      onProgressChanged?.call(
+        track.id,
+        ended ? durationMs : positionMs,
+        durationMs,
+        ended,
+        true,
+      );
+    }
     _disposed = true;
     videoSurface.dispose();
     contentChanges.dispose();

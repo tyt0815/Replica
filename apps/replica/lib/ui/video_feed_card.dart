@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'video_network_image.dart';
@@ -10,15 +11,26 @@ class VideoAppearance extends InheritedWidget {
   const VideoAppearance({
     super.key,
     required this.radius,
+    this.watchedPercents = const {},
     required super.child,
   });
   final double radius;
+  final Map<String, int> watchedPercents;
   static double radiusOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VideoAppearance>()?.radius ??
       10;
+  static int? watchedPercentOf(BuildContext context, TrackItem track) {
+    final local = context
+        .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+        ?.watchedPercents[track.id];
+    if (local != null && local > 0) return local;
+    return track.watchedPercent;
+  }
+
   @override
   bool updateShouldNotify(VideoAppearance oldWidget) =>
-      radius != oldWidget.radius;
+      radius != oldWidget.radius ||
+      !mapEquals(watchedPercents, oldWidget.watchedPercents);
 }
 
 class VideoChannelAvatar extends StatelessWidget {
@@ -153,7 +165,7 @@ class VideoFeedCard extends StatelessWidget {
             .toSet()
             .toList(growable: false);
     final subtitle = subtitleParts.join('  ');
-    final progress = track.watchedPercent;
+    final progress = VideoAppearance.watchedPercentOf(context, track);
     final isLive =
         track.isLive ||
         (track.duration.isEmpty &&
@@ -258,8 +270,9 @@ class VideoFeedCard extends StatelessWidget {
                         right: 0,
                         bottom: 0,
                         child: LinearProgressIndicator(
+                          key: ValueKey('video-progress-${track.id}'),
                           value: (progress / 100).clamp(0, 1),
-                          color: theme.colorScheme.primary,
+                          color: replicaAccentColor,
                           backgroundColor: Colors.white24,
                           minHeight: 3,
                         ),

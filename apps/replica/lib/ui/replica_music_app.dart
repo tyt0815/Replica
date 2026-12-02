@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -23,6 +24,7 @@ import 'now_playing_sheet.dart';
 import 'video_playlist_panel.dart';
 import 'video_watch_pane.dart';
 import 'account_playlist_card.dart';
+import 'cancelable_refresh_indicator.dart';
 import 'channel_page.dart';
 import 'music_discovery_shelf.dart';
 import 'replica_back_button.dart';
@@ -87,7 +89,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   MusicFeedPlaylist? _selectedMusicPlaylist;
   final _musicPlaylistFeed = _VideoFeed();
   int _thumbnailRadius = 10;
-  int _videoMinDetailHeight = 30;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -158,6 +159,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   String? _resolvingChannelVideoId;
   String? _searchQuery;
   Map<String, int> _lastPlayedMs = {};
+  Map<String, ({int positionMs, int durationMs, int percent, int updatedAt})>
+  _videoWatchProgress = {};
+  Map<String, int> _videoWatchedPercents = const {};
+  Timer? _videoProgressSaveTimer;
   String? _selectedPlaylistId;
   bool _isEditingPlaylist = false;
   bool _isSavingPlaylistEdit = false;
@@ -581,6 +586,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     unawaited(_playback.dispose());
     _downloadManager.dispose();
     _toastTimer?.cancel();
+    _videoProgressSaveTimer?.cancel();
     _searchController.dispose();
     _libraryScrollController.dispose();
     _detailScrollController.dispose();
@@ -607,6 +613,112 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return null;
     }
     return File('$dir${Platform.pathSeparator}app_settings.json');
+  }
+
+  File? _videoWatchProgressFile() {
+    final dir = _env.effectiveDataDir;
+    if (dir.isEmpty) {
+      return null;
+    }
+    return File('$dir${Platform.pathSeparator}video_watch_progress.json');
+  }
+
+  void _loadVideoWatchProgress() {
+    final file = _videoWatchProgressFile();
+    if (file == null || !file.existsSync()) return;
+    try {
+      final raw = jsonDecode(file.readAsStringSync());
+      if (raw is! Map<String, dynamic>) return;
+      final loaded =
+          <
+            String,
+            ({int positionMs, int durationMs, int percent, int updatedAt})
+          >{};
+      for (final entry in raw.entries) {
+        final v = entry.value;
+        if (v is! Map<String, dynamic>) continue;
+        final pos = (v['position_ms'] as num?)?.toInt() ?? 0;
+        final dur = (v['duration_ms'] as num?)?.toInt() ?? 0;
+        final pct = ((v['percent'] as num?)?.toInt() ?? 0).clamp(0, 100);
+        final ts = (v['updated_at'] as num?)?.toInt() ?? 0;
+        if (dur > 0 && pct > 0) {
+          loaded[entry.key] = (
+            positionMs: pos.clamp(0, dur),
+            durationMs: dur,
+            percent: pct,
+            updatedAt: ts,
+          );
+        }
+      }
+      _videoWatchProgress = loaded;
+      _videoWatchedPercents = {
+        for (final entry in loaded.entries) entry.key: entry.value.percent,
+      };
+    } catch (_) {}
+  }
+
+  Future<void> _saveVideoWatchProgress() async {
+    final file = _videoWatchProgressFile();
+    if (file == null) return;
+    final entries = _videoWatchProgress.entries.toList()
+      ..sort((a, b) => b.value.updatedAt.compareTo(a.value.updatedAt));
+    final trimmed = entries.take(500);
+    await _writeJsonFileAtomic(file, {
+      for (final e in trimmed)
+        e.key: {
+          'position_ms': e.value.positionMs,
+          'duration_ms': e.value.durationMs,
+          'percent': e.value.percent,
+          'updated_at': e.value.updatedAt,
+        },
+    });
+  }
+
+  int? _resumePositionFor(String videoId) {
+    final entry = _videoWatchProgress[videoId];
+    if (entry == null) return null;
+    if (entry.percent >= 97) return 0;
+    return entry.positionMs >= 3000 ? entry.positionMs : 0;
+  }
+
+  void _recordVideoWatchProgress(
+    String videoId,
+    int positionMs,
+    int durationMs,
+    bool ended,
+    bool flush,
+  ) {
+    if (videoId.isEmpty || durationMs <= 0) return;
+    final rawPercent = ended
+        ? 100
+        : ((positionMs * 100) / durationMs).round().clamp(1, 100);
+    final prev = _videoWatchProgress[videoId];
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    _videoWatchProgress[videoId] = (
+      positionMs: ended ? durationMs : positionMs.clamp(0, durationMs),
+      durationMs: durationMs,
+      percent: rawPercent,
+      updatedAt: nowMs,
+    );
+    if (prev == null || prev.percent != rawPercent) {
+      final nextPercents = Map<String, int>.of(_videoWatchedPercents)
+        ..[videoId] = rawPercent;
+      if (mounted) {
+        setState(() => _videoWatchedPercents = nextPercents);
+      } else {
+        _videoWatchedPercents = nextPercents;
+      }
+    }
+    if (flush) {
+      _videoProgressSaveTimer?.cancel();
+      _videoProgressSaveTimer = null;
+      unawaited(_saveVideoWatchProgress());
+    } else {
+      _videoProgressSaveTimer ??= Timer(const Duration(seconds: 4), () {
+        _videoProgressSaveTimer = null;
+        unawaited(_saveVideoWatchProgress());
+      });
+    }
   }
 
   Future<void> _loadAppSettings() async {
@@ -647,11 +759,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             'thumbnail_radius',
             10,
           ).clamp(0, 24);
-          _videoMinDetailHeight = _readIntSetting(
-            raw,
-            'video_min_detail_height',
-            30,
-          ).clamp(0, 300);
           _splitCenterGap = _readIntSetting(
             raw,
             'split_center_gap',
@@ -710,7 +817,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'mobile_video_quality': _mobileVideoQuality,
       'wifi_video_quality': _wifiVideoQuality,
       'thumbnail_radius': _thumbnailRadius,
-      'video_min_detail_height': _videoMinDetailHeight,
       'audio_format': _audioFormat,
       'playlist_auto_download': _autoDownloadByPlaylist.map(
         (id, mode) => MapEntry(id, mode.name),
@@ -1230,6 +1336,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (!mounted) return;
       _env = env;
       await _loadAppSettings();
+      _loadVideoWatchProgress();
     } catch (_) {
     } finally {
       if (mounted) setState(() => _initialUiReady = true);
@@ -1931,6 +2038,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         track,
         autoplay: autoplay,
         preferredQuality: preferredQuality,
+        initialPositionMs: _resumePositionFor(track.id),
+        onProgressChanged: _recordVideoWatchProgress,
         onAutoplayChanged: (value) {
           _videoAutoplay = value;
           unawaited(_saveAppSettings());
@@ -2112,7 +2221,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   void _setVideoFullscreen(bool enabled) {
     if (_videoFullscreen == enabled) return;
     final aspect = _video?.videoSurface.value.$2 ?? (16 / 9);
-    final portrait = enabled && aspect < 1.0;
+    final portrait = enabled && aspect <= 1.0;
     setState(() => _videoFullscreen = enabled);
     _syncOverlayMounts();
     unawaited(
@@ -2567,7 +2676,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           unawaited(_openPlaylistQueueIndex(index)),
       onTogglePlaylistRepeat: _toggleVideoPlaylistRepeat,
       onTogglePlaylistShuffle: _toggleVideoPlaylistShuffle,
-      minDetailHeight: _videoMinDetailHeight.toDouble(),
       onOpenChannel: (url, title, avatar) {
         if (allowSwipeDown) _minimizeVideoWindow();
         _openChannelPage(url, title, avatar, tabIndex: _tabIndex);
@@ -4908,6 +5016,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       themeMode: _themeMode,
       builder: (_, child) => VideoAppearance(
         radius: _thumbnailRadius.toDouble(),
+        watchedPercents: _videoWatchedPercents,
         child: _DialogLayoutScope(
           layout: _dialogLayout,
           child: Stack(
@@ -6473,7 +6582,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return ReplicaFloatingBackOverlay(
       tooltip: '뒤로',
       onBack: onBackOverride ?? _closeAccountPlaylist,
-      child: RefreshIndicator(
+      child: CancelableRefreshIndicator(
         edgeOffset: 56,
         onRefresh:
             onRefreshOverride ??
@@ -6714,7 +6823,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final handle = _accountHandle ?? (_webSession?['handle'] as String?) ?? '';
     return Stack(
       children: [
-        RefreshIndicator(
+        CancelableRefreshIndicator(
           edgeOffset: _tabHeaderHeight(context),
           onRefresh: _refreshMyPage,
           child: ListView(
@@ -6831,6 +6940,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     separatorBuilder: (_, _) => const SizedBox(width: 12),
                     itemBuilder: (context, index) {
                       final track = history[index];
+                      final progress = VideoAppearance.watchedPercentOf(
+                        context,
+                        track,
+                      );
                       return SizedBox(
                         width: 128,
                         child: InkWell(
@@ -6844,12 +6957,61 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 ),
                                 child: AspectRatio(
                                   aspectRatio: 16 / 9,
-                                  child: CachedCoverImage(
-                                    imageUrl: track.thumbnail,
-                                    fallback: ColoredBox(
-                                      color: track.coverColor,
-                                    ),
-                                    fit: BoxFit.cover,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      CachedCoverImage(
+                                        imageUrl: track.thumbnail,
+                                        fallback: ColoredBox(
+                                          color: track.coverColor,
+                                        ),
+                                        fit: BoxFit.cover,
+                                      ),
+                                      if (track.duration.isNotEmpty &&
+                                          !track.isLive)
+                                        Positioned(
+                                          right: 4,
+                                          bottom: 5,
+                                          child: DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              color: Colors.black87,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
+                                            ),
+                                            child: Padding(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 4,
+                                                    vertical: 1.5,
+                                                  ),
+                                              child: Text(
+                                                track.duration,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize:
+                                                      ReplicaFontSize.badge,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      if (progress != null && progress > 0)
+                                        Positioned(
+                                          left: 0,
+                                          right: 0,
+                                          bottom: 0,
+                                          child: LinearProgressIndicator(
+                                            key: ValueKey(
+                                              'history-progress-${track.id}',
+                                            ),
+                                            value: (progress / 100).clamp(0, 1),
+                                            color: replicaAccentColor,
+                                            backgroundColor: Colors.white24,
+                                            minHeight: 3,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                               ),
@@ -6933,7 +7095,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         tooltip: '뒤로',
         onBack: () => setState(() => _showWatchHistory = false),
         child: _webSession == null
-            ? RefreshIndicator(
+            ? CancelableRefreshIndicator(
                 edgeOffset: _tabHeaderHeight(context),
                 onRefresh: () => _loadVideoFeed(
                   _watchHistoryFeed,
@@ -6987,13 +7149,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         value: _thumbnailRadius,
         min: 0,
         max: 24,
-      ),
-      (
-        id: 'video_min_detail_height',
-        title: '영상창 하단 상세 최소 높이',
-        value: _videoMinDetailHeight,
-        min: 0,
-        max: 300,
       ),
       if (_hasFoldableGapSetting(context))
         (
@@ -7056,8 +7211,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 setState(() {
                   if (row.id == 'thumbnail_radius') {
                     _thumbnailRadius = value;
-                  } else if (row.id == 'video_min_detail_height') {
-                    _videoMinDetailHeight = value;
                   } else if (row.id == 'split_center_gap') {
                     _splitCenterGap = value;
                   } else {
@@ -7983,7 +8136,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     required double bottomPadding,
     required Widget header,
     bool refresh = false,
-  }) => RefreshIndicator(
+  }) => CancelableRefreshIndicator(
     edgeOffset: _tabHeaderHeight(context),
     onRefresh: () => _loadVideoFeed(
       feed,
@@ -8696,7 +8849,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return ReplicaFloatingBackOverlay(
       tooltip: '뒤로',
       onBack: _closeMusicPlaylist,
-      child: RefreshIndicator(
+      child: CancelableRefreshIndicator(
         edgeOffset: _tabHeaderHeight(context),
         onRefresh: () => _loadMusicPlaylist(reset: true, pullToRefresh: true),
         child: ListView.builder(
@@ -8773,9 +8926,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final theme = Theme.of(context);
     return Stack(
       children: [
-        RefreshIndicator(
+        CancelableRefreshIndicator(
           edgeOffset: _tabHeaderHeight(context),
-          key: const Key('library-refresh-indicator'),
+          indicatorKey: const Key('library-refresh-indicator'),
           color: replicaAccentColor,
           onRefresh: _refreshLibrary,
           child: ListView(
@@ -9451,7 +9604,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
         return Stack(
           children: [
-            RefreshIndicator(
+            CancelableRefreshIndicator(
               color: replicaAccentColor,
               edgeOffset: topInset,
               onRefresh: () async {

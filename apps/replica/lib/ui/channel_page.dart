@@ -9,6 +9,7 @@ import '../models/account_playlist.dart';
 import '../models/library_models.dart';
 import '../theme/replica_theme.dart';
 import 'account_playlist_card.dart';
+import 'cancelable_refresh_indicator.dart';
 import 'channel_post_images.dart';
 import 'replica_back_button.dart';
 import 'video_feed_card.dart';
@@ -614,8 +615,8 @@ class _ChannelPageState extends State<ChannelPage> {
         }
         return false;
       },
-      child: RefreshIndicator(
-        key: ValueKey('channel-refresh-$url'),
+      child: CancelableRefreshIndicator(
+        indicatorKey: ValueKey('channel-refresh-$url'),
         onRefresh: () => _loadPage(url: url, pullToRefresh: true),
         child: CustomScrollView(
           key: PageStorageKey(url),
