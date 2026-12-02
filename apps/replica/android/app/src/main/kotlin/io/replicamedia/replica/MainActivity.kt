@@ -68,6 +68,7 @@ class MainActivity : AudioServiceActivity() {
     private var updatePlugin: AppUpdatePlugin? = null
     private var accountChannel: MethodChannel? = null
     private var videoChannel: MethodChannel? = null
+    private var inlineVideoHost: InlineVideoHost? = null
     private var previousVideoOrientation: Int? = null
     private var previousVideoCutoutMode: Int? = null
     private var volumeChannel: MethodChannel? = null
@@ -214,13 +215,21 @@ class MainActivity : AudioServiceActivity() {
         updatePlugin = AppUpdatePlugin(applicationContext).also { it.attach(messenger) }
         ensureNotificationPermission()
 
-        flutterEngine.platformViewsController.registry.registerViewFactory(
-            InlineVideoView.TYPE,
-            InlineVideoView.Factory(
-                messenger = messenger,
-                players = players,
-                textureRegistry = flutterEngine.renderer,
-            ),
+        inlineVideoHost?.disposeAll()
+        inlineVideoHost = InlineVideoHost(
+            context = applicationContext,
+            messenger = messenger,
+            players = players,
+            textureRegistry = flutterEngine.renderer,
+            onKeepScreenOnChanged = { keepOn ->
+                runOnUiThread {
+                    if (keepOn) {
+                        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+            },
         )
         videoChannel = MethodChannel(messenger, "io.replicamedia.replica/video").also { channel ->
             channel.setMethodCallHandler { call, result ->
@@ -577,6 +586,8 @@ class MainActivity : AudioServiceActivity() {
         accountChannel = null
         videoChannel?.setMethodCallHandler(null)
         videoChannel = null
+        inlineVideoHost?.disposeAll()
+        inlineVideoHost = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

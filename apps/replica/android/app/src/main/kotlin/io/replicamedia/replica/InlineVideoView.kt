@@ -1,20 +1,13 @@
 package io.replicamedia.replica
 
 import android.content.Context
-import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Surface
-import android.view.View
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
-import io.flutter.plugin.common.StandardMessageCodec
-import io.flutter.plugin.platform.PlatformView
-import io.flutter.plugin.platform.PlatformViewFactory
 import io.flutter.view.TextureRegistry
 import io.ymusic.mse.MseVideoSurface
 import io.ymusic.player.PlayableItem
@@ -31,20 +24,23 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 internal class InlineVideoView(
-    context: Context,
+    private val context: Context,
     messenger: BinaryMessenger,
     viewId: Int,
     videoId: String,
     private val players: VideoPlayerStore,
     private val textureRegistry: TextureRegistry,
     private val requestedDefaultQuality: String? = null,
-) : PlatformView {
+    private val onKeepScreenOnChanged: (Boolean) -> Unit = {},
+) {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val channel = MethodChannel(messenger, "$TYPE/$viewId")
     private var disposed = false
     private var playing = false
     private var videoAspect = 16f / 9f
+    private var lastViewportWidthDp = 0
+    private var lastViewportHeightDp = 0
     private val textureEntry: TextureRegistry.SurfaceTextureEntry =
         textureRegistry.createSurfaceTexture().apply {
             surfaceTexture().setDefaultBufferSize(1920, 1080)
@@ -62,18 +58,9 @@ internal class InlineVideoView(
     private var qualitySnapshotBeforeLoad: VideoQualityState? = null
     private var emittedState: Map<String, Any?> = emptyMap()
 
-    private val container = FrameLayout(context).apply {
-        setBackgroundColor(Color.BLACK)
-        addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-            val w = right - left
-            val h = bottom - top
-            if (w != oldRight - oldLeft || h != oldBottom - oldTop) {
-                reportViewport(w, h)
-            }
-        }
-    }
-
     private val msePlayer = players.acquire(this)
+
+    fun textureId(): Long = textureEntry.id()
 
     init {
         require(VIDEO_ID.matches(videoId))
@@ -147,6 +134,12 @@ internal class InlineVideoView(
                             result.success(playerState())
                         }
                     }
+                    "setViewport" -> {
+                        val widthDp = call.argument<Number>("widthDp")?.toInt() ?: 0
+                        val heightDp = call.argument<Number>("heightDp")?.toInt() ?: 0
+                        reportViewportDp(widthDp, heightDp)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -161,7 +154,7 @@ internal class InlineVideoView(
                 val next = status.state.isPlaying() && !ended
                 if (next != playing) {
                     playing = next
-                    container.keepScreenOn = playing
+                    onKeepScreenOnChanged(playing)
                     players.updatePipState(this@InlineVideoView, playing, videoAspect)
                     channel.invokeMethod("playback", playing)
                 }
@@ -187,7 +180,7 @@ internal class InlineVideoView(
             }
         }
 
-        scope.launch { msePlayer.progress.collect { emitState() } }
+        scope.launch { msePlayer.progress.collect { emitProgress() } }
         scope.launch {
             msePlayer.videoQuality.collect { qualityState ->
                 if (loadStarted && qualityState !== qualitySnapshotBeforeLoad) {
@@ -258,6 +251,32 @@ internal class InlineVideoView(
         emitState()
     }
 
+    private fun emitProgress() {
+        if (disposed || !players.owns(this)) return
+        if (emittedState.isEmpty()) {
+            emitState()
+            return
+        }
+        val status = msePlayer.status.value
+        val progress = msePlayer.progress.value
+        val nextPosition = progress.positionMs
+        val nextDuration = progress.durationMs.coerceAtLeast(0L)
+        val nextBuffered = progress.bufferedPositionMs
+        val nextSeekable = progress.seekable
+        val nextLive = status.live || progress.isLive
+        val changes = LinkedHashMap<String, Any?>(5)
+        if (emittedState["positionMs"] != nextPosition) changes["positionMs"] = nextPosition
+        if (emittedState["durationMs"] != nextDuration) changes["durationMs"] = nextDuration
+        if (emittedState["bufferedPositionMs"] != nextBuffered) changes["bufferedPositionMs"] = nextBuffered
+        if (emittedState["seekable"] != nextSeekable) changes["seekable"] = nextSeekable
+        if (emittedState["isLive"] != nextLive) changes["isLive"] = nextLive
+        if (changes.isEmpty()) return
+        val updated = LinkedHashMap(emittedState)
+        updated.putAll(changes)
+        emittedState = updated
+        channel.invokeMethod("state", changes)
+    }
+
     private fun emitState() {
         if (disposed || !players.owns(this)) return
         val state = playerState()
@@ -301,54 +320,102 @@ internal class InlineVideoView(
     }
 
     private fun ensureInitialViewport() {
-        if (container.width > 0 && container.height > 0) {
-            reportViewport(container.width, container.height)
+        if (lastViewportWidthDp > 0 && lastViewportHeightDp > 0) {
+            msePlayer.setViewport(lastViewportWidthDp, lastViewportHeightDp)
             return
         }
-        val dm = container.resources.displayMetrics
+        val dm = context.resources.displayMetrics
         val density = dm.density.takeIf { it > 0f } ?: 1f
         val widthDp = (dm.widthPixels / density).roundToInt().coerceAtLeast(360)
         val heightDp = (widthDp * 9f / 16f).roundToInt().coerceAtLeast(202)
         msePlayer.setViewport(widthDp, heightDp)
     }
 
-    private fun reportViewport(width: Int, height: Int) {
+    private fun reportViewportDp(widthDp: Int, heightDp: Int) {
         if (disposed || !players.owns(this)) return
-        val density = container.resources.displayMetrics.density
-        if (width <= 0 || height <= 0 || density <= 0f) return
-        msePlayer.setViewport((width / density).roundToInt(), (height / density).roundToInt())
+        if (widthDp <= 0 || heightDp <= 0) return
+        if (widthDp == lastViewportWidthDp && heightDp == lastViewportHeightDp) return
+        lastViewportWidthDp = widthDp
+        lastViewportHeightDp = heightDp
+        msePlayer.setViewport(widthDp, heightDp)
     }
 
-    override fun getView(): View = container
-
-    override fun dispose() {
+    fun dispose() {
         if (disposed) return
         disposed = true
-        container.keepScreenOn = false
+        if (playing) {
+            playing = false
+            onKeepScreenOnChanged(false)
+        }
         scope.cancel()
         channel.setMethodCallHandler(null)
         players.release(this)
         surface?.release()
         surface = null
         textureEntry.release()
-        (container.parent as? ViewGroup)?.removeView(container)
     }
 
-    class Factory(
-        private val messenger: BinaryMessenger,
-        private val players: VideoPlayerStore,
-        private val textureRegistry: TextureRegistry,
-    ) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
-        override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
-            val map = args as? Map<*, *>
-            val videoId = map?.get("video_id") as? String ?: ""
-            val preferredQuality = map?.get("preferred_quality") as? String
-            require(VIDEO_ID.matches(videoId))
-            return InlineVideoView(context, messenger, viewId, videoId, players, textureRegistry, preferredQuality)
-        }
-    }
     companion object {
         const val TYPE = "io.replicamedia.replica/inline-video"
-        private val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+        const val HOST_CHANNEL = "io.replicamedia.replica/inline-video-host"
+        internal val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
+    }
+}
+
+internal class InlineVideoHost(
+    private val context: Context,
+    private val messenger: BinaryMessenger,
+    private val players: VideoPlayerStore,
+    private val textureRegistry: TextureRegistry,
+    private val onKeepScreenOnChanged: (Boolean) -> Unit,
+) {
+    private val hostChannel = MethodChannel(messenger, InlineVideoView.HOST_CHANNEL)
+    private val controllers = LinkedHashMap<Int, InlineVideoView>()
+
+    init {
+        hostChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "create" -> {
+                    val viewId = call.argument<Number>("view_id")?.toInt()
+                    val videoId = call.argument<String>("video_id").orEmpty()
+                    val preferredQuality = call.argument<String>("preferred_quality")
+                    if (viewId == null || !InlineVideoView.VIDEO_ID.matches(videoId)) {
+                        result.error("invalid_args", "올바른 영상 ID가 필요합니다.", null)
+                        return@setMethodCallHandler
+                    }
+                    controllers.remove(viewId)?.dispose()
+                    val controller = InlineVideoView(
+                        context = context,
+                        messenger = messenger,
+                        viewId = viewId,
+                        videoId = videoId,
+                        players = players,
+                        textureRegistry = textureRegistry,
+                        requestedDefaultQuality = preferredQuality,
+                        onKeepScreenOnChanged = onKeepScreenOnChanged,
+                    )
+                    controllers[viewId] = controller
+                    result.success(controller.textureId())
+                }
+                "dispose" -> {
+                    val viewId = call.argument<Number>("view_id")?.toInt()
+                    if (viewId != null) {
+                        controllers.remove(viewId)?.dispose()
+                    }
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    fun disposeAll() {
+        hostChannel.setMethodCallHandler(null)
+        val active = controllers.values.toList()
+        controllers.clear()
+        for (controller in active) {
+            controller.dispose()
+        }
+        onKeepScreenOnChanged(false)
     }
 }

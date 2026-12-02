@@ -1,5 +1,14 @@
 # 개발 상태
 
+## Android 0.22.6 영상 재생 렉 최적화 (루트 리빌드·네이티브 틱·순수 Texture 전환)
+
+- 버전은 `0.22.6+62`이다. GitHub Release 게시는 미진행이다.
+- [video_feed_card.dart](../apps/replica/lib/ui/video_feed_card.dart), [video_playlist_panel.dart](../apps/replica/lib/ui/video_playlist_panel.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 영상 시청 진행률(`_videoWatchedPercents`)을 `ValueNotifier`와 `VideoWatchedProgressBar`로 분리해 재생 중 진행률이 1% 바뀔 때마다 앱 최상위 `_ReplicaMusicAppState`와 전체 `VideoAppearance` 하위 위젯이 리빌드되던 문제를 제거했다.
+- [InlineVideoView.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt): `msePlayer.progress.collect`가 매 틱마다 `playerState()` 전체 맵과 화질·자막 리스트를 재생성하던 경로를 스칼라 5개 필드만 비교·전송하는 `emitProgress()`로 분리했다.
+- [InlineVideoView.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt), [MainActivity.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt), [video_watch_layout.dart](../apps/replica/lib/ui/video_watch_layout.dart): 빈 `FrameLayout`을 올리던 `AndroidView`(PlatformView)를 제거하고 `InlineVideoHost`(`MethodChannel`) + 순수 Flutter `Texture` 단일 레이어로 전환했다. `keepScreenOn`은 `WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON`, 뷰포트 크기는 Flutter `LayoutBuilder`에서 전달한다.
+- 에뮬레이터 검증 (`webtube_pixel`, Android 15 x86_64, `swiftshader_indirect`): `10 second piano` 검색 → 영상 재생 → 6회 스크롤 → 자동 다음 영상 → PiP 축소 전환을 확인했다. `AndroidView` 유지 기준선 대비 최대 프레임 스파이크가 `204.22ms → 94.35ms`로 감소했으며, 재생·PiP·시청 진행 바 실시간 갱신 모두 런타임 예외 없이 동작했다.
+- 미검증: Fold8 실기기의 하드웨어 GPU 기준 커버·내부 화면 세로·가로, 접기·펼치기, 외부 PiP 및 전체화면 전환.
+
 ## 0.22.5 배포 결과
 
 - [v0.22.5](https://github.com/tyt0815/Replica/releases/tag/v0.22.5)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `0949970e29579f9681ca42abda04656e5e25d58e`, 앱 버전은 `0.22.5+61`이다.

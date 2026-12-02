@@ -16,31 +16,114 @@ import 'video_player_controls.dart';
 import 'video_playlist_panel.dart';
 import 'video_watch_session.dart';
 
-class InlineVideoSurface extends StatelessWidget {
+class InlineVideoSurface extends StatefulWidget {
   const InlineVideoSurface({super.key, required this.session});
   final VideoWatchSession session;
+
+  @override
+  State<InlineVideoSurface> createState() => _InlineVideoSurfaceState();
+}
+
+class _InlineVideoSurfaceState extends State<InlineVideoSurface> {
+  static const _hostChannel = MethodChannel(
+    'io.replicamedia.replica/inline-video-host',
+  );
+  static int _nextViewId = 1;
+
+  int? _viewId;
+  int _lastWidthDp = 0;
+  int _lastHeightDp = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _attachSession(widget.session);
+  }
+
+  @override
+  void didUpdateWidget(InlineVideoSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.session != widget.session) {
+      _detachSession();
+      _attachSession(widget.session);
+    }
+  }
+
+  void _attachSession(VideoWatchSession session) {
+    if (!Platform.isAndroid) return;
+    final viewId = _nextViewId++;
+    _viewId = viewId;
+    _lastWidthDp = 0;
+    _lastHeightDp = 0;
+    session.bindPlayer(viewId);
+    unawaited(_createNativePlayer(viewId, session));
+  }
+
+  Future<void> _createNativePlayer(
+    int viewId,
+    VideoWatchSession session,
+  ) async {
+    try {
+      await _hostChannel.invokeMethod<Object?>('create', {
+        'view_id': viewId,
+        'video_id': session.track.id,
+        if (session.preferredQuality != null)
+          'preferred_quality': session.preferredQuality,
+      });
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+  }
+
+  void _detachSession() {
+    final viewId = _viewId;
+    _viewId = null;
+    if (viewId == null || !Platform.isAndroid) return;
+    unawaited(_disposeNativePlayer(viewId));
+  }
+
+  Future<void> _disposeNativePlayer(int viewId) async {
+    try {
+      await _hostChannel.invokeMethod<Object?>('dispose', {'view_id': viewId});
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+  }
+
+  void _reportViewport(double width, double height) {
+    final w = width.round();
+    final h = height.round();
+    if (w <= 0 || h <= 0 || (w == _lastWidthDp && h == _lastHeightDp)) return;
+    _lastWidthDp = w;
+    _lastHeightDp = h;
+    unawaited(
+      widget.session.command('setViewport', {'widthDp': w, 'heightDp': h}),
+    );
+  }
+
+  @override
+  void dispose() {
+    _detachSession();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!Platform.isAndroid) return const ColoredBox(color: Colors.black);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        AndroidView(
-          key: ValueKey(session),
-          viewType: 'io.replicamedia.replica/inline-video',
-          creationParams: {
-            'video_id': session.track.id,
-            if (session.preferredQuality != null)
-              'preferred_quality': session.preferredQuality,
-          },
-          creationParamsCodec: const StandardMessageCodec(),
-          onPlatformViewCreated: session.bindPlayer,
-        ),
-        InlineVideoMirror(
-          session: session,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth.isFinite && constraints.maxHeight.isFinite) {
+          _reportViewport(constraints.maxWidth, constraints.maxHeight);
+        }
+        return InlineVideoMirror(
+          session: widget.session,
           fallback: const ColoredBox(color: Colors.black),
-        ),
-      ],
+        );
+      },
     );
   }
 }

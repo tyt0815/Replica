@@ -11,26 +11,57 @@ class VideoAppearance extends InheritedWidget {
   const VideoAppearance({
     super.key,
     required this.radius,
-    this.watchedPercents = const {},
+    this.watchedPercentsListenable,
     required super.child,
   });
   final double radius;
-  final Map<String, int> watchedPercents;
+  final ValueListenable<Map<String, int>>? watchedPercentsListenable;
   static double radiusOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VideoAppearance>()?.radius ??
       10;
-  static int? watchedPercentOf(BuildContext context, TrackItem track) {
-    final local = context
-        .dependOnInheritedWidgetOfExactType<VideoAppearance>()
-        ?.watchedPercents[track.id];
-    if (local != null && local > 0) return local;
-    return track.watchedPercent;
-  }
+  static ValueListenable<Map<String, int>>? watchedPercentsOf(
+    BuildContext context,
+  ) => context
+      .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+      ?.watchedPercentsListenable;
 
   @override
   bool updateShouldNotify(VideoAppearance oldWidget) =>
       radius != oldWidget.radius ||
-      !mapEquals(watchedPercents, oldWidget.watchedPercents);
+      watchedPercentsListenable != oldWidget.watchedPercentsListenable;
+}
+
+class VideoWatchedProgressBar extends StatelessWidget {
+  const VideoWatchedProgressBar({super.key, required this.track, this.barKey});
+
+  final TrackItem track;
+  final Key? barKey;
+
+  Widget _buildBar(int? progress) {
+    if (progress == null || progress <= 0) return const SizedBox.shrink();
+    return LinearProgressIndicator(
+      key: barKey,
+      value: (progress / 100).clamp(0, 1),
+      color: replicaAccentColor,
+      backgroundColor: Colors.white24,
+      minHeight: 3,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = VideoAppearance.watchedPercentsOf(context);
+    if (listenable == null) return _buildBar(track.watchedPercent);
+    return ValueListenableBuilder<Map<String, int>>(
+      valueListenable: listenable,
+      builder: (context, map, _) {
+        final local = map[track.id];
+        return _buildBar(
+          (local != null && local > 0) ? local : track.watchedPercent,
+        );
+      },
+    );
+  }
 }
 
 class VideoChannelAvatar extends StatelessWidget {
@@ -165,7 +196,6 @@ class VideoFeedCard extends StatelessWidget {
             .toSet()
             .toList(growable: false);
     final subtitle = subtitleParts.join('  ');
-    final progress = VideoAppearance.watchedPercentOf(context, track);
     final isLive =
         track.isLive ||
         (track.duration.isEmpty &&
@@ -264,19 +294,15 @@ class VideoFeedCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                    if (progress != null && progress > 0)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: LinearProgressIndicator(
-                          key: ValueKey('video-progress-${track.id}'),
-                          value: (progress / 100).clamp(0, 1),
-                          color: replicaAccentColor,
-                          backgroundColor: Colors.white24,
-                          minHeight: 3,
-                        ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: VideoWatchedProgressBar(
+                        track: track,
+                        barKey: ValueKey('video-progress-${track.id}'),
                       ),
+                    ),
                   ],
                 ),
               ),

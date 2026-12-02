@@ -166,7 +166,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Map<String, int> _lastPlayedMs = {};
   Map<String, ({int positionMs, int durationMs, int percent, int updatedAt})>
   _videoWatchProgress = {};
-  Map<String, int> _videoWatchedPercents = const {};
+  final ValueNotifier<Map<String, int>> _videoWatchedPercents = ValueNotifier(
+    const {},
+  );
   Timer? _videoProgressSaveTimer;
   String? _selectedPlaylistId;
   bool _isEditingPlaylist = false;
@@ -584,6 +586,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _downloadManager.dispose();
     _toastTimer?.cancel();
     _videoProgressSaveTimer?.cancel();
+    _videoWatchedPercents.dispose();
     _searchController.dispose();
     _libraryScrollController.dispose();
     _detailScrollController.dispose();
@@ -648,7 +651,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         }
       }
       _videoWatchProgress = loaded;
-      _videoWatchedPercents = {
+      _videoWatchedPercents.value = {
         for (final entry in loaded.entries) entry.key: entry.value.percent,
       };
     } catch (_) {}
@@ -698,13 +701,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       updatedAt: nowMs,
     );
     if (prev == null || prev.percent != rawPercent) {
-      final nextPercents = Map<String, int>.of(_videoWatchedPercents)
+      final nextPercents = Map<String, int>.of(_videoWatchedPercents.value)
         ..[videoId] = rawPercent;
-      if (mounted) {
-        setState(() => _videoWatchedPercents = nextPercents);
-      } else {
-        _videoWatchedPercents = nextPercents;
-      }
+      _videoWatchedPercents.value = nextPercents;
     }
     if (flush) {
       _videoProgressSaveTimer?.cancel();
@@ -4864,7 +4863,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       themeMode: _themeMode,
       builder: (_, child) => VideoAppearance(
         radius: _thumbnailRadius.toDouble(),
-        watchedPercents: _videoWatchedPercents,
+        watchedPercentsListenable: _videoWatchedPercents,
         child: _DialogLayoutScope(
           layout: _dialogLayout,
           child: Stack(
@@ -6788,10 +6787,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     separatorBuilder: (_, _) => const SizedBox(width: 12),
                     itemBuilder: (context, index) {
                       final track = history[index];
-                      final progress = VideoAppearance.watchedPercentOf(
-                        context,
-                        track,
-                      );
                       return SizedBox(
                         width: 128,
                         child: InkWell(
@@ -6844,21 +6839,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                             ),
                                           ),
                                         ),
-                                      if (progress != null && progress > 0)
-                                        Positioned(
-                                          left: 0,
-                                          right: 0,
-                                          bottom: 0,
-                                          child: LinearProgressIndicator(
-                                            key: ValueKey(
-                                              'history-progress-${track.id}',
-                                            ),
-                                            value: (progress / 100).clamp(0, 1),
-                                            color: replicaAccentColor,
-                                            backgroundColor: Colors.white24,
-                                            minHeight: 3,
+                                      Positioned(
+                                        left: 0,
+                                        right: 0,
+                                        bottom: 0,
+                                        child: VideoWatchedProgressBar(
+                                          track: track,
+                                          barKey: ValueKey(
+                                            'history-progress-${track.id}',
                                           ),
                                         ),
+                                      ),
                                     ],
                                   ),
                                 ),

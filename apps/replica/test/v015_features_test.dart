@@ -496,7 +496,9 @@ void main() {
         MaterialApp(
           home: VideoAppearance(
             radius: 10,
-            watchedPercents: const {'watched-vid-1': 65},
+            watchedPercentsListenable: ValueNotifier(const {
+              'watched-vid-1': 65,
+            }),
             child: Scaffold(
               body: ListView(
                 children: [
