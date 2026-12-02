@@ -9,6 +9,8 @@ import 'package:replica/core/replica_music_core.dart';
 import 'package:replica/models/library_models.dart';
 import 'package:replica/models/video_metadata.dart';
 import 'package:replica/playback/replica_audio_handler.dart';
+import 'package:replica/theme/replica_theme.dart';
+import 'package:replica/ui/replica_button_surface.dart';
 import 'package:replica/ui/replica_music_app.dart';
 import 'package:replica/ui/player_circle_button.dart';
 import 'package:replica/ui/video_watch_pane.dart';
@@ -339,6 +341,17 @@ void main() {
 
       await tester.tap(find.byKey(const Key('dock-my-page-button')));
       await tester.pumpAndSettle();
+      final selectedMyPageSurface = tester.widget<ReplicaButtonSurface>(
+        find.ancestor(
+          of: find.byKey(const Key('dock-my-page-button')),
+          matching: find.byType(ReplicaButtonSurface),
+        ),
+      );
+      expect(selectedMyPageSurface.color, replicaAccentColor);
+      expect(
+        (selectedMyPageSurface.shape as CircleBorder).side,
+        BorderSide.none,
+      );
       final myPage = find.byKey(const Key('my-page'));
       expect(find.text('Account watched video'), findsOneWidget);
       expect(find.text('Ordinary YouTube playlist'), findsOneWidget);
@@ -385,6 +398,13 @@ void main() {
 
       await tester.tap(find.byIcon(Icons.subscriptions_outlined));
       await tester.pumpAndSettle();
+      final unselectedMyPageSurface = tester.widget<ReplicaButtonSurface>(
+        find.ancestor(
+          of: find.byKey(const Key('dock-my-page-button')),
+          matching: find.byType(ReplicaButtonSurface),
+        ),
+      );
+      expect(unselectedMyPageSurface.color, Colors.white);
       final subFeed = find.byKey(const Key('subscriptions-video-feed'));
       expect(
         find.byKey(const ValueKey('video-card-sub0000001')),

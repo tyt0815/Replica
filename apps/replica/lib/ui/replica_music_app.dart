@@ -8455,7 +8455,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   : Icons.radio_button_unchecked_rounded,
               label: '전체',
               color: allSelected
-                  ? replicaAccentColor
+                  ? Colors.white
                   : (canSelectAll ? activeColor : disabledColor),
               selected: allSelected,
               onTap: canSelectAll ? _toggleAllEditingTracks : null,
@@ -9657,10 +9657,11 @@ class _DockCircleSurface extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox.square(
     dimension: size,
     child: ReplicaButtonSurface(
+      color: accentActive ? replicaAccentColor : Colors.white,
       shape: CircleBorder(
-        side: BorderSide(
-          color: accentActive ? replicaAccentColor : const Color(0x14000000),
-        ),
+        side: accentActive
+            ? BorderSide.none
+            : const BorderSide(color: Color(0x14000000)),
       ),
       child: child,
     ),

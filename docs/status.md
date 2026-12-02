@@ -1,5 +1,11 @@
 # 개발 상태
 
+## Android 0.20.10 선택 상태 원형 버튼 빨간 표면 복원
+
+- `ReplicaButtonSurface`에 `color` 속성을 추가하고 `_DockCircleSurface`의 `accentActive` 상태에서 흰색 배경+빨간 테두리 대신 원래대로 불투명 빨간 표면(`replicaAccentColor`, `BorderSide.none`)을 사용하도록 수정했다. 내 페이지 버튼 선택 시 빨간·흰색 이중 외곽선이 보이던 문제와 편집 전체 선택 버튼의 전경색을 함께 복원했다.
+- `apps/replica/test/widget_test.dart`에서 내 페이지 버튼 선택·비선택 시의 `ReplicaButtonSurface` 색상과 테두리 상태를 검증하도록 추가했다.
+- 버전은 `0.20.10+51`이다. `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷·정적 분석·위젯 테스트 64개·서명과 패키지·버전 검사·Release 빌드를 통과했다. 산출물은 `dist/Replica-0.20.10-release.apk`와 해당 `.sha256`이다. 실기기 검증 및 GitHub Release 게시는 미진행이다.
+
 ## Android 0.20.9 전 영역 당겨서 새로고침 중복 로딩 제거
 
 - `_VideoFeed` 기반 화면(홈·구독·시청 기록·계정 재생목록)을 공통 헬퍼 `_buildRefreshableVideoFeed`로 통합해 항상 `pullToRefresh: true`로 동작하도록 구조화했다.
