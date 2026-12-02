@@ -4874,6 +4874,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                             ),
                           ),
                         );
+                        late final videoPane = RepaintBoundary(
+                          child: _buildVideoWindow(context, video!),
+                        );
+                        late final musicPane = RepaintBoundary(
+                          child: _buildMusicPlaybackPane(
+                            context,
+                            allowDismiss: false,
+                          ),
+                        );
                         final splitPlayerPane = ClipRRect(
                           borderRadius: BorderRadius.circular(
                             nowPlayingSplitRadius,
@@ -4889,24 +4898,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                   t > 0.001 &&
                                   t < 0.999;
                               if (!transitioning) {
-                                return RepaintBoundary(
-                                  child: showVideoWindow
-                                      ? _buildVideoWindow(context, video)
-                                      : _buildMusicPlaybackPane(
-                                          context,
-                                          allowDismiss: false,
-                                        ),
-                                );
+                                return showVideoWindow ? videoPane : musicPane;
                               }
-                              final videoPane = RepaintBoundary(
-                                child: _buildVideoWindow(context, video),
-                              );
-                              final musicPane = RepaintBoundary(
-                                child: _buildMusicPlaybackPane(
-                                  context,
-                                  allowDismiss: false,
-                                ),
-                              );
                               if (_splitTransitionToVideo) {
                                 return Stack(
                                   fit: StackFit.expand,

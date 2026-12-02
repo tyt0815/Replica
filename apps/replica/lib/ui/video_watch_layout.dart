@@ -56,15 +56,15 @@ class InlineVideoMirror extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!Platform.isAndroid) return fallback;
     return ListenableBuilder(
-      listenable: session,
+      listenable: session.videoSurface,
       builder: (context, _) {
-        final id = session.textureId;
+        final (id, aspect) = session.videoSurface.value;
         if (id == null) return fallback;
         return ColoredBox(
           color: Colors.black,
           child: Center(
             child: AspectRatio(
-              aspectRatio: session.videoAspect,
+              aspectRatio: aspect,
               child: Texture(
                 textureId: id,
                 filterQuality: FilterQuality.medium,
