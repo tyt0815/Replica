@@ -1,5 +1,12 @@
 # 개발 상태
 
+## Android 0.20.11 일시정지 컨트롤 탭 토글 및 초기 화질 원인 수정
+
+- [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 일시정지 상태에서 자동 숨김 타이머만 비활성화하고, 화면을 탭하면 컨트롤을 숨기거나 다시 표시할 수 있도록 수정했다. 재생 재개 시 기존 3초 자동 숨김을 유지한다.
+- [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt): `SurfaceTexture` 초기 버퍼 크기를 `1920x1080`으로 설정하고, `msePlayer.load(...)` 직전에 유효한 뷰포트 크기를 `ensureInitialViewport()`로 먼저 전달해 이전 PiP 크기나 기본 360p 뷰포트가 남지 않도록 수정했다. 또한 `loadStarted`·`qualitySnapshotBeforeLoad`로 이전 영상의 잔존 `videoQuality` 상태가 새 영상의 기본 화질 적용을 방해하지 않도록 차단했다.
+- [video_player_controls_test.dart](apps/replica/test/video_player_controls_test.dart), [widget_test.dart](apps/replica/test/widget_test.dart): 일시정지 상태의 자동 숨김 비활성화 및 탭 토글 검증을 갱신했다.
+- 버전은 `0.20.11+52`이며 [릴리스 노트](releases/0.20.11.md)를 작성했다. `./scripts/check-android.ps1` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 64개·서명과 패키지·버전 검사·Release 빌드를 통과했다.
+
 ## Android 0.20.10 선택 상태 원형 버튼 빨간 표면 복원
 
 - `ReplicaButtonSurface`에 `color` 속성을 추가하고 `_DockCircleSurface`의 `accentActive` 상태에서 흰색 배경+빨간 테두리 대신 원래대로 불투명 빨간 표면(`replicaAccentColor`, `BorderSide.none`)을 사용하도록 수정했다. 내 페이지 버튼 선택 시 빨간·흰색 이중 외곽선이 보이던 문제와 편집 전체 선택 버튼의 전경색을 함께 복원했다.

@@ -125,9 +125,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
   }
 
   void _toggleControls() {
-    setState(
-      () => _controlsVisible = !widget.session.playing || !_controlsVisible,
-    );
+    setState(() => _controlsVisible = !_controlsVisible);
     _armHideTimer();
   }
 
@@ -394,8 +392,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
     listenable: widget.session,
     builder: (context, _) {
       final session = widget.session;
-      final showControls =
-          !session.playing || (_controlsVisible && _holdOriginalSpeed == null);
+      final showControls = _controlsVisible && _holdOriginalSpeed == null;
       final sideInset = widget.fullscreen ? 16.0 : 12.0;
       final bottomInset = widget.fullscreen
           ? 42.0

@@ -45,7 +45,10 @@ internal class InlineVideoView(
     private var disposed = false
     private var playing = false
     private var videoAspect = 16f / 9f
-    private val textureEntry: TextureRegistry.SurfaceTextureEntry = textureRegistry.createSurfaceTexture()
+    private val textureEntry: TextureRegistry.SurfaceTextureEntry =
+        textureRegistry.createSurfaceTexture().apply {
+            surfaceTexture().setDefaultBufferSize(1920, 1080)
+        }
     private var surface: Surface? = Surface(textureEntry.surfaceTexture())
     private val openedAt = SystemClock.elapsedRealtime()
     private var framesAtLoad = Int.MAX_VALUE
@@ -55,6 +58,8 @@ internal class InlineVideoView(
     private var settingSequence = maxOf(config.preferVideoQuality.second, config.preferCaptionLanguage.second)
     private var manualQualityOverride = false
     private var defaultQualityApplied = false
+    private var loadStarted = false
+    private var qualitySnapshotBeforeLoad: VideoQualityState? = null
 
     private val container = FrameLayout(context).apply {
         setBackgroundColor(Color.BLACK)
@@ -183,8 +188,10 @@ internal class InlineVideoView(
 
         scope.launch { msePlayer.progress.collect { emitState() } }
         scope.launch {
-            msePlayer.videoQuality.collect {
-                applyDefaultQualityFallbackIfNeeded()
+            msePlayer.videoQuality.collect { qualityState ->
+                if (loadStarted && qualityState !== qualitySnapshotBeforeLoad) {
+                    applyDefaultQualityFallbackIfNeeded()
+                }
                 emitState()
             }
         }
@@ -196,9 +203,12 @@ internal class InlineVideoView(
             if (disposed || !players.owns(this@InlineVideoView)) return@launch
             Log.i("ReplicaVideoTiming", "engine_ready_ms=${SystemClock.elapsedRealtime() - openedAt}")
             framesAtLoad = msePlayer.presentedFrames()
+            ensureInitialViewport()
             if (!requestedDefaultQuality.isNullOrBlank()) {
                 config = config.copy(preferVideoQuality = requestedDefaultQuality to ++settingSequence)
             }
+            qualitySnapshotBeforeLoad = msePlayer.videoQuality.value
+            loadStarted = true
             msePlayer.load(
                 source = PlayableItem.YtMedia(videoId = videoId),
                 startPositionMs = 0L,
@@ -283,6 +293,18 @@ internal class InlineVideoView(
             "videoAspect" to videoAspect.toDouble(),
             "error" to status.error?.message,
         )
+    }
+
+    private fun ensureInitialViewport() {
+        if (container.width > 0 && container.height > 0) {
+            reportViewport(container.width, container.height)
+            return
+        }
+        val dm = container.resources.displayMetrics
+        val density = dm.density.takeIf { it > 0f } ?: 1f
+        val widthDp = (dm.widthPixels / density).roundToInt().coerceAtLeast(360)
+        val heightDp = (widthDp * 9f / 16f).roundToInt().coerceAtLeast(202)
+        msePlayer.setViewport(widthDp, heightDp)
     }
 
     private fun reportViewport(width: Int, height: Int) {

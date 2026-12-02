@@ -991,12 +991,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Search Video'));
       await tester.pumpAndSettle();
-      await tester.tapAt(
-        tester.getRect(find.byKey(const Key('video-surface-tap'))).centerLeft +
-            const Offset(48, 0),
-      );
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
     }
 
     await openVideo();
@@ -2390,14 +2384,15 @@ void main() {
       await tester.tapAt(tester.getRect(zone).centerLeft + const Offset(48, 0));
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('영상 재생'), findsNothing);
+      await tester.tapAt(tester.getRect(zone).centerLeft + const Offset(48, 0));
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pumpAndSettle();
       expect(find.byTooltip('영상 재생'), findsOneWidget);
       await tester.tap(find.byTooltip('전체화면'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('fullscreen-video')), findsOneWidget);
       expect(tester.element(find.byType(InlineVideoSurface)), same(surface));
-      await tester.tapAt(tester.getRect(zone).centerLeft + const Offset(48, 0));
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('전체화면 닫기'));
       await tester.pumpAndSettle();
       expect(pane, findsOneWidget);

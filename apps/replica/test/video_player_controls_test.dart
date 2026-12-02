@@ -102,7 +102,7 @@ void main() {
 
   for (final fullscreen in [false, true]) {
     testWidgets(
-      'Paused video always shows controls (fullscreen: $fullscreen)',
+      'Paused video disables auto-hide but allows tap toggle (fullscreen: $fullscreen)',
       (tester) async {
         final fixture = await tester.runAsync(createSession);
         final session = fixture!.session;
@@ -112,13 +112,20 @@ void main() {
         await tester.pumpWidget(viewport(session, fullscreen: fullscreen));
         await tester.pump(const Duration(seconds: 4));
         expect(find.byTooltip('영상 재생'), findsOneWidget);
-        await tester.tapAt(
-          tester
-                  .getRect(find.byKey(const Key('video-surface-tap')))
-                  .centerLeft +
-              const Offset(48, 0),
-        );
+        final tapPoint =
+            tester
+                .getRect(find.byKey(const Key('video-surface-tap')))
+                .centerLeft +
+            const Offset(48, 0);
+        await tester.tapAt(tapPoint);
         await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('영상 재생'), findsNothing);
+        await tester.tapAt(tapPoint);
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('영상 재생'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 4));
         expect(find.byTooltip('영상 재생'), findsOneWidget);
         fixture.state['playing'] = true;
         session.updatePlaybackState({'playing': true});
