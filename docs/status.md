@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.20.11 배포 결과
+
+- [v0.20.11](https://github.com/tyt0815/Replica/releases/tag/v0.20.11)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `eea7f5ae7fc457b18f51e9e6497f2a4034ebe992`, 앱 버전은 `0.20.11+52`다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.20.11.md` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 64개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.20.11-release.apk`(27,751,679바이트)와 `Replica-0.20.11-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `dcafe501c246432239510c02e003882321da0d23933054ab6dc084705a83c07a`로 일치했다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, ARM64 실기기 초기 화질, 일시정지 컨트롤 탭 토글 및 앱 내 업데이트 설치는 미검증이다. 다음 시작점은 실기기 업데이트 설치 후 초기 화질·일시정지 컨트롤·새로고침 중복 로딩·내 페이지 버튼 외형 확인이다.
+
 ## Android 0.20.11 일시정지 컨트롤 탭 토글 및 초기 화질 원인 수정
 
 - [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 일시정지 상태에서 자동 숨김 타이머만 비활성화하고, 화면을 탭하면 컨트롤을 숨기거나 다시 표시할 수 있도록 수정했다. 재생 재개 시 기존 3초 자동 숨김을 유지한다.
