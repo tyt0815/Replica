@@ -1098,10 +1098,10 @@ class _ChannelPageState extends State<ChannelPage> {
                   shape: const StadiumBorder(),
                   backgroundColor: _subscribed == true
                       ? theme.colorScheme.surfaceContainerHigh
-                      : (isDark ? Colors.white : Colors.black),
+                      : (isDark ? replicaAccentColor : Colors.black),
                   foregroundColor: _subscribed == true
                       ? theme.colorScheme.onSurface
-                      : (isDark ? Colors.black : Colors.white),
+                      : Colors.white,
                 ),
                 onPressed: _subscribed == null || _updatingSubscription
                     ? null

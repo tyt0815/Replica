@@ -76,7 +76,6 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.9.2")
     implementation("io.ymusic:quickjs")
     implementation("io.ymusic:kmp-http-core")
-    implementation("com.squareup.okio:okio:3.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }
 

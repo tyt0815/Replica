@@ -6696,13 +6696,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                       ),
                                     ),
                               style: FilledButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: Colors.black87,
+                                backgroundColor: Colors.white.withValues(
+                                  alpha: 0.22,
+                                ),
+                                foregroundColor: Colors.white,
                                 disabledBackgroundColor: Colors.white
-                                    .withValues(alpha: 0.45),
-                                disabledForegroundColor: Colors.black45,
+                                    .withValues(alpha: 0.12),
+                                disabledForegroundColor: Colors.white54,
                                 minimumSize: const Size(0, 44),
                                 shape: const StadiumBorder(),
+                                side: BorderSide.none,
                                 textStyle: const TextStyle(
                                   fontSize: ReplicaFontSize.body,
                                   fontWeight: FontWeight.w700,

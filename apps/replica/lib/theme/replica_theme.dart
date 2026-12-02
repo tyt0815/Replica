@@ -183,8 +183,9 @@ ThemeData buildReplicaDarkTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: const Color(0xFFFAFAFA),
-        foregroundColor: const Color(0xFF09090B),
+        backgroundColor: const Color(0xFF27272A),
+        foregroundColor: const Color(0xFFFAFAFA),
+        side: const BorderSide(color: Color(0xFF3F3F46)),
         elevation: 0,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
