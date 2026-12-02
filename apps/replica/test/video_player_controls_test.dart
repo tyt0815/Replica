@@ -347,18 +347,25 @@ void main() {
     addTearDown(session.dispose);
     var changes = 0;
     await tester.pumpWidget(viewport(session, onFullscreen: () => changes++));
-    await tester.drag(
-      find.byKey(const Key('video-surface-tap')),
-      const Offset(0, -65),
-    );
+    Future<void> swipe(double direction) async {
+      final target = find.byKey(const Key('video-surface-tap'));
+      final surface = tester.element(target);
+      final gesture = await tester.startGesture(tester.getCenter(target));
+      for (var step = 0; step < 6; step++) {
+        await gesture.moveBy(Offset(0, direction * 12));
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(tester.element(target), same(surface));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    await swipe(-1);
     expect(changes, 1);
     await tester.pumpWidget(
       viewport(session, fullscreen: true, onFullscreen: () => changes++),
     );
-    await tester.drag(
-      find.byKey(const Key('video-surface-tap')),
-      const Offset(0, 65),
-    );
+    await swipe(1);
     expect(changes, 2);
     await tester.pump(const Duration(milliseconds: 500));
   });

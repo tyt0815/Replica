@@ -893,7 +893,6 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
         child: player,
         builder: (context, cachedPlayer) {
           final t = _fsDragController.value;
-          if (t <= 0.001) return cachedPlayer!;
           if (!widget.fullscreen) {
             final scale = 1.0 + t * 0.12;
             return Transform.translate(
