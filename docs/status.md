@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.21.0 배포 결과
+
+- [v0.21.0](https://github.com/tyt0815/Replica/releases/tag/v0.21.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `54b3ecfd39b9426a8fe98e34ad93c21e12433ab3`, 앱 버전은 `0.21.0+53`이다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.21.0.md` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 64개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.21.0-release.apk`(27,763,571바이트)와 `Replica-0.21.0-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `a0d4c86d857421d173e745fc8aedd0019b389955bbfe95a9107423a9b3944b4b`로 일치했다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 최근 앱(Recents) 외부 PiP 전환, 댓글 다단계 트리 실응답 및 앱 내 업데이트 설치는 미검증이다. 다음 시작점은 실기기 업데이트 설치 후 6가지 변경 항목의 외형·제스처 확인이다.
+
 ## Android 0.21.0 영상창·독·댓글 트리·외부 PiP 개선
 
 - [video_watch_layout.dart](apps/replica/lib/ui/video_watch_layout.dart), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 영상창 상단 상태표시줄 배경을 테마 배경색으로 통일하고, `sheetProgress < 0.999`(PiP 드래그/애니메이션 시작) 시 즉시 투명 처리했다. 또한 패널이 닫힌 상태에서 상세 영역 스크롤이 최상단이면 아래로 스와이프해 실시간 애니메이션으로 PiP 전환하도록 연결했다.
