@@ -70,7 +70,9 @@ foreach ($t in $ymusicApks) {
 }
 
 function Invoke-Checked($command, [string[]]$arguments) {
-    & $command @arguments
+    $resolvedCommand = Get-Command $command -ErrorAction Stop
+    $ErrorActionPreference = 'Continue'
+    & $resolvedCommand @arguments
     if ($LASTEXITCODE -ne 0) { throw "$command $arguments failed ($LASTEXITCODE)" }
 }
 

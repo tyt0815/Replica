@@ -5559,21 +5559,23 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     required Key key,
     required Widget circle,
     required Widget capsule,
-  }) => SizedBox(
-    key: key,
-    height: _dockHeight,
-    child: Row(
-      children: [
-        circle,
-        const SizedBox(width: 10),
-        Expanded(
-          child: _FloatingDockCapsule(
-            height: _dockHeight,
-            padding: const EdgeInsets.all(4),
-            child: capsule,
+  }) => BackdropGroup(
+    child: SizedBox(
+      key: key,
+      height: _dockHeight,
+      child: Row(
+        children: [
+          circle,
+          const SizedBox(width: 10),
+          Expanded(
+            child: _FloatingDockCapsule(
+              height: _dockHeight,
+              padding: const EdgeInsets.all(4),
+              child: capsule,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 
@@ -9616,8 +9618,8 @@ class _DockCircleSurface extends StatelessWidget {
         ],
       ),
       child: ClipOval(
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: BackdropFilter.grouped(
+          filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
           child: Container(
             decoration: BoxDecoration(
               shape: BoxShape.circle,
@@ -9737,8 +9739,8 @@ class _FloatingDockCapsule extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: radius,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: BackdropFilter.grouped(
+          filter: ui.ImageFilter.blur(sigmaX: 4, sigmaY: 4),
           child: Container(
             padding: padding,
             decoration: BoxDecoration(
