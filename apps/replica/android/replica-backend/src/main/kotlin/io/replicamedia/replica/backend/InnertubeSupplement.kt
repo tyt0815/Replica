@@ -429,13 +429,26 @@ class InnertubeSupplement(
             auth = null,
             glOverride = gl,
         )
+        return parseMusicHubResponse(root)
+    }
+
+    internal fun parseMusicHubResponse(root: JsonObject): JsonObject {
+        val rawSections = mutableListOf<JsonElement>()
+        val richGrid = findFirstObject(root, "richGridRenderer")
+        val richContents = richGrid?.get("contents")?.asArr().orEmpty()
+        if (richContents.isNotEmpty()) {
+            rawSections.addAll(richContents)
+        }
         val sectionList = findFirstObject(root, "sectionListRenderer")
-        val rawSections = sectionList?.get("contents")?.asArr().orEmpty()
+        val sectionContents = sectionList?.get("contents")?.asArr().orEmpty()
+        if (sectionContents.isNotEmpty()) {
+            rawSections.addAll(sectionContents)
+        }
         val sections = mutableListOf<JsonObject>()
         for (entry in rawSections) {
             val sectionObj = entry.asObj() ?: continue
-            val shelf = findFirstObject(sectionObj, "shelfRenderer")
-                ?: findFirstObject(sectionObj, "richShelfRenderer")
+            val shelf = findFirstObject(sectionObj, "richShelfRenderer")
+                ?: findFirstObject(sectionObj, "shelfRenderer")
                 ?: sectionObj["itemSectionRenderer"]?.asObj()
                 ?: continue
             val title = readText(shelf["title"])
@@ -494,7 +507,8 @@ class InnertubeSupplement(
                 el["lockupViewModel"]?.asObj()?.let { lv ->
                     val contentType = lv["contentType"]?.asStr().orEmpty()
                     if (contentType == "LOCKUP_CONTENT_TYPE_PLAYLIST" ||
-                        contentType == "LOCKUP_CONTENT_TYPE_ALBUM"
+                        contentType == "LOCKUP_CONTENT_TYPE_ALBUM" ||
+                        contentType == "LOCKUP_CONTENT_TYPE_STATION"
                     ) {
                         parsePlaylistLockupViewModel(lv)?.let { parsed ->
                             val id = parsed["id"]?.asStr().orEmpty()

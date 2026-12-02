@@ -11,11 +11,14 @@ class MusicDiscoveryShelf extends StatelessWidget {
     super.key,
     required this.section,
     required this.onPlaylist,
+    this.onPlaylistMenu,
     required this.onSong,
   });
 
   final MusicFeedSection section;
   final ValueChanged<MusicFeedPlaylist> onPlaylist;
+  final void Function(BuildContext anchorContext, MusicFeedPlaylist playlist)?
+  onPlaylistMenu;
   final void Function(TrackItem, List<TrackItem>) onSong;
 
   String _formatCount(String raw) {
@@ -211,28 +214,67 @@ class MusicDiscoveryShelf extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontSize: ReplicaFontSize.body,
-                          fontWeight: FontWeight.w700,
-                          height: 1.22,
-                        ),
-                      ),
-                      if (subtitle.isNotEmpty) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontSize: ReplicaFontSize.meta,
-                            color: theme.colorScheme.onSurfaceVariant,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontSize: ReplicaFontSize.body,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.22,
+                                  ),
+                                ),
+                                if (subtitle.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontSize: ReplicaFontSize.meta,
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                          if (entry is MusicFeedPlaylist &&
+                              onPlaylistMenu != null)
+                            Builder(
+                              builder: (anchorContext) => Tooltip(
+                                message: '재생목록 메뉴',
+                                child: InkWell(
+                                  key: ValueKey(
+                                    'popular-music-playlist-menu-${entry.id}',
+                                  ),
+                                  customBorder: const CircleBorder(),
+                                  onTap: () =>
+                                      onPlaylistMenu!(anchorContext, entry),
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: 2,
+                                      top: 1,
+                                      bottom: 4,
+                                    ),
+                                    child: Icon(
+                                      Icons.more_vert,
+                                      size: 18,
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),

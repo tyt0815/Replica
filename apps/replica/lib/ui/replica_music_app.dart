@@ -2470,13 +2470,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               ),
               onSelectPlaylist: (playlist) =>
                   _openTabPlaylist(playlist, tabIndex: tabIndex),
-              onPlaylistMenu: (anchorContext, playlist) => unawaited(
-                _openPlaylistCardMenu(
-                  anchorContext,
-                  playlist,
-                  onOpen: () => _openTabPlaylist(playlist, tabIndex: tabIndex),
-                ),
-              ),
+              onPlaylistMenu: (anchorContext, playlist) =>
+                  unawaited(_openPlaylistCardMenu(anchorContext, playlist)),
               onSelectChannel: (url, title, avatar) =>
                   _openChannelPage(url, title, avatar, tabIndex: tabIndex),
               onOpenUrl: (url) => unawaited(_adapters.openExternalUrl(url)),
@@ -2503,22 +2498,70 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ];
   }
 
+  Future<List<TrackItem>> _fetchPlaylistMenuTracks(
+    AccountPlaylist playlist, {
+    required bool useAccountPlaylistOp,
+  }) async {
+    final data = await widget.core.invoke({
+      'op': useAccountPlaylistOp
+          ? 'account_playlist_videos'
+          : 'music_playlist_tracks',
+      'url': playlist.url,
+      if (_webSession != null) 'session': _webSession,
+    });
+    final raw =
+        (data[useAccountPlaylistOp ? 'results' : 'tracks'] as List<dynamic>? ??
+                const [])
+            .whereType<Map<String, dynamic>>()
+            .map(TrackItem.fromCoreJson);
+    final downloaded = {for (final track in _downloadedTracks) track.id: track};
+    final combined = <String, TrackItem>{};
+    for (final track in raw) {
+      if (track.id.isEmpty) continue;
+      final cached = downloaded[track.id];
+      combined.putIfAbsent(
+        track.id,
+        () => cached == null
+            ? track
+            : track.copyWith(
+                filePath: cached.filePath,
+                bytes: cached.bytes,
+                isDownloaded: true,
+              ),
+      );
+    }
+    return combined.values.toList(growable: false);
+  }
+
   Future<void> _openPlaylistCardMenu(
     BuildContext anchorContext,
     AccountPlaylist playlist, {
-    required VoidCallback onOpen,
+    bool useAccountPlaylistOp = false,
   }) async {
-    final action = await _showContextMenu(anchorContext, [
-      (value: 'open', label: '열기', enabled: true),
-      (value: 'youtube', label: 'YouTube에서 보기', enabled: true),
+    final action = await _showContextMenu(anchorContext, const [
+      (value: 'play', label: '재생', enabled: true),
+      (value: 'play_music', label: '음악 재생', enabled: true),
     ]);
-    if (!mounted) return;
-    if (action == 'open') onOpen();
-    if (action == 'youtube') {
-      await _videoAction(
-        () =>
-            _adapters.openExternalUrl('https://www.youtube.com${playlist.url}'),
+    if (!mounted || action == null) return;
+    try {
+      final tracks = await _fetchPlaylistMenuTracks(
+        playlist,
+        useAccountPlaylistOp: useAccountPlaylistOp,
       );
+      if (!mounted) return;
+      if (tracks.isEmpty) {
+        _showSnack('재생할 항목이 없습니다.');
+        return;
+      }
+      if (action == 'play') {
+        await _openAccountPlaylistVideo(playlist, tracks, 0);
+      } else if (action == 'play_music') {
+        await _downloadAndPlay(tracks.first, queue: tracks);
+      }
+    } catch (_) {
+      if (mounted) {
+        _showSnack('재생목록을 불러오지 못했습니다.');
+      }
     }
   }
 
@@ -3594,6 +3637,28 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
+  Future<void> _playMusicPlaylistAsVideo(PlaylistItem playlist) async {
+    final loaded = await _ensurePlaylistTracksLoaded(playlist);
+    if (!mounted) return;
+    if (loaded.tracks.isEmpty) {
+      _showSnack('재생할 곡이 없습니다.');
+      return;
+    }
+    final title = _displayTitleForPlaylist(loaded);
+    await _openAccountPlaylistVideo(
+      AccountPlaylist(
+        id: loaded.id,
+        title: title,
+        url: '/playlist?list=${loaded.id}',
+        subtitle: '${loaded.tracks.length}곡',
+        thumbnail: _playlistCoverUrl(loaded) ?? '',
+        itemCount: '${loaded.tracks.length}',
+      ),
+      loaded.tracks,
+      0,
+    );
+  }
+
   Widget _buildPlaylistRowContextMenuButton(
     BuildContext context,
     PlaylistItem playlist, {
@@ -3613,6 +3678,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               final dl = _playlistDownloadProgress[playlist.id];
               final action = await _showContextMenu(anchorContext, [
                 (value: 'play', label: '재생', enabled: true),
+                (value: 'play_video', label: '영상으로 재생', enabled: true),
                 (value: 'shuffle', label: '랜덤 재생', enabled: true),
                 if (!isSpecial)
                   (
@@ -3635,6 +3701,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               switch (action) {
                 case 'play':
                   await _playPlaylistFromStart(playlist);
+                  break;
+                case 'play_video':
+                  await _playMusicPlaylistAsVideo(playlist);
                   break;
                 case 'shuffle':
                   await _playPlaylistShuffled(playlist);
@@ -4051,6 +4120,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               final dl = _playlistDownloadProgress[playlist.id];
               final action = await _showContextMenu(anchorContext, [
                 (
+                  value: 'play_video',
+                  label: '영상으로 재생',
+                  enabled: playlist.tracks.isNotEmpty,
+                ),
+                (
                   value: 'edit',
                   label: '편집',
                   enabled: !_isSavingPlaylistSettings,
@@ -4074,6 +4148,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 return;
               }
               switch (action) {
+                case 'play_video':
+                  await _playMusicPlaylistAsVideo(playlist);
+                  break;
                 case 'edit':
                   await _showPlaylistSettingsDialog(playlist);
                   break;
@@ -6728,22 +6805,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         trailing: Builder(
           builder: (context) => IconButton(
             tooltip: '재생목록 메뉴',
-            icon: const Icon(Icons.more_horiz_rounded),
-            onPressed: () async {
-              final action = await _showContextMenu(context, [
-                (value: 'open', label: '열기', enabled: true),
-                (value: 'youtube', label: 'YouTube에서 보기', enabled: true),
-              ]);
-              if (!mounted) return;
-              if (action == 'open') _openAccountPlaylist(playlist);
-              if (action == 'youtube') {
-                await _videoAction(
-                  () => _adapters.openExternalUrl(
-                    'https://www.youtube.com${playlist.url}',
-                  ),
-                );
-              }
-            },
+            icon: const Icon(Icons.more_vert),
+            onPressed: () => unawaited(
+              _openPlaylistCardMenu(
+                context,
+                playlist,
+                useAccountPlaylistOp: true,
+              ),
+            ),
           ),
         ),
       );
@@ -8575,7 +8644,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 return _buildTabHeader(
                   context,
                   theme,
-                  '음악 재생목록',
+                  '재생목록',
                   reserveBackSpace: true,
                 );
               }
@@ -8609,7 +8678,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       children: [
         _buildShelfHeading(
           context,
-          '음악 재생목록',
+          '재생목록',
           onMore: () => setState(() => _showAllPlaylists = true),
           moreKey: const Key('playlists-shelf-more-button'),
         ),
@@ -8711,14 +8780,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       setState(() {
         _popularMusic = sections;
         _popularMusicNotice = data['partial_error'] != null
-            ? '최신 인기 음악을 불러오지 못해 저장된 목록을 표시합니다.'
+            ? '최신 추천 음악을 불러오지 못해 저장된 목록을 표시합니다.'
             : sections.isEmpty
-            ? (data['empty_message'] as String? ?? '표시할 인기 음악이 없습니다.')
+            ? (data['empty_message'] as String? ?? '표시할 추천 음악이 없습니다.')
             : null;
       });
     } catch (_) {
       if (mounted && generation == _popularMusicGeneration) {
-        setState(() => _popularMusicError = '인기 음악을 불러오지 못했습니다.');
+        setState(() => _popularMusicError = '추천 음악을 불러오지 못했습니다.');
       }
     } finally {
       if (mounted && generation == _popularMusicGeneration) {
@@ -9062,14 +9131,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  Widget _buildPopularMusicSection(
-    BuildContext context,
-    MusicFeedSection section,
-    int index,
-  ) => MusicDiscoveryShelf(
-    key: ValueKey('popular-music-section-$index'),
-    section: section,
-    onPlaylist: (playlist) => _openTabPlaylist(
+  AccountPlaylist _toAccountPlaylist(MusicFeedPlaylist playlist) =>
       AccountPlaylist(
         id: playlist.id,
         title: playlist.title,
@@ -9077,8 +9139,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         subtitle: playlist.subtitle,
         thumbnail: playlist.thumbnail,
         itemCount: playlist.itemCount,
-      ),
-      tabIndex: 1,
+      );
+
+  Widget _buildPopularMusicSection(
+    BuildContext context,
+    MusicFeedSection section,
+    int index,
+  ) => MusicDiscoveryShelf(
+    key: ValueKey('popular-music-section-$index'),
+    section: section,
+    onPlaylist: (playlist) =>
+        _openTabPlaylist(_toAccountPlaylist(playlist), tabIndex: 1),
+    onPlaylistMenu: (anchorContext, playlist) => unawaited(
+      _openPlaylistCardMenu(anchorContext, _toAccountPlaylist(playlist)),
     ),
     onSong: (track, _) => unawaited(_openVideo(track)),
   );
@@ -9185,6 +9258,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 actions: [const SizedBox(width: 42, height: 42)],
               ),
               _buildPlaylistShelf(context, musicPlaylists),
+              _buildShelfHeading(context, '추천 음악'),
               _buildMusicRegionBar(context),
               if (_popularMusicLoading &&
                   !_popularMusicRefreshing &&
@@ -9197,7 +9271,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 TextButton(
                   key: const Key('popular-music-retry'),
                   onPressed: () => _loadPopularMusic(refresh: true),
-                  child: const Text('인기 음악을 불러오지 못했습니다. 다시 시도'),
+                  child: const Text('추천 음악을 불러오지 못했습니다. 다시 시도'),
                 ),
               if (_popularMusicNotice != null)
                 Padding(

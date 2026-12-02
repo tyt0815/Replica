@@ -724,7 +724,7 @@ class _ChannelPageState extends State<ChannelPage> {
                               : Builder(
                                   builder: (anchorContext) => IconButton(
                                     tooltip: '재생목록 메뉴',
-                                    icon: const Icon(Icons.more_horiz_rounded),
+                                    icon: const Icon(Icons.more_vert),
                                     onPressed: () => widget.onPlaylistMenu!(
                                       anchorContext,
                                       playlist,

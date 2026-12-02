@@ -717,13 +717,22 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('playlist-tile-all-songs')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('playlist-more-all-songs')));
+      await tester.pumpAndSettle();
+      expect(find.text('영상으로 재생'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('popular-music-retry')), findsOneWidget);
       core.failPopular = false;
       await tester.tap(find.byKey(const Key('popular-music-retry')));
       await tester.pumpAndSettle();
       expect(core.popularRequests.last['refresh'], isTrue);
       expect(
-        tester.getTopLeft(find.text('음악 재생목록')).dy,
+        tester.getTopLeft(find.text('재생목록')).dy,
+        lessThan(tester.getTopLeft(find.text('추천 음악')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('추천 음악')).dy,
         lessThan(
           tester
               .getTopLeft(find.byKey(const Key('music-region-chip-local')))
@@ -749,6 +758,28 @@ void main() {
       expect(core.popularRequests.last['country'], 'JP');
 
       expect(find.text('Top playlists'), findsOneWidget);
+      final playlistMenu = find.byKey(
+        const ValueKey('popular-music-playlist-menu-PLchart'),
+      );
+      await tester.ensureVisible(playlistMenu);
+      await tester.tap(playlistMenu);
+      await tester.pumpAndSettle();
+      expect(find.text('재생'), findsOneWidget);
+      expect(find.text('음악 재생'), findsOneWidget);
+      expect(find.text('열기'), findsNothing);
+      expect(find.text('YouTube에서 보기'), findsNothing);
+      await tester.tap(find.text('음악 재생'));
+      await tester.pumpAndSettle();
+      expect(engine.loadedPaths, isNotEmpty);
+
+      await tester.tap(playlistMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('재생'));
+      await tester.pumpAndSettle();
+      expect(find.byType(VideoWatchPane), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
       final playlist = find.byKey(const Key('popular-music-playlist-PLchart'));
       await tester.ensureVisible(playlist);
       await tester.tap(playlist);
@@ -1370,7 +1401,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.music_note_outlined));
       await tester.pump();
       expect(find.byKey(const Key('all-playlists-page')), findsOneWidget);
-      expect(find.text('음악 재생목록'), findsOneWidget);
+      expect(find.text('재생목록'), findsOneWidget);
       expect(find.text('Morning Walk'), findsOneWidget);
       expect(find.byKey(const Key('playlist-more-all-songs')), findsOneWidget);
       await tester.tap(

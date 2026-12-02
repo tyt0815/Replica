@@ -1,5 +1,14 @@
 # 개발 상태
 
+## Android 0.23.0 후속: 추천 음악 파싱 수정·재생목록 세로 메뉴·문구 통일
+
+- 아직 `0.23.1` 배포 전이며 `pubspec.yaml` 버전은 `0.23.0+63` 상태다.
+- [InnertubeSupplement.kt](../apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt), [InnertubeSupplementTest.kt](../apps/replica/android/replica-backend/src/test/kotlin/io/replicamedia/replica/backend/InnertubeSupplementTest.kt): 국가별 YouTube Music Hub(`UC-9-kyTW8ZkZNDHQJ6FgpwQ`) 응답이 빈 `sectionListRenderer`와 함께 실제 선반을 `richGridRenderer`(`richSectionRenderer` → `richShelfRenderer`)로 내려주고, 선반 다수가 `LOCKUP_CONTENT_TYPE_STATION` 타입이어서 빈 결과가 나오던 문제를 수정했다. `parseMusicHubResponse`에서 `richGridRenderer`와 `sectionListRenderer`를 모두 읽고 `LOCKUP_CONTENT_TYPE_STATION`을 재생목록으로 파싱하도록 보강했다.
+- [music_discovery_shelf.dart](../apps/replica/lib/ui/music_discovery_shelf.dart), [channel_page.dart](../apps/replica/lib/ui/channel_page.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 음악 탭 추천 음악 재생목록 카드에 세로 `...`(`Icons.more_vert`) 버튼을 추가하고, 내 페이지·채널 재생목록 카드의 `...` 아이콘도 세로 점으로 통일했다. 기존 `'열기'`, `'YouTube에서 보기'` 항목을 제거하고 `'재생'`(영상 재생창)과 `'음악 재생'`(음악 플레이어) 2개만 제공하도록 변경했다.
+- [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 음악 탭의 음악 재생목록 `...` 메뉴(카드·목록·상세)에 `'영상으로 재생'`을 추가했다. 음악 탭 소제목을 `'재생목록'`으로 정리하고 국가 선택 바 위에 `'추천 음악'` 소제목을 추가했으며, `'인기 음악'` 안내·오류 문구를 모두 `'추천 음악'`으로 통일했다.
+- 검증: `./gradlew.bat :replica-backend:test` 종료 코드 0(신규 `InnertubeSupplementTest` 포함), `./scripts/check-android.ps1` 종료 코드 0으로 포맷(60개 파일, 0개 변경)·정적 분석(이슈 없음)·Flutter 테스트 98개·Release 빌드(`dist/Replica-0.23.0-release.apk`, 26.5MB)·서명·패키지 검사를 통과했다.
+- 미검증: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기 및 실기기에서의 국가별 추천 음악 실시간 재생·재생목록 메뉴 동작은 미검증이다.
+
 ## 0.23.0 배포 결과
 
 - [v0.23.0](https://github.com/tyt0815/Replica/releases/tag/v0.23.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `3a5609194f89e52acc42e772f02cf3fda3690508`, 앱 버전은 `0.23.0+63`이다.
