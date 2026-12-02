@@ -6,6 +6,7 @@ import 'package:replica/core/replica_music_core.dart';
 import 'package:replica/models/library_models.dart';
 import 'package:replica/ui/channel_page.dart';
 import 'package:replica/ui/video_feed_card.dart';
+import 'package:replica/ui/video_playlist_panel.dart';
 
 class _ChannelTestCore extends ReplicaMusicCoreBridge {
   _ChannelTestCore({this.longList = false});
@@ -457,4 +458,26 @@ void main() {
       expect(selectedVideo?.id, 'short123456');
     },
   );
+
+  testWidgets('VideoPlaylistTrackRow formats views with triangle icon prefix', (
+    tester,
+  ) async {
+    const track = TrackItem(
+      id: 'pl-vid-1',
+      title: '10년의 치킨게임',
+      artist: '슈카월드',
+      duration: '19:56',
+      coverColor: Colors.blueGrey,
+      videoLine2: '조회수 44만회 · 7년 전',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: VideoPlaylistTrackRow(track: track, onTap: () {}),
+        ),
+      ),
+    );
+    expect(find.text('▷44만  7년 전'), findsOneWidget);
+    expect(find.textContaining('조회수'), findsNothing);
+  });
 }

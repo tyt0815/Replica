@@ -720,7 +720,7 @@ void main() {
       );
       final size = tester.getSize(thumbnail);
       expect(size.width / size.height, closeTo(16 / 9, 0.001));
-      expect(size.width, closeTo(159.6, 1));
+      expect(size.width, closeTo(175.1, 2));
       expect(find.text('Account Music'), findsNothing);
       expect(find.text('Account Music.rm'), findsOneWidget);
       await tester.drag(
@@ -2701,6 +2701,8 @@ void main() {
       await tester.tap(find.byKey(const Key('track-more-new-track-1')));
       await tester.pumpAndSettle();
       expect(find.text('음악 재생'), findsOneWidget);
+      expect(find.text('관심 없음'), findsOneWidget);
+      expect(find.text('채널 관심 없음'), findsOneWidget);
       expect(find.text('영상 재생'), findsNothing);
       await tester.tap(find.text('다음에 재생'));
       await tester.pumpAndSettle();

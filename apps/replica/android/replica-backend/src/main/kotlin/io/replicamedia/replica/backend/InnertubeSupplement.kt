@@ -341,6 +341,353 @@ class InnertubeSupplement(
         }
     }
 
+    suspend fun fetchHomeFeed(
+        continuation: String?,
+        auth: JsonObject?,
+    ): JsonObject {
+        val fields = if (!continuation.isNullOrBlank()) {
+            mapOf("continuation" to JsonPrimitive(continuation))
+        } else {
+            mapOf("browseId" to JsonPrimitive("FEwhat_to_watch"))
+        }
+        val root = postInnertube("browse", fields, auth)
+        val contents = extractHomeContents(root)
+        val seenVideoIds = mutableSetOf<String>()
+        val tracks = mutableListOf<JsonObject>()
+        val shortsShelves = mutableListOf<JsonObject>()
+        var nextCont: String? = null
+
+        for (entry in contents) {
+            val obj = entry.asObj() ?: continue
+            val contToken = obj["continuationItemRenderer"]?.asObj()
+                ?.get("continuationEndpoint")?.asObj()
+                ?.get("continuationCommand")?.asObj()
+                ?.get("token")?.asStr()
+            if (!contToken.isNullOrBlank()) {
+                nextCont = contToken
+                continue
+            }
+            val richSection = obj["richSectionRenderer"]?.asObj()
+            if (richSection != null) {
+                parseShortsShelf(richSection, tracks.size)?.let { shortsShelves.add(it) }
+                continue
+            }
+            val reelShelf = obj["reelShelfRenderer"]?.asObj()
+            if (reelShelf != null) {
+                parseShortsShelf(reelShelf, tracks.size)?.let { shortsShelves.add(it) }
+                continue
+            }
+            val itemContent = obj["richItemRenderer"]?.asObj()?.get("content")?.asObj() ?: obj
+            val parsed = parseHomeVideoItem(itemContent) ?: continue
+            val videoId = parsed["video_id"]?.asStr().orEmpty()
+            if (videoId.isBlank() || !seenVideoIds.add(videoId)) continue
+            tracks.add(parsed)
+        }
+
+        if (nextCont.isNullOrBlank()) {
+            nextCont = findContinuationToken(root)
+        }
+        return buildJsonObject {
+            put("tracks", JsonArray(tracks))
+            if (shortsShelves.isNotEmpty()) {
+                put("shorts_shelves", JsonArray(shortsShelves))
+            }
+            nextCont?.takeIf { it.isNotBlank() }?.let { put("continuation", it) }
+        }
+    }
+
+    suspend fun sendFeedback(
+        feedbackToken: String,
+        auth: JsonObject?,
+    ) {
+        postInnertube(
+            "feedback",
+            mapOf("feedbackTokens" to buildJsonArray { add(JsonPrimitive(feedbackToken)) }),
+            auth,
+        )
+    }
+
+    private fun extractHomeContents(root: JsonObject): List<JsonElement> {
+        val actions = root["onResponseReceivedActions"]?.asArr().orEmpty()
+        for (action in actions) {
+            val items = action.asObj()
+                ?.get("appendContinuationItemsAction")?.asObj()
+                ?.get("continuationItems")?.asArr()
+            if (items != null && items.isNotEmpty()) return items
+        }
+        val grid = findFirstObject(root, "richGridRenderer")
+        grid?.get("contents")?.asArr()?.let { if (it.isNotEmpty()) return it }
+        val sectionList = findFirstObject(root, "sectionListRenderer")
+        return sectionList?.get("contents")?.asArr().orEmpty()
+    }
+
+    private fun parseShortsShelf(container: JsonObject, insertIndex: Int): JsonObject? {
+        val rawShorts = mutableListOf<JsonObject>()
+        collectObjectsByKey(container, "shortsLockupViewModel", rawShorts)
+        val rawReels = mutableListOf<JsonObject>()
+        collectObjectsByKey(container, "reelItemRenderer", rawReels)
+        if (rawShorts.isEmpty() && rawReels.isEmpty()) return null
+
+        val seen = mutableSetOf<String>()
+        val items = mutableListOf<JsonObject>()
+        for (sv in rawShorts) {
+            val id = sv["onTap"]?.asObj()
+                ?.get("innertubeCommand")?.asObj()
+                ?.get("reelWatchEndpoint")?.asObj()
+                ?.get("videoId")?.asStr().orEmpty()
+            if (id.isBlank() || !seen.add(id)) continue
+            val overlayMeta = sv["overlayMetadata"]?.asObj()
+            val title = readText(overlayMeta?.get("primaryText"))
+                .ifBlank { sv["accessibilityText"]?.asStr().orEmpty() }
+            if (title.isBlank()) continue
+            val views = readText(overlayMeta?.get("secondaryText"))
+            val thumb = extractBestThumbUrl(
+                sv["thumbnailViewModel"]?.asObj()
+                    ?.get("thumbnailViewModel")?.asObj()
+                    ?.get("image")?.asObj()?.get("sources")
+                    ?: sv["thumbnail"]?.asObj()?.get("sources")
+                    ?: sv["onTap"]?.asObj()?.get("innertubeCommand")?.asObj()
+                        ?.get("reelWatchEndpoint")?.asObj()
+                        ?.get("thumbnail")?.asObj()?.get("thumbnails"),
+            )
+            val (notInterested, dontRecommend) = extractFeedbackTokens(sv)
+            items.add(buildJsonObject {
+                put("video_id", id)
+                put("title", title)
+                put("artist", "")
+                put("duration", "")
+                put("thumbnail", thumb)
+                if (views.isNotBlank()) put("line1", views)
+                notInterested?.let { put("not_interested_token", it) }
+                dontRecommend?.let { put("dont_recommend_channel_token", it) }
+            })
+        }
+        for (rv in rawReels) {
+            val id = rv["videoId"]?.asStr().orEmpty()
+            if (id.isBlank() || !seen.add(id)) continue
+            val title = readText(rv["headline"])
+            if (title.isBlank()) continue
+            val views = readText(rv["viewCountText"])
+            val thumb = extractBestThumbUrl(rv["thumbnail"]?.asObj()?.get("thumbnails"))
+            val (notInterested, dontRecommend) = extractFeedbackTokens(rv)
+            items.add(buildJsonObject {
+                put("video_id", id)
+                put("title", title)
+                put("artist", "")
+                put("duration", "")
+                put("thumbnail", thumb)
+                if (views.isNotBlank()) put("line1", views)
+                notInterested?.let { put("not_interested_token", it) }
+                dontRecommend?.let { put("dont_recommend_channel_token", it) }
+            })
+        }
+        if (items.isEmpty()) return null
+        val shelfTitle = readText(
+            findFirstObject(container, "richShelfRenderer")?.get("title")
+                ?: container["title"],
+        ).ifBlank { "Shorts" }
+        return buildJsonObject {
+            put("insert_index", insertIndex)
+            put("title", shelfTitle)
+            put("items", JsonArray(items))
+        }
+    }
+
+    private fun parseHomeVideoItem(content: JsonObject): JsonObject? {
+        content["videoRenderer"]?.asObj()?.let { return parseVideoRenderer(it) }
+        content["lockupViewModel"]?.asObj()?.let { return parseLockupViewModel(it) }
+        return null
+    }
+
+    private fun parseVideoRenderer(v: JsonObject): JsonObject? {
+        val id = v["videoId"]?.asStr().orEmpty()
+        val title = readText(v["title"])
+        if (id.isBlank() || title.isBlank()) return null
+        val artist = readText(v["ownerText"] ?: v["shortBylineText"] ?: v["longBylineText"])
+            .ifBlank { "YouTube" }
+        val duration = readText(v["lengthText"])
+        val thumb = extractBestThumbUrl(v["thumbnail"]?.asObj()?.get("thumbnails"))
+        val channelBrowseId = (v["ownerText"] ?: v["longBylineText"] ?: v["shortBylineText"])
+            ?.asObj()?.get("runs")?.asArr()?.firstOrNull()?.asObj()
+            ?.get("navigationEndpoint")?.asObj()
+            ?.get("browseEndpoint")?.asObj()
+            ?.get("browseId")?.asStr()
+        val channelUrl = channelBrowseId?.takeIf { it.startsWith("UC") }?.let { "/channel/$it" }
+        val channelAvatar = extractBestThumbUrl(
+            v["channelThumbnailSupportedRenderers"]?.asObj()
+                ?.get("channelThumbnailWithLinkRenderer")?.asObj()
+                ?.get("thumbnail")?.asObj()?.get("thumbnails"),
+        )
+        val views = readText(v["shortViewCountText"] ?: v["viewCountText"])
+        val published = readText(v["publishedTimeText"])
+        val line2 = listOf(views, published).filter { it.isNotBlank() }.joinToString(" · ")
+        var isLive = false
+        var watchedPercent: Int? = null
+        for (badge in v["badges"]?.asArr().orEmpty()) {
+            val style = badge.asObj()?.get("metadataBadgeRenderer")?.asObj()?.get("style")?.asStr()
+            if (style == "BADGE_STYLE_TYPE_LIVE_NOW") isLive = true
+        }
+        for (overlay in v["thumbnailOverlays"]?.asArr().orEmpty()) {
+            val ov = overlay.asObj() ?: continue
+            val timeStyle = ov["thumbnailOverlayTimeStatusRenderer"]?.asObj()?.get("style")?.asStr()
+            if (timeStyle == "LIVE") isLive = true
+            ov["thumbnailOverlayResumePlaybackRenderer"]?.asObj()
+                ?.get("percentDurationWatched")?.jsonPrimitive?.content?.toIntOrNull()
+                ?.let { watchedPercent = it }
+        }
+        val (notInterested, dontRecommend) = extractFeedbackTokens(v["menu"] ?: v)
+        return buildJsonObject {
+            put("video_id", id)
+            put("title", title)
+            put("artist", artist)
+            put("duration", if (isLive) "" else duration)
+            put("thumbnail", thumb)
+            if (isLive) put("is_live", true)
+            if (line2.isNotBlank()) put("line2", line2)
+            watchedPercent?.let { put("watched_percent", it) }
+            channelUrl?.let { put("channel_url", it) }
+            if (channelAvatar.isNotBlank()) put("channel_avatar", channelAvatar)
+            notInterested?.let { put("not_interested_token", it) }
+            dontRecommend?.let { put("dont_recommend_channel_token", it) }
+        }
+    }
+
+    private fun parseLockupViewModel(lv: JsonObject): JsonObject? {
+        val contentType = lv["contentType"]?.asStr().orEmpty()
+        if (contentType.isNotBlank() && contentType != "LOCKUP_CONTENT_TYPE_VIDEO") return null
+        val watchVideoId = lv["rendererContext"]?.asObj()
+            ?.get("commandContext")?.asObj()
+            ?.get("onTap")?.asObj()
+            ?.get("innertubeCommand")?.asObj()
+            ?.get("watchEndpoint")?.asObj()
+            ?.get("videoId")?.asStr()
+        val id = (watchVideoId ?: lv["contentId"]?.asStr()).orEmpty()
+        val metaVm = lv["metadata"]?.asObj()?.get("lockupMetadataViewModel")?.asObj()
+        val title = readText(metaVm?.get("title"))
+        if (id.isBlank() || title.isBlank()) return null
+
+        val rows = metaVm?.get("metadata")?.asObj()
+            ?.get("contentMetadataViewModel")?.asObj()
+            ?.get("metadataRows")?.asArr().orEmpty()
+        val rowTexts = rows.map { row ->
+            row.asObj()?.get("metadataParts")?.asArr().orEmpty()
+                .mapNotNull { part -> readText(part.asObj()?.get("text")).takeIf { it.isNotBlank() } }
+                .joinToString(" · ")
+        }.filter { it.isNotBlank() }
+        val artist = rowTexts.firstOrNull().orEmpty().ifBlank { "YouTube" }
+        val line2 = rowTexts.drop(1).joinToString(" · ")
+
+        val thumbVm = lv["contentImage"]?.asObj()?.get("thumbnailViewModel")?.asObj()
+        val thumb = extractBestThumbUrl(thumbVm?.get("image")?.asObj()?.get("sources"))
+        var duration = ""
+        var isLive = false
+        for (overlay in thumbVm?.get("overlays")?.asArr().orEmpty()) {
+            val badges = overlay.asObj()
+                ?.get("thumbnailOverlayBadgeViewModel")?.asObj()
+                ?.get("thumbnailBadges")?.asArr().orEmpty()
+            for (b in badges) {
+                val bvm = b.asObj()?.get("thumbnailBadgeViewModel")?.asObj() ?: continue
+                val style = bvm["badgeStyle"]?.asStr().orEmpty()
+                val text = bvm["text"]?.asStr().orEmpty()
+                if (style.contains("LIVE")) {
+                    isLive = true
+                } else if (duration.isBlank() && text.isNotBlank()) {
+                    duration = text
+                }
+            }
+        }
+        val avatarVm = metaVm?.get("image")?.asObj()?.get("decoratedAvatarViewModel")?.asObj()
+        val channelAvatar = extractBestThumbUrl(
+            avatarVm?.get("avatar")?.asObj()?.get("avatarViewModel")?.asObj()
+                ?.get("image")?.asObj()?.get("sources"),
+        )
+        val channelBrowseId = avatarVm?.get("rendererContext")?.asObj()
+            ?.get("commandContext")?.asObj()
+            ?.get("onTap")?.asObj()
+            ?.get("innertubeCommand")?.asObj()
+            ?.get("browseEndpoint")?.asObj()
+            ?.get("browseId")?.asStr()
+        val channelUrl = channelBrowseId?.takeIf { it.startsWith("UC") }?.let { "/channel/$it" }
+        val (notInterested, dontRecommend) = extractFeedbackTokens(metaVm ?: lv)
+
+        return buildJsonObject {
+            put("video_id", id)
+            put("title", title)
+            put("artist", artist)
+            put("duration", if (isLive) "" else duration)
+            put("thumbnail", thumb)
+            if (isLive) put("is_live", true)
+            if (line2.isNotBlank()) put("line2", line2)
+            channelUrl?.let { put("channel_url", it) }
+            if (channelAvatar.isNotBlank()) put("channel_avatar", channelAvatar)
+            notInterested?.let { put("not_interested_token", it) }
+            dontRecommend?.let { put("dont_recommend_channel_token", it) }
+        }
+    }
+
+    private fun extractBestThumbUrl(el: JsonElement?): String {
+        val arr = el.asArr() ?: return ""
+        val url = arr.lastOrNull()?.asObj()?.get("url")?.asStr().orEmpty()
+        return if (url.isBlank()) "" else normalizeThumbUrl(url)
+    }
+
+    private fun extractFeedbackTokens(el: JsonElement): Pair<String?, String?> {
+        var notInterested: String? = null
+        var dontRecommend: String? = null
+
+        val legacyItems = mutableListOf<JsonObject>()
+        collectObjectsByKey(el, "menuServiceItemRenderer", legacyItems)
+        for (item in legacyItems) {
+            val token = item["serviceEndpoint"]?.asObj()
+                ?.get("feedbackEndpoint")?.asObj()
+                ?.get("feedbackToken")?.asStr()
+                ?: continue
+            val iconType = item["icon"]?.asObj()?.get("iconType")?.asStr().orEmpty()
+            val label = readText(item["text"])
+            if (notInterested == null && isNotInterestedMenu(iconType, label)) {
+                notInterested = token
+            } else if (dontRecommend == null && isDontRecommendChannelMenu(iconType, label)) {
+                dontRecommend = token
+            }
+        }
+
+        val modernItems = mutableListOf<JsonObject>()
+        collectObjectsByKey(el, "listItemViewModel", modernItems)
+        for (item in modernItems) {
+            val token = findFeedbackToken(item) ?: continue
+            val label = readText(item["title"])
+            val iconName = item["leadingImage"]?.asObj()
+                ?.get("sources")?.asArr()?.firstOrNull()?.asObj()
+                ?.get("clientResource")?.asObj()
+                ?.get("imageName")?.asStr().orEmpty()
+            if (notInterested == null && isNotInterestedMenu(iconName, label)) {
+                notInterested = token
+            } else if (dontRecommend == null && isDontRecommendChannelMenu(iconName, label)) {
+                dontRecommend = token
+            }
+        }
+        return notInterested to dontRecommend
+    }
+
+    private fun isNotInterestedMenu(icon: String, label: String): Boolean =
+        icon.equals("NOT_INTERESTED", ignoreCase = true) ||
+            icon.equals("DO_NOT_DISTURB", ignoreCase = true) ||
+            label.contains("관심 없음") ||
+            label.contains("Not interested", ignoreCase = true)
+
+    private fun isDontRecommendChannelMenu(icon: String, label: String): Boolean =
+        icon.equals("REMOVE_CIRCLE", ignoreCase = true) ||
+            icon.equals("BLOCK", ignoreCase = true) ||
+            icon.equals("DONT_RECOMMEND_CHANNEL", ignoreCase = true) ||
+            label.contains("채널 추천 안함") ||
+            label.contains("채널 추천 안 함") ||
+            label.contains("Don't recommend channel", ignoreCase = true)
+
+    private fun findFeedbackToken(el: JsonElement): String? {
+        val ep = findFirstObject(el, "feedbackEndpoint") ?: return null
+        return ep["feedbackToken"]?.asStr()
+    }
+
     private fun JsonElement?.asObj(): JsonObject? = this as? JsonObject
     private fun JsonElement?.asArr(): JsonArray? = this as? JsonArray
     private fun JsonElement?.asStr(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content

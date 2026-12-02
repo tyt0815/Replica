@@ -143,8 +143,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final Set<String> _unsubscribedChannelIds = {};
   final Set<String> _updatingSubscriptionChannelIds = {};
   bool _showAllSubscriptions = false;
-  final Map<int, List<({String url, String title, String? avatar})>>
-  _channelStacks = {};
+  final Map<int, List<_TabStackEntry>> _channelStacks = {};
   static const double _splitWorkspaceWidth = 360.0;
   final _watchHistoryFeed = _VideoFeed();
   final Map<String, String> _channelAvatars = {};
@@ -599,6 +598,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _subscriptionChannelFeed.scroll.dispose();
     _watchHistoryFeed.scroll.dispose();
     _accountPlaylistVideos.scroll.dispose();
+    for (final stack in _channelStacks.values) {
+      for (final entry in stack) {
+        if (entry is _PlaylistStackEntry) entry.feed.scroll.dispose();
+      }
+    }
     _musicPlaylistFeed.scroll.dispose();
     _settingsScrollController.dispose();
     _myPageScrollController.dispose();
@@ -1855,8 +1859,37 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 .where((c) => c.id.isNotEmpty && c.title.isNotEmpty)
                 .toList(growable: false)
           : null;
+      final baseCount = reset ? 0 : feed.results.length;
+      final parsedShortsShelves = home
+          ? (data['shorts_shelves'] as List<dynamic>? ?? const [])
+                .whereType<Map<String, dynamic>>()
+                .map((shelf) {
+                  final rawItems =
+                      (shelf['items'] as List<dynamic>? ?? const [])
+                          .whereType<Map<String, dynamic>>()
+                          .map(TrackItem.fromCoreJson)
+                          .where((t) => t.id.isNotEmpty)
+                          .toList(growable: false);
+                  final idx =
+                      baseCount +
+                      ((shelf['insert_index'] as num?)?.toInt() ?? 0);
+                  final title = (shelf['title'] as String?)?.trim();
+                  return (
+                    insertIndex: idx,
+                    title: (title == null || title.isEmpty) ? 'Shorts' : title,
+                    items: rawItems,
+                  );
+                })
+                .where((s) => s.items.isNotEmpty)
+                .toList(growable: false)
+          : const <({int insertIndex, String title, List<TrackItem> items})>[];
       setState(() {
         feed.results = combined.values.toList(growable: false);
+        if (home) {
+          feed.shortsShelves = reset
+              ? parsedShortsShelves
+              : [...feed.shortsShelves, ...parsedShortsShelves];
+        }
         if (parsedChannels != null &&
             (reset ||
                 _subscribedChannels.isEmpty ||
@@ -2216,9 +2249,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
-  List<({String url, String title, String? avatar})> _channelStackFor(
-    int tab,
-  ) => _channelStacks[tab] ?? const [];
+  List<_TabStackEntry> _channelStackFor(int tab) =>
+      _channelStacks[tab] ?? const [];
 
   void _openChannelPage(
     String url,
@@ -2231,8 +2263,102 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final targetTab = tabIndex ?? _tabIndex;
     setState(() {
       final list = _channelStacks.putIfAbsent(targetTab, () => []);
-      list.add((url: url, title: title, avatar: avatar));
+      list.add(_ChannelStackEntry(url: url, title: title, avatar: avatar));
     });
+  }
+
+  void _openTabPlaylist(AccountPlaylist playlist, {required int tabIndex}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final entry = _PlaylistStackEntry(playlist: playlist);
+    entry.feed.scroll.addListener(() {
+      final pos = entry.feed.scroll;
+      if (pos.hasClients &&
+          pos.position.extentAfter < 220 &&
+          !entry.feed.loading &&
+          entry.feed.continuation != null) {
+        unawaited(_loadTabPlaylistFeed(entry));
+      }
+    });
+    setState(() {
+      final list = _channelStacks.putIfAbsent(tabIndex, () => []);
+      list.add(entry);
+    });
+    unawaited(_loadTabPlaylistFeed(entry, reset: true));
+  }
+
+  Future<void> _loadTabPlaylistFeed(
+    _PlaylistStackEntry entry, {
+    bool reset = false,
+    bool pullToRefresh = false,
+  }) async {
+    final feed = entry.feed;
+    if (!reset && (feed.loading || feed.continuation == null)) return;
+    setState(() {
+      if (reset) feed.reset(keepResults: pullToRefresh);
+      feed.requested = true;
+      feed.loading = true;
+      feed.refreshing = pullToRefresh;
+      feed.error = null;
+    });
+    if (reset && !pullToRefresh && feed.scroll.hasClients) {
+      feed.scroll.jumpTo(0);
+    }
+    final generation = feed.generation;
+    final cursor = feed.continuation;
+    try {
+      final data = await widget.core.invoke({
+        'op': 'music_playlist_tracks',
+        'url': entry.playlist.url,
+        'continuation': ?cursor,
+        if (_webSession != null) 'session': _webSession,
+      });
+      if (!mounted || feed.generation != generation) return;
+      final downloaded = {
+        for (final track in _downloadedTracks) track.id: track,
+      };
+      final items = (data['tracks'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(TrackItem.fromCoreJson);
+      final combined = {
+        if (!reset)
+          for (final track in feed.results) track.id: track,
+      };
+      for (final track in items) {
+        if (track.id.isEmpty) continue;
+        final cached = downloaded[track.id];
+        combined.putIfAbsent(
+          track.id,
+          () => cached == null
+              ? track
+              : track.copyWith(
+                  filePath: cached.filePath,
+                  bytes: cached.bytes,
+                  isDownloaded: true,
+                ),
+        );
+      }
+      setState(() {
+        feed.results = combined.values.toList(growable: false);
+        final next = data['continuation'] as String?;
+        feed.continuation =
+            next != null && next.isNotEmpty && feed.seenCursors.add(next)
+            ? next
+            : null;
+        feed.emptyMessage =
+            data['empty_message'] as String? ?? feed.emptyMessage;
+      });
+    } catch (_) {
+      if (mounted && feed.generation == generation) {
+        setState(() => feed.error = '영상을 불러오지 못했습니다.');
+      }
+    } finally {
+      if (mounted && feed.generation == generation) {
+        setState(() {
+          feed.loading = false;
+          feed.refreshing = false;
+        });
+      }
+    }
   }
 
   Future<void> _openChannelForTrack(
@@ -2338,49 +2464,97 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   void _popChannel(int tab) {
     final list = _channelStacks[tab];
     if (list == null || list.isEmpty) return;
-    setState(() => list.removeLast());
+    final removed = list.last;
+    setState(list.removeLast);
+    if (removed is _PlaylistStackEntry) removed.feed.scroll.dispose();
   }
 
   void _clearChannelStack(int tab) {
     final list = _channelStacks[tab];
     if (list == null || list.isEmpty) return;
+    final oldEntries = List<_TabStackEntry>.of(list);
     setState(list.clear);
+    for (final entry in oldEntries) {
+      if (entry is _PlaylistStackEntry) entry.feed.scroll.dispose();
+    }
   }
 
   List<Page<void>> _channelStackPages(BuildContext context, int tabIndex) {
     final stack = _channelStackFor(tabIndex);
     return [
-      for (final (i, channel) in stack.indexed)
-        MaterialPage<void>(
-          key: ValueKey('tab-$tabIndex-channel-$i-${channel.url}'),
-          child: ChannelPage(
-            core: widget.core,
-            url: channel.url,
-            initialTitle: channel.title,
-            initialAvatar: channel.avatar,
-            webSession: _webSession,
-            bottomPadding: _dockBottomPadding(context),
-            onBack: () => _popChannel(tabIndex),
-            onSelectVideo: _openSearchVideo,
-            onVideoMenu: (anchorContext, track, queue) => unawaited(
-              _openTrackContextMenu(
-                anchorContext,
-                track,
-                queue: queue,
-                fromSearch: true,
+      for (final (i, entry) in stack.indexed)
+        switch (entry) {
+          _ChannelStackEntry() => MaterialPage<void>(
+            key: ValueKey('tab-$tabIndex-channel-$i-${entry.url}'),
+            child: ChannelPage(
+              core: widget.core,
+              url: entry.url,
+              initialTitle: entry.title,
+              initialAvatar: entry.avatar,
+              webSession: _webSession,
+              bottomPadding: _dockBottomPadding(context),
+              onBack: () => _popChannel(tabIndex),
+              onSelectVideo: _openSearchVideo,
+              onVideoMenu: (anchorContext, track, queue) => unawaited(
+                _openTrackContextMenu(
+                  anchorContext,
+                  track,
+                  queue: queue,
+                  fromSearch: true,
+                ),
+              ),
+              onSelectPlaylist: (playlist) =>
+                  _openTabPlaylist(playlist, tabIndex: tabIndex),
+              onPlaylistMenu: (anchorContext, playlist) => unawaited(
+                _openPlaylistCardMenu(
+                  anchorContext,
+                  playlist,
+                  onOpen: () => _openTabPlaylist(playlist, tabIndex: tabIndex),
+                ),
+              ),
+              onSelectChannel: (url, title, avatar) =>
+                  _openChannelPage(url, title, avatar, tabIndex: tabIndex),
+              onOpenUrl: (url) => unawaited(_adapters.openExternalUrl(url)),
+              onShowDialog: (builder) =>
+                  _showPaneDialog<void>(builder: builder),
+            ),
+          ),
+          _PlaylistStackEntry() => MaterialPage<void>(
+            key: ValueKey('tab-$tabIndex-playlist-$i-${entry.playlist.id}'),
+            child: _buildAccountPlaylistPage(
+              context,
+              entry.playlist,
+              feedOverride: entry.feed,
+              onBackOverride: () => _popChannel(tabIndex),
+              onRefreshOverride: () =>
+                  _loadTabPlaylistFeed(entry, reset: true, pullToRefresh: true),
+              onRetryOverride: () => _loadTabPlaylistFeed(
+                entry,
+                reset: entry.feed.results.isEmpty,
               ),
             ),
-            onSelectPlaylist: (playlist) {
-              setState(() => _tabIndex = 0);
-              _openAccountPlaylist(playlist);
-            },
-            onSelectChannel: (url, title, avatar) =>
-                _openChannelPage(url, title, avatar, tabIndex: tabIndex),
-            onOpenUrl: (url) => unawaited(_adapters.openExternalUrl(url)),
-            onShowDialog: (builder) => _showPaneDialog<void>(builder: builder),
           ),
-        ),
+        },
     ];
+  }
+
+  Future<void> _openPlaylistCardMenu(
+    BuildContext anchorContext,
+    AccountPlaylist playlist, {
+    required VoidCallback onOpen,
+  }) async {
+    final action = await _showContextMenu(anchorContext, [
+      (value: 'open', label: '열기', enabled: true),
+      (value: 'youtube', label: 'YouTube에서 보기', enabled: true),
+    ]);
+    if (!mounted) return;
+    if (action == 'open') onOpen();
+    if (action == 'youtube') {
+      await _videoAction(
+        () =>
+            _adapters.openExternalUrl('https://www.youtube.com${playlist.url}'),
+      );
+    }
   }
 
   Widget _wrapWithChannelNavigator(
@@ -3300,6 +3474,64 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
+  Future<void> _submitVideoFeedback(
+    TrackItem track, {
+    required bool dontRecommendChannel,
+  }) async {
+    final token = dontRecommendChannel
+        ? track.dontRecommendChannelToken
+        : track.notInterestedToken;
+    bool shouldRemove(TrackItem item) {
+      if (item.id == track.id) return true;
+      if (!dontRecommendChannel) return false;
+      if (track.channelUrl != null &&
+          track.channelUrl!.isNotEmpty &&
+          item.channelUrl == track.channelUrl) {
+        return true;
+      }
+      return track.artist.isNotEmpty && item.artist == track.artist;
+    }
+
+    setState(() {
+      for (final feed in [
+        _homeFeed,
+        _subscriptionsFeed,
+        _subscriptionChannelFeed,
+        _searchFeed,
+      ]) {
+        feed.results = feed.results
+            .where((item) => !shouldRemove(item))
+            .toList(growable: false);
+        if (feed.shortsShelves.isNotEmpty) {
+          feed.shortsShelves = feed.shortsShelves
+              .map(
+                (shelf) => (
+                  insertIndex: shelf.insertIndex,
+                  title: shelf.title,
+                  items: shelf.items
+                      .where((item) => !shouldRemove(item))
+                      .toList(growable: false),
+                ),
+              )
+              .where((shelf) => shelf.items.isNotEmpty)
+              .toList(growable: false);
+        }
+      }
+    });
+    _showSnack(
+      dontRecommendChannel ? '이 채널을 추천하지 않도록 표시했습니다.' : '관심 없음으로 표시했습니다.',
+    );
+    if (token != null && token.isNotEmpty) {
+      try {
+        await widget.core.invoke({
+          'op': 'video_feedback',
+          'feedback_token': token,
+          if (_webSession != null) 'session': _webSession,
+        });
+      } catch (_) {}
+    }
+  }
+
   Future<void> _openTrackContextMenu(
     BuildContext anchorContext,
     TrackItem track, {
@@ -3319,6 +3551,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       (value: 'play_next', label: '다음에 재생', enabled: true),
       (value: 'add_to_queue', label: '현재 음악 재생목록에 추가', enabled: true),
       (value: 'add_to_playlist', label: '음악 재생목록에 추가', enabled: true),
+      if (fromSearch) ...[
+        (value: 'not_interested', label: '관심 없음', enabled: true),
+        (value: 'dont_recommend_channel', label: '채널 관심 없음', enabled: true),
+      ],
       if (playlist != null)
         (value: 'remove_from_playlist', label: '음악 재생목록에서 삭제', enabled: true),
       (value: 'delete', label: '로컬 파일 삭제', enabled: track.isDownloaded),
@@ -3326,6 +3562,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (action != null && mounted) {
       if (action == 'play_video') {
         _openSearchVideo(track);
+        return;
+      }
+      if (action == 'not_interested') {
+        await _submitVideoFeedback(track, dontRecommendChannel: false);
+        return;
+      }
+      if (action == 'dont_recommend_channel') {
+        await _submitVideoFeedback(track, dontRecommendChannel: true);
         return;
       }
       await _handleTrackMenuAction(
@@ -6244,9 +6488,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   Widget _buildAccountPlaylistPage(
     BuildContext context,
-    AccountPlaylist playlist,
-  ) {
-    final feed = _accountPlaylistVideos;
+    AccountPlaylist playlist, {
+    _VideoFeed? feedOverride,
+    VoidCallback? onBackOverride,
+    Future<void> Function()? onRefreshOverride,
+    VoidCallback? onRetryOverride,
+  }) {
+    final feed = feedOverride ?? _accountPlaylistVideos;
     final heroThumb = playlist.thumbnail.isNotEmpty
         ? playlist.thumbnail
         : (feed.results.firstOrNull?.thumbnail ?? '');
@@ -6269,14 +6517,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ];
     return ReplicaFloatingBackOverlay(
       tooltip: '뒤로',
-      onBack: _closeAccountPlaylist,
+      onBack: onBackOverride ?? _closeAccountPlaylist,
       child: RefreshIndicator(
         edgeOffset: 56,
-        onRefresh: () => _loadVideoFeed(
-          _accountPlaylistVideos,
-          reset: true,
-          pullToRefresh: true,
-        ),
+        onRefresh:
+            onRefreshOverride ??
+            () => _loadVideoFeed(
+              _accountPlaylistVideos,
+              reset: true,
+              pullToRefresh: true,
+            ),
         child: CustomScrollView(
           key: const Key('account-playlist-videos'),
           controller: feed.scroll,
@@ -6422,6 +6672,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   onTap: () => unawaited(
                     _openAccountPlaylistVideo(playlist, feed.results, index),
                   ),
+                  trailing: _isTrackDownloading(track.id)
+                      ? _buildTrackDownloadProgressIndicator(track.id)
+                      : _buildTrackContextMenuButton(
+                          context,
+                          track,
+                          queue: feed.results,
+                          fromSearch: true,
+                        ),
                 );
               }, childCount: feed.results.length),
             ),
@@ -6438,8 +6696,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               SliverToBoxAdapter(
                 child: Center(
                   child: TextButton(
-                    onPressed: () =>
-                        _loadVideoFeed(feed, reset: feed.results.isEmpty),
+                    onPressed:
+                        onRetryOverride ??
+                        () => _loadVideoFeed(feed, reset: feed.results.isEmpty),
                     child: const Text('영상을 불러오지 못했습니다. 다시 시도'),
                   ),
                 ),
@@ -7814,6 +8073,25 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             ),
           )
         : null;
+    final entries = <Object>[];
+    if (home && feed.shortsShelves.isNotEmpty) {
+      final shelvesByIndex =
+          <
+            int,
+            List<({int insertIndex, String title, List<TrackItem> items})>
+          >{};
+      for (final shelf in feed.shortsShelves) {
+        final clamped = shelf.insertIndex.clamp(0, feed.results.length);
+        shelvesByIndex.putIfAbsent(clamped, () => []).add(shelf);
+      }
+      for (var i = 0; i <= feed.results.length; i++) {
+        final shelves = shelvesByIndex[i];
+        if (shelves != null) entries.addAll(shelves);
+        if (i < feed.results.length) entries.add(feed.results[i]);
+      }
+    } else {
+      entries.addAll(feed.results);
+    }
     return ListView.builder(
       key: Key(
         accountPlaylist
@@ -7831,12 +8109,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           ? const AlwaysScrollableScrollPhysics()
           : null,
       padding: EdgeInsets.fromLTRB(0, 0, 0, bottomPadding),
-      itemCount: 1 + feed.results.length + (footer == null ? 0 : 1),
+      itemCount: 1 + entries.length + (footer == null ? 0 : 1),
       itemBuilder: (context, itemIndex) {
         if (itemIndex == 0) return header;
         final index = itemIndex - 1;
-        if (index == feed.results.length) return footer!;
-        final track = feed.results[index];
+        if (index == entries.length) return footer!;
+        final entry = entries[index];
+        if (entry is ({int insertIndex, String title, List<TrackItem> items})) {
+          return _buildHomeShortsShelf(context, entry);
+        }
+        final track = entry as TrackItem;
         final channelAvatar =
             (track.channelAvatar?.isNotEmpty == true
                 ? track.channelAvatar
@@ -7869,6 +8151,214 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           ),
         );
       },
+    );
+  }
+
+  Widget _buildHomeShortsShelf(
+    BuildContext context,
+    ({int insertIndex, String title, List<TrackItem> items}) shelf,
+  ) {
+    final theme = Theme.of(context);
+    return Padding(
+      key: ValueKey('home-shorts-shelf-${shelf.insertIndex}'),
+      padding: const EdgeInsets.only(top: 6, bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+            child: Row(
+              children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    color: replicaAccentColor,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: const Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  shelf.title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontSize: ReplicaFontSize.sectionTitle,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 288,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              itemCount: shelf.items.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                final shortTrack = shelf.items[index];
+                final viewsText =
+                    (shortTrack.videoLine1?.trim().isNotEmpty == true
+                            ? shortTrack.videoLine1!
+                            : shortTrack.videoLine2 ?? '')
+                        .trim();
+                return SizedBox(
+                  width: 162,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Material(
+                      key: ValueKey('home-short-card-${shortTrack.id}'),
+                      color: Colors.black,
+                      child: InkWell(
+                        onTap: () => _openSearchVideo(shortTrack),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (shortTrack.thumbnail.isNotEmpty)
+                              Image.network(
+                                shortTrack.thumbnail,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) =>
+                                    ColoredBox(color: shortTrack.coverColor),
+                              )
+                            else
+                              ColoredBox(color: shortTrack.coverColor),
+                            const Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              height: 44,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Color(0x88000000),
+                                      Color(0x00000000),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              height: 104,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.bottomCenter,
+                                    end: Alignment.topCenter,
+                                    colors: [
+                                      Color(0xCC000000),
+                                      Color(0x00000000),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              top: 2,
+                              right: 2,
+                              child: Builder(
+                                builder: (anchorContext) => Tooltip(
+                                  message: '더보기',
+                                  child: InkWell(
+                                    key: ValueKey(
+                                      'home-short-more-${shortTrack.id}',
+                                    ),
+                                    customBorder: const CircleBorder(),
+                                    onTap: () => unawaited(
+                                      _openTrackContextMenu(
+                                        anchorContext,
+                                        shortTrack,
+                                        queue: shelf.items,
+                                        fromSearch: true,
+                                      ),
+                                    ),
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(6),
+                                      child: Icon(
+                                        Icons.more_horiz_rounded,
+                                        size: 18,
+                                        color: Colors.white,
+                                        shadows: [
+                                          Shadow(
+                                            color: Color(0x80000000),
+                                            blurRadius: 4,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: 10,
+                              right: 10,
+                              bottom: 10,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    shortTrack.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: ReplicaFontSize.body,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.25,
+                                      shadows: [
+                                        Shadow(
+                                          color: Color(0x99000000),
+                                          blurRadius: 4,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (viewsText.isNotEmpty) ...[
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      viewsText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: ReplicaFontSize.meta,
+                                        fontWeight: FontWeight.w500,
+                                        shadows: [
+                                          Shadow(
+                                            color: Color(0x99000000),
+                                            blurRadius: 4,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -9687,9 +10177,34 @@ class _AccountPlaylistFeed {
   }
 }
 
+sealed class _TabStackEntry {
+  const _TabStackEntry();
+}
+
+final class _ChannelStackEntry extends _TabStackEntry {
+  const _ChannelStackEntry({
+    required this.url,
+    required this.title,
+    this.avatar,
+  });
+
+  final String url;
+  final String title;
+  final String? avatar;
+}
+
+final class _PlaylistStackEntry extends _TabStackEntry {
+  _PlaylistStackEntry({required this.playlist}) : feed = _VideoFeed();
+
+  final AccountPlaylist playlist;
+  final _VideoFeed feed;
+}
+
 class _VideoFeed {
   final scroll = ScrollController();
   List<TrackItem> results = const [];
+  List<({int insertIndex, String title, List<TrackItem> items})> shortsShelves =
+      const [];
   String? continuation;
   final seenCursors = <String>{};
   String? error;
@@ -9701,7 +10216,10 @@ class _VideoFeed {
 
   void reset({bool keepResults = false}) {
     generation++;
-    if (!keepResults) results = const [];
+    if (!keepResults) {
+      results = const [];
+      shortsShelves = const [];
+    }
     continuation = null;
     seenCursors.clear();
     error = null;

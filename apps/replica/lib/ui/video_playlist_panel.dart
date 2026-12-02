@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/library_models.dart';
+import '../models/video_metadata.dart';
 import '../models/video_watch_models.dart';
 import '../theme/replica_theme.dart';
 import 'video_feed_card.dart';
@@ -29,7 +30,28 @@ class VideoPlaylistTrackRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    final meta = track.videoLine2;
+    final now = DateTime.now();
+    final metaParts =
+        [
+              if (track.videoLine1 != null) track.videoLine1!,
+              if (track.videoLine2 != null) track.videoLine2!,
+            ]
+            .expand((line) => line.split(RegExp(r'\s*[·•]\s*')))
+            .map(
+              (part) => formatVideoMetadata(
+                part,
+                now: now,
+                viewsPrefix: '▷',
+                allowBareViews: part.trim() != track.artist.trim(),
+              ),
+            )
+            .where(
+              (part) =>
+                  part.trim().isNotEmpty && part.trim() != track.artist.trim(),
+            )
+            .toSet()
+            .toList(growable: false);
+    final meta = metaParts.join('  ');
     return Material(
       color: selected
           ? theme.colorScheme.onSurface.withValues(alpha: 0.08)
@@ -127,7 +149,7 @@ class VideoPlaylistTrackRow extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (meta != null && meta.isNotEmpty) ...[
+                    if (meta.isNotEmpty) ...[
                       const SizedBox(height: 2),
                       Text(
                         meta,

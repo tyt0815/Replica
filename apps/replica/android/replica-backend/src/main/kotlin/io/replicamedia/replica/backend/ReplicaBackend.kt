@@ -201,12 +201,31 @@ class ReplicaBackend(
             require(url.startsWith("/playlist?")) { "올바른 재생목록 주소가 필요합니다." }
             videoFeedJson(engineManager.extractPlaylistDetail(url, continuation = req["continuation"]?.jsonPrimitive?.content))
         }
-        "home_feed" -> videoFeedJson(
-            engineManager.extractHomeFeed(
-                continuation = req["continuation"]?.jsonPrimitive?.content,
-                refresh = req["refresh"]?.jsonPrimitive?.boolean == true,
-            ),
-        )
+        "home_feed" -> {
+            val continuation = req["continuation"]?.jsonPrimitive?.content
+            val refresh = req["refresh"]?.jsonPrimitive?.boolean == true
+            val session = req["session"]?.jsonObject
+            val supplement = runCatching {
+                innertube.fetchHomeFeed(continuation = continuation, auth = session)
+            }.getOrNull()
+            val supplementTracks = supplement?.get("tracks")?.jsonArray
+            if (supplement != null && supplementTracks != null && supplementTracks.isNotEmpty()) {
+                supplement
+            } else {
+                videoFeedJson(
+                    engineManager.extractHomeFeed(
+                        continuation = continuation,
+                        refresh = refresh,
+                    ),
+                )
+            }
+        }
+        "video_feedback" -> {
+            val token = req.getValue("feedback_token").jsonPrimitive.content
+            require(token.isNotBlank()) { "피드백 토큰이 필요합니다." }
+            innertube.sendFeedback(token, req["session"]?.jsonObject)
+            buildJsonObject { put("ok", true) }
+        }
         "watch_history" -> {
             require(cookieProvider().isNotBlank()) { "YouTube 로그인이 필요합니다." }
             videoFeedJson(engineManager.extractChannelDetail(

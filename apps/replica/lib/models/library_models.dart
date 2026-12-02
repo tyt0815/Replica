@@ -13,6 +13,8 @@ class TrackItem {
     this.videoLine1,
     this.videoLine2,
     this.watchedPercent,
+    this.notInterestedToken,
+    this.dontRecommendChannelToken,
     this.filePath,
     this.setVideoId,
     this.bytes = 0,
@@ -31,6 +33,8 @@ class TrackItem {
   final String? videoLine1;
   final String? videoLine2;
   final int? watchedPercent;
+  final String? notInterestedToken;
+  final String? dontRecommendChannelToken;
   final String? filePath;
   final String? setVideoId;
   final int bytes;
@@ -56,6 +60,8 @@ class TrackItem {
       videoLine1: videoLine1,
       videoLine2: videoLine2,
       watchedPercent: watchedPercent,
+      notInterestedToken: notInterestedToken,
+      dontRecommendChannelToken: dontRecommendChannelToken,
       filePath: filePath ?? this.filePath,
       setVideoId: setVideoId ?? this.setVideoId,
       bytes: bytes ?? this.bytes,
@@ -93,6 +99,9 @@ class TrackItem {
       videoLine1: json['line1'] as String?,
       videoLine2: json['line2'] as String?,
       watchedPercent: (json['watched_percent'] as num?)?.toInt(),
+      notInterestedToken: json['not_interested_token'] as String?,
+      dontRecommendChannelToken:
+          json['dont_recommend_channel_token'] as String?,
       filePath: json['file_path'] as String?,
       setVideoId: json['set_video_id'] as String?,
       bytes: (json['bytes'] as num?)?.toInt() ?? 0,

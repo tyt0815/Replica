@@ -78,6 +78,7 @@ class ChannelPage extends StatefulWidget {
     required this.onSelectVideo,
     this.onVideoMenu,
     required this.onSelectPlaylist,
+    this.onPlaylistMenu,
     required this.onSelectChannel,
     this.onOpenUrl,
     this.onShowDialog,
@@ -98,6 +99,8 @@ class ChannelPage extends StatefulWidget {
   )?
   onVideoMenu;
   final ValueChanged<AccountPlaylist> onSelectPlaylist;
+  final void Function(BuildContext anchorContext, AccountPlaylist playlist)?
+  onPlaylistMenu;
   final void Function(String url, String title, String? avatar) onSelectChannel;
   final ValueChanged<String>? onOpenUrl;
   final Future<void> Function(WidgetBuilder builder)? onShowDialog;
@@ -694,23 +697,35 @@ class _ChannelPageState extends State<ChannelPage> {
                       final item = section.items[index];
                       final kind = item['kind'] as String? ?? 'video';
                       if (kind == 'playlist') {
+                        final rawSubtitle = '${item['subtitle'] ?? ''}'.trim();
+                        final subtitle = rawSubtitle.isEmpty
+                            ? '$_title · 재생목록'
+                            : rawSubtitle;
                         final playlist = AccountPlaylist(
                           id: '${item['id'] ?? ''}',
                           title: '${item['title'] ?? ''}',
                           url: '${item['url'] ?? ''}',
-                          subtitle: '${item['subtitle'] ?? ''}',
+                          subtitle: subtitle,
                           thumbnail: '${item['thumbnail'] ?? ''}',
                           itemCount: '${item['item_count'] ?? ''}',
                         );
-                        return Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                          child: AccountPlaylistCard(
-                            playlist: playlist,
-                            title: playlist.title,
-                            radius: VideoAppearance.radiusOf(context),
-                            trailing: const SizedBox.shrink(),
-                            onTap: () => widget.onSelectPlaylist(playlist),
-                          ),
+                        return AccountPlaylistCard(
+                          playlist: playlist,
+                          title: playlist.title,
+                          radius: VideoAppearance.radiusOf(context),
+                          trailing: widget.onPlaylistMenu == null
+                              ? const SizedBox.shrink()
+                              : Builder(
+                                  builder: (anchorContext) => IconButton(
+                                    tooltip: '재생목록 메뉴',
+                                    icon: const Icon(Icons.more_horiz_rounded),
+                                    onPressed: () => widget.onPlaylistMenu!(
+                                      anchorContext,
+                                      playlist,
+                                    ),
+                                  ),
+                                ),
+                          onTap: () => widget.onSelectPlaylist(playlist),
                         );
                       }
                       if (kind == 'channel') {
