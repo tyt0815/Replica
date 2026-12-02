@@ -22,6 +22,7 @@ class MusicFeedSection {
                 url: item['url'] as String,
                 thumbnail: item['thumbnail'] as String? ?? '',
                 subtitle: item['subtitle'] as String? ?? '',
+                itemCount: item['item_count'] as String? ?? '',
               ),
         ],
       );
@@ -44,6 +45,7 @@ class MusicFeedPlaylist extends MusicFeedEntry {
     required this.url,
     this.thumbnail = '',
     this.subtitle = '',
+    this.itemCount = '',
   });
 
   final String id;
@@ -51,4 +53,5 @@ class MusicFeedPlaylist extends MusicFeedEntry {
   final String url;
   final String thumbnail;
   final String subtitle;
+  final String itemCount;
 }

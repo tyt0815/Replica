@@ -49,15 +49,30 @@ class InnertubeSupplement(
         endpoint: String,
         bodyFields: Map<String, kotlinx.serialization.json.JsonElement>,
         auth: JsonObject?,
+        glOverride: String? = null,
     ): JsonObject {
-        val cookieHeader = auth?.get("cookie")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-            ?: cookieProvider()
+        val useAuth = glOverride.isNullOrBlank()
+        val cookieHeader = if (useAuth) {
+            auth?.get("cookie")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                ?: cookieProvider()
+        } else {
+            ""
+        }
         val clientVersion = auth?.get("client_version")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
             ?: "2.20250201.00.00"
-        val visitorData = auth?.get("visitor_data")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+        val visitorData = if (useAuth) {
+            auth?.get("visitor_data")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
         val authUser = auth?.get("auth_user")?.jsonPrimitive?.content?.toIntOrNull() ?: 0
-        val delegated = auth?.get("delegated_session_id")?.jsonPrimitive?.content
-            ?.takeIf { it.isNotBlank() && it != "null" }
+        val delegated = if (useAuth) {
+            auth?.get("delegated_session_id")?.jsonPrimitive?.content
+                ?.takeIf { it.isNotBlank() && it != "null" }
+        } else {
+            null
+        }
+        val gl = glOverride?.trim()?.uppercase()?.takeIf { it.length == 2 } ?: "KR"
 
         val payload = buildJsonObject {
             put("context", buildJsonObject {
@@ -65,7 +80,7 @@ class InnertubeSupplement(
                     put("clientName", "WEB")
                     put("clientVersion", clientVersion)
                     put("hl", "ko")
-                    put("gl", "KR")
+                    put("gl", gl)
                     if (visitorData != null) put("visitorData", visitorData)
                 })
                 if (delegated != null) {
@@ -405,6 +420,170 @@ class InnertubeSupplement(
             mapOf("feedbackTokens" to buildJsonArray { add(JsonPrimitive(feedbackToken)) }),
             auth,
         )
+    }
+
+    suspend fun fetchMusicHub(gl: String): JsonObject {
+        val root = postInnertube(
+            "browse",
+            mapOf("browseId" to JsonPrimitive("UC-9-kyTW8ZkZNDHQJ6FgpwQ")),
+            auth = null,
+            glOverride = gl,
+        )
+        val sectionList = findFirstObject(root, "sectionListRenderer")
+        val rawSections = sectionList?.get("contents")?.asArr().orEmpty()
+        val sections = mutableListOf<JsonObject>()
+        for (entry in rawSections) {
+            val sectionObj = entry.asObj() ?: continue
+            val shelf = findFirstObject(sectionObj, "shelfRenderer")
+                ?: findFirstObject(sectionObj, "richShelfRenderer")
+                ?: sectionObj["itemSectionRenderer"]?.asObj()
+                ?: continue
+            val title = readText(shelf["title"])
+                .ifBlank {
+                    readText(
+                        findFirstObject(sectionObj, "carouselHeaderRenderer")?.get("title")
+                            ?: findFirstObject(sectionObj, "shelfHeaderViewModel")?.get("title"),
+                    )
+                }
+            val items = mutableListOf<JsonObject>()
+            val seenIds = mutableSetOf<String>()
+            collectMusicHubItems(shelf, items, seenIds)
+            if (items.isEmpty()) continue
+            sections.add(buildJsonObject {
+                put("title", title)
+                put("items", JsonArray(items))
+            })
+        }
+        return buildJsonObject {
+            put("sections", JsonArray(sections))
+        }
+    }
+
+    private fun collectMusicHubItems(
+        el: JsonElement,
+        out: MutableList<JsonObject>,
+        seenIds: MutableSet<String>,
+    ) {
+        when (el) {
+            is JsonObject -> {
+                for (key in listOf("videoRenderer", "gridVideoRenderer", "compactVideoRenderer")) {
+                    el[key]?.asObj()?.let { v ->
+                        parseVideoRenderer(v)?.let { parsed ->
+                            val id = parsed["video_id"]?.asStr().orEmpty()
+                            if (id.isNotBlank() && seenIds.add("v:$id")) {
+                                out.add(buildJsonObject {
+                                    put("kind", "video")
+                                    for ((k, value) in parsed) put(k, value)
+                                })
+                            }
+                        }
+                        return
+                    }
+                }
+                for (key in listOf("playlistRenderer", "gridPlaylistRenderer", "compactPlaylistRenderer")) {
+                    el[key]?.asObj()?.let { p ->
+                        parsePlaylistRenderer(p)?.let { parsed ->
+                            val id = parsed["id"]?.asStr().orEmpty()
+                            if (id.isNotBlank() && seenIds.add("p:$id")) {
+                                out.add(parsed)
+                            }
+                        }
+                        return
+                    }
+                }
+                el["lockupViewModel"]?.asObj()?.let { lv ->
+                    val contentType = lv["contentType"]?.asStr().orEmpty()
+                    if (contentType == "LOCKUP_CONTENT_TYPE_PLAYLIST" ||
+                        contentType == "LOCKUP_CONTENT_TYPE_ALBUM"
+                    ) {
+                        parsePlaylistLockupViewModel(lv)?.let { parsed ->
+                            val id = parsed["id"]?.asStr().orEmpty()
+                            if (id.isNotBlank() && seenIds.add("p:$id")) {
+                                out.add(parsed)
+                            }
+                        }
+                    } else {
+                        parseLockupViewModel(lv)?.let { parsed ->
+                            val id = parsed["video_id"]?.asStr().orEmpty()
+                            if (id.isNotBlank() && seenIds.add("v:$id")) {
+                                out.add(buildJsonObject {
+                                    put("kind", "video")
+                                    for ((k, value) in parsed) put(k, value)
+                                })
+                            }
+                        }
+                    }
+                    return
+                }
+                for (v in el.values) collectMusicHubItems(v, out, seenIds)
+            }
+            is JsonArray -> {
+                for (v in el) collectMusicHubItems(v, out, seenIds)
+            }
+            else -> {}
+        }
+    }
+
+    private fun parsePlaylistRenderer(p: JsonObject): JsonObject? {
+        val id = p["playlistId"]?.asStr().orEmpty()
+        val title = readText(p["title"])
+        if (id.isBlank() || title.isBlank()) return null
+        val thumb = extractBestThumbUrl(
+            p["thumbnail"]?.asObj()?.get("thumbnails")
+                ?: p["thumbnails"]?.asArr()?.firstOrNull()?.asObj()?.get("thumbnails"),
+        )
+        val subtitle = readText(p["shortBylineText"] ?: p["longBylineText"])
+        val itemCount = readText(p["videoCountText"] ?: p["videoCountShortText"])
+            .ifBlank { p["videoCount"]?.asStr().orEmpty() }
+        return buildJsonObject {
+            put("kind", "playlist")
+            put("id", id)
+            put("title", title)
+            put("url", "/playlist?list=$id")
+            put("thumbnail", thumb)
+            put("subtitle", subtitle)
+            if (itemCount.isNotBlank()) put("item_count", itemCount)
+        }
+    }
+
+    private fun parsePlaylistLockupViewModel(lv: JsonObject): JsonObject? {
+        val id = lv["contentId"]?.asStr().orEmpty()
+        val metaVm = lv["metadata"]?.asObj()?.get("lockupMetadataViewModel")?.asObj()
+        val title = readText(metaVm?.get("title"))
+        if (id.isBlank() || title.isBlank()) return null
+        val contentImage = lv["contentImage"]
+        val thumbVm = contentImage?.let { findFirstObject(it, "thumbnailViewModel") }
+        val thumb = extractBestThumbUrl(thumbVm?.get("image")?.asObj()?.get("sources"))
+        var itemCount = ""
+        if (contentImage != null) {
+            val badges = mutableListOf<JsonObject>()
+            collectObjectsByKey(contentImage, "thumbnailBadgeViewModel", badges)
+            for (b in badges) {
+                val t = b["text"]?.asStr()?.trim().orEmpty()
+                if (t.isNotBlank()) {
+                    itemCount = t
+                    break
+                }
+            }
+        }
+        val rows = metaVm?.get("metadata")?.asObj()
+            ?.get("contentMetadataViewModel")?.asObj()
+            ?.get("metadataRows")?.asArr().orEmpty()
+        val subtitle = rows.mapNotNull { row ->
+            row.asObj()?.get("metadataParts")?.asArr().orEmpty()
+                .mapNotNull { part -> readText(part.asObj()?.get("text")).takeIf { it.isNotBlank() } }
+                .joinToString(" · ")
+                .takeIf { it.isNotBlank() }
+        }.joinToString(" · ")
+        return buildJsonObject {
+            put("kind", "playlist")
+            put("id", id)
+            put("title", title)
+            put("url", "/playlist?list=$id")
+            put("thumbnail", thumb)
+            put("subtitle", subtitle)
+            if (itemCount.isNotBlank()) put("item_count", itemCount)
+        }
     }
 
     private fun extractHomeContents(root: JsonObject): List<JsonElement> {

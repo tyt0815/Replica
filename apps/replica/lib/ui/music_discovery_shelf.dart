@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../core/thumbnail_cache.dart';
 import '../models/library_models.dart';
 import '../models/music_feed.dart';
+import '../theme/replica_theme.dart';
+import 'video_feed_card.dart';
 
 class MusicDiscoveryShelf extends StatelessWidget {
   const MusicDiscoveryShelf({
@@ -16,9 +18,17 @@ class MusicDiscoveryShelf extends StatelessWidget {
   final ValueChanged<MusicFeedPlaylist> onPlaylist;
   final void Function(TrackItem, List<TrackItem>) onSong;
 
+  String _formatCount(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.contains('동영상') || trimmed.contains('개')) return trimmed;
+    return '동영상 $trimmed개';
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final radius = VideoAppearance.radiusOf(context);
     final queue = [
       for (final entry in section.entries)
         if (entry is MusicFeedSong) entry.track,
@@ -28,16 +38,17 @@ class MusicDiscoveryShelf extends StatelessWidget {
       children: [
         if (section.title.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 16, 12),
+            padding: const EdgeInsets.fromLTRB(20, 4, 16, 10),
             child: Text(
               section.title,
               style: theme.textTheme.titleMedium?.copyWith(
+                fontSize: ReplicaFontSize.sectionTitle,
                 fontWeight: FontWeight.w700,
               ),
             ),
           ),
         SizedBox(
-          height: 206,
+          height: 178,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -45,20 +56,13 @@ class MusicDiscoveryShelf extends StatelessWidget {
             separatorBuilder: (_, _) => const SizedBox(width: 12),
             itemBuilder: (context, index) {
               final entry = section.entries[index];
-              final (
-                id,
-                title,
-                thumbnail,
-                subtitle,
-                icon,
-                onTap,
-              ) = switch (entry) {
+              final isPlaylist = entry is MusicFeedPlaylist;
+              final (id, title, thumbnail, subtitle, onTap) = switch (entry) {
                 MusicFeedSong(:final track) => (
                   track.id,
                   track.title,
                   track.thumbnail,
                   track.artist,
-                  Icons.music_note_rounded,
                   () => onSong(track, queue),
                 ),
                 MusicFeedPlaylist() => (
@@ -66,25 +70,43 @@ class MusicDiscoveryShelf extends StatelessWidget {
                   entry.title,
                   entry.thumbnail,
                   entry.subtitle,
-                  Icons.playlist_play_rounded,
                   () => onPlaylist(entry),
                 ),
               };
+              final countLabel = entry is MusicFeedPlaylist
+                  ? _formatCount(entry.itemCount)
+                  : '';
               return SizedBox(
-                width: 128,
+                width: 176,
                 child: InkWell(
                   key: ValueKey(
-                    'popular-music-${entry is MusicFeedSong ? 'song' : 'playlist'}-$id',
+                    'popular-music-${isPlaylist ? 'playlist' : 'song'}-$id',
                   ),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(radius),
                   onTap: onTap,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (isPlaylist) ...[
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Container(
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.onSurfaceVariant
+                                  .withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.vertical(
+                                top: Radius.circular(radius),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 1.5),
+                      ],
                       ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: SizedBox.square(
-                          dimension: 128,
+                        borderRadius: BorderRadius.circular(radius),
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
@@ -94,49 +116,119 @@ class MusicDiscoveryShelf extends StatelessWidget {
                                 fallback: ColoredBox(
                                   color:
                                       theme.colorScheme.surfaceContainerHighest,
-                                  child: Icon(icon, size: 36),
+                                  child: Icon(
+                                    isPlaylist
+                                        ? Icons.playlist_play_rounded
+                                        : Icons.play_circle_outline_rounded,
+                                    size: 34,
+                                  ),
                                 ),
                               ),
-                              Positioned(
-                                right: 5,
-                                bottom: 5,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: Colors.black54,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(3),
-                                    child: Icon(
-                                      icon,
-                                      size: 18,
-                                      color: Colors.white,
+                              if (isPlaylist)
+                                Positioned(
+                                  right: 6,
+                                  bottom: 6,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 3,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.playlist_play_rounded,
+                                            size: 15,
+                                            color: Colors.white,
+                                          ),
+                                          if (countLabel.isNotEmpty) ...[
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              countLabel,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: ReplicaFontSize.badge,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
+                                )
+                              else ...[
+                                if (entry is MusicFeedSong &&
+                                    entry.track.duration.isNotEmpty &&
+                                    !entry.track.isLive)
+                                  Positioned(
+                                    right: 6,
+                                    bottom: 6,
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: Colors.black87,
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 2,
+                                        ),
+                                        child: Text(
+                                          entry.track.duration,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: ReplicaFontSize.badge,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                if (entry is MusicFeedSong)
+                                  Positioned(
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 0,
+                                    child: VideoWatchedProgressBar(
+                                      track: entry.track,
+                                    ),
+                                  ),
+                              ],
                             ],
                           ),
                         ),
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                       Text(
                         title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: ReplicaFontSize.body,
                           fontWeight: FontWeight.w700,
+                          height: 1.22,
                         ),
                       ),
-                      if (subtitle.isNotEmpty)
+                      if (subtitle.isNotEmpty) ...[
+                        const SizedBox(height: 2),
                         Text(
                           subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: ReplicaFontSize.meta,
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),

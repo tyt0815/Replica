@@ -1,5 +1,14 @@
 # 개발 상태
 
+## Android 0.23.0 음악 탭 국가별 추천 음악·즐겨찾기 국가·16:9 영상 재생목록 카드
+
+- 버전은 `0.23.0+63`이다. GitHub Release 게시는 미진행이다.
+- [InnertubeSupplement.kt](../apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt), [ReplicaBackend.kt](../apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt): 국가 코드 지정 시 `UC-9-kyTW8ZkZNDHQJ6FgpwQ` YouTube Music Hub를 해당 `gl`로 조회하는 `fetchMusicHub`를 추가하고, `popular_music` 요청의 `country` 파라미터 및 YouTube 지원 지역 목록을 반환하는 `music_regions` 요청을 연결했다.
+- [music_feed.dart](../apps/replica/lib/models/music_feed.dart), [music_discovery_shelf.dart](../apps/replica/lib/ui/music_discovery_shelf.dart): 인기 음악 섹션의 가로 스크롤을 유지하면서 카드를 정사각형 음악 재생목록 형식에서 16:9 영상·영상 재생목록 형식(상단 겹침 바·우측 하단 `동영상 N개` 배지·재생 시간·시청 진행 바)으로 변경했다.
+- [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): `'인기 음악'` 제목을 가로 국가 선택 바(`현재 위치` + 즐겨찾기한 국가 칩 + 끝부분 별표 아이콘)로 교체했다. 별표 아이콘을 누르면 즐겨찾기 국가 설정 다이얼로그가 열리며 즐겨찾기한 국가가 항상 최상단에 고정 표시되고 `app_settings.json`에 저장된다. 국가 칩 선택 시 해당 국가 추천 음악을 불러오며, 재생목록 탭 시 영상 재생목록 상세 화면을, 곡 탭 시 영상 재생창(`VideoWatchPane`)을 연다.
+- 검증: `./scripts/check-android.ps1` 종료 코드 0으로 의존성 복원·포맷(59개 파일, 0개 변경)·정적 분석(이슈 없음)·Flutter 테스트 96개·Release 빌드(`dist/Replica-0.23.0-release.apk`, 26.5MB, SHA-256 `b955db7f9e8646cd57ca073b3879273dac8df6ad90ebb37cc53ae67601bd4229`)·서명·패키지·버전 검사를 통과했다.
+- 미검증: 실기기(Fold8 커버·내부 화면 세로·가로, 회전·접기·펼치기) 및 에뮬레이터에서 실제 YouTube Music Hub 국가별 실시간 응답·영상 재생목록 상세·영상 재생 확인은 미진행이다.
+
 ## 0.22.6 배포 결과
 
 - [v0.22.6](https://github.com/tyt0815/Replica/releases/tag/v0.22.6)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `55d09feec36c15f734067fd479249f27a9d41efa`, 앱 버전은 `0.22.6+62`다.

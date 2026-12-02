@@ -90,6 +90,40 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   String? _popularMusicError;
   String? _popularMusicNotice;
   int _popularMusicGeneration = 0;
+  String? _selectedMusicCountry;
+  List<String> _favoriteMusicCountries = const [];
+  List<({String code, String label})> _availableMusicRegions =
+      _defaultMusicRegions;
+  bool _musicRegionsLoaded = false;
+
+  static const List<({String code, String label})> _defaultMusicRegions = [
+    (code: 'KR', label: '대한민국'),
+    (code: 'JP', label: '일본'),
+    (code: 'US', label: '미국'),
+    (code: 'GB', label: '영국'),
+    (code: 'TW', label: '대만'),
+    (code: 'HK', label: '홍콩'),
+    (code: 'VN', label: '베트남'),
+    (code: 'TH', label: '태국'),
+    (code: 'ID', label: '인도네시아'),
+    (code: 'PH', label: '필리핀'),
+    (code: 'SG', label: '싱가포르'),
+    (code: 'MY', label: '말레이시아'),
+    (code: 'IN', label: '인도'),
+    (code: 'AU', label: '호주'),
+    (code: 'CA', label: '캐나다'),
+    (code: 'DE', label: '독일'),
+    (code: 'FR', label: '프랑스'),
+    (code: 'ES', label: '스페인'),
+    (code: 'IT', label: '이탈리아'),
+    (code: 'NL', label: '네덜란드'),
+    (code: 'SE', label: '스웨덴'),
+    (code: 'PL', label: '폴란드'),
+    (code: 'BR', label: '브라질'),
+    (code: 'MX', label: '멕시코'),
+    (code: 'AR', label: '아르헨티나'),
+    (code: 'TR', label: '튀르키예'),
+  ];
   MusicFeedPlaylist? _selectedMusicPlaylist;
   final _musicPlaylistFeed = _VideoFeed();
   int _thumbnailRadius = 10;
@@ -760,6 +794,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             'split_center_gap',
             2,
           ).clamp(0, 360);
+          final favCountries = raw['favorite_music_countries'];
+          if (favCountries is List) {
+            _favoriteMusicCountries = favCountries
+                .whereType<String>()
+                .map((c) => c.trim().toUpperCase())
+                .where((c) => c.length == 2)
+                .toSet()
+                .toList(growable: false);
+          }
           _dialogLayout = _DialogLayout.fromJson(raw);
           final downloadModes = raw['playlist_auto_download'];
           final legacyIds = raw['auto_download_playlist_ids'];
@@ -821,6 +864,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'auto_delete_unused_days': _autoDeleteUnusedDays,
       'max_storage_gb': _maxStorageGb,
       'split_center_gap': _splitCenterGap,
+      'favorite_music_countries': _favoriteMusicCountries,
       ..._dialogLayout.toJson(),
     });
   }
@@ -8549,8 +8593,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _popularMusicNotice = null;
     });
     try {
+      final country = _selectedMusicCountry;
       final data = await widget.core.invoke({
         'op': 'popular_music',
+        'country': ?country,
         if (refresh) 'refresh': true,
         if (_webSession != null) 'session': _webSession,
       });
@@ -8580,11 +8626,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         });
       }
     }
-  }
-
-  void _openMusicPlaylist(MusicFeedPlaylist playlist) {
-    setState(() => _selectedMusicPlaylist = playlist);
-    unawaited(_loadMusicPlaylist(reset: true));
   }
 
   void _closeMusicPlaylist() {
@@ -8669,6 +8710,256 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
+  String _musicRegionLabel(String code) {
+    for (final region in _availableMusicRegions) {
+      if (region.code == code) return region.label;
+    }
+    return code;
+  }
+
+  Future<void> _ensureMusicRegionsLoaded() async {
+    if (_musicRegionsLoaded) return;
+    try {
+      final data = await widget.core.invoke({'op': 'music_regions'});
+      final parsed = (data['regions'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(
+            (r) => (
+              code: ((r['code'] as String?) ?? '').trim().toUpperCase(),
+              label: ((r['label'] as String?) ?? '').trim(),
+            ),
+          )
+          .where((r) => r.code.length == 2 && r.label.isNotEmpty)
+          .toList(growable: false);
+      if (mounted && parsed.isNotEmpty) {
+        setState(() {
+          _availableMusicRegions = parsed;
+          _musicRegionsLoaded = true;
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _selectMusicCountry(String? countryCode) {
+    if (_selectedMusicCountry == countryCode) return;
+    setState(() {
+      _selectedMusicCountry = countryCode;
+      _popularMusic = const [];
+      _popularMusicError = null;
+      _popularMusicNotice = null;
+    });
+    unawaited(_loadPopularMusic(refresh: true));
+  }
+
+  Future<void> _showFavoriteMusicCountriesDialog() async {
+    unawaited(_ensureMusicRegionsLoaded());
+    final draft = List<String>.of(_favoriteMusicCountries);
+    var query = '';
+    final saved = await _showPaneDialog<List<String>>(
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final theme = Theme.of(context);
+          final lower = query.trim().toLowerCase();
+          final regionByCode = {
+            for (final r in _availableMusicRegions) r.code: r,
+          };
+          final favoriteItems =
+              [
+                    for (final code in draft)
+                      regionByCode[code] ?? (code: code, label: code),
+                  ]
+                  .where(
+                    (r) =>
+                        lower.isEmpty ||
+                        r.label.toLowerCase().contains(lower) ||
+                        r.code.toLowerCase().contains(lower),
+                  )
+                  .toList(growable: false);
+          final favoriteSet = draft.toSet();
+          final otherItems = _availableMusicRegions
+              .where(
+                (r) =>
+                    !favoriteSet.contains(r.code) &&
+                    (lower.isEmpty ||
+                        r.label.toLowerCase().contains(lower) ||
+                        r.code.toLowerCase().contains(lower)),
+              )
+              .toList(growable: false);
+          return AlertDialog(
+            title: const Text('즐겨찾기 국가 설정'),
+            content: SizedBox(
+              width: 340,
+              height: 400,
+              child: Column(
+                children: [
+                  TextField(
+                    key: const Key('music-region-search-input'),
+                    decoration: const InputDecoration(
+                      hintText: '국가 검색',
+                      prefixIcon: Icon(Icons.search_rounded, size: 20),
+                      isDense: true,
+                    ),
+                    onChanged: (value) => setDialogState(() => query = value),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        if (favoriteItems.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
+                            child: Text(
+                              '즐겨찾기한 국가',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          for (final region in favoriteItems)
+                            ListTile(
+                              key: ValueKey('music-region-opt-${region.code}'),
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              title: Text(region.label),
+                              subtitle: Text(region.code),
+                              trailing: const Icon(
+                                Icons.star_rounded,
+                                color: replicaAccentColor,
+                              ),
+                              onTap: () => setDialogState(() {
+                                draft.remove(region.code);
+                              }),
+                            ),
+                          const Divider(height: 16),
+                        ],
+                        for (final region in otherItems)
+                          ListTile(
+                            key: ValueKey('music-region-opt-${region.code}'),
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 4,
+                            ),
+                            title: Text(region.label),
+                            subtitle: Text(region.code),
+                            trailing: Icon(
+                              Icons.star_outline_rounded,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                            onTap: () => setDialogState(() {
+                              if (!draft.contains(region.code)) {
+                                draft.add(region.code);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('취소'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(dialogContext).pop(draft),
+                child: const Text('저장'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (saved == null || !mounted) return;
+    final selectedRemoved =
+        _selectedMusicCountry != null && !saved.contains(_selectedMusicCountry);
+    setState(() {
+      _favoriteMusicCountries = List<String>.unmodifiable(saved);
+      if (selectedRemoved) {
+        _selectedMusicCountry = null;
+        _popularMusic = const [];
+      }
+    });
+    await _saveAppSettings();
+    if (selectedRemoved) {
+      unawaited(_loadPopularMusic(refresh: true));
+    }
+  }
+
+  Widget _buildMusicRegionBar(BuildContext context) {
+    final theme = Theme.of(context);
+    Widget chip({
+      required Key key,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+    }) => ChoiceChip(
+      key: key,
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      selectedColor: replicaAccentColor,
+      labelStyle: TextStyle(
+        color: selected ? Colors.white : theme.colorScheme.onSurface,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        fontSize: ReplicaFontSize.meta,
+      ),
+      side: BorderSide.none,
+      backgroundColor: theme.colorScheme.surfaceContainerHighest,
+      shape: const StadiumBorder(),
+      onSelected: (_) => onTap(),
+    );
+
+    return SizedBox(
+      height: 52,
+      child: ListView(
+        key: const Key('music-region-bar'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+        children: [
+          chip(
+            key: const Key('music-region-chip-local'),
+            label: '현재 위치',
+            selected: _selectedMusicCountry == null,
+            onTap: () => _selectMusicCountry(null),
+          ),
+          for (final code in _favoriteMusicCountries) ...[
+            const SizedBox(width: 8),
+            chip(
+              key: ValueKey('music-region-chip-$code'),
+              label: _musicRegionLabel(code),
+              selected: _selectedMusicCountry == code,
+              onTap: () => _selectMusicCountry(code),
+            ),
+          ],
+          const SizedBox(width: 8),
+          IconButton(
+            key: const Key('music-region-favorites-button'),
+            tooltip: '국가 즐겨찾기 설정',
+            onPressed: () => unawaited(_showFavoriteMusicCountriesDialog()),
+            style: IconButton.styleFrom(
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              minimumSize: const Size.square(36),
+            ),
+            icon: Icon(
+              _favoriteMusicCountries.isNotEmpty
+                  ? Icons.star_rounded
+                  : Icons.star_outline_rounded,
+              size: 20,
+              color: _favoriteMusicCountries.isNotEmpty
+                  ? replicaAccentColor
+                  : theme.colorScheme.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPopularMusicSection(
     BuildContext context,
     MusicFeedSection section,
@@ -8676,8 +8967,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   ) => MusicDiscoveryShelf(
     key: ValueKey('popular-music-section-$index'),
     section: section,
-    onPlaylist: _openMusicPlaylist,
-    onSong: (track, queue) => _onTrackRowTap(track, queue: queue),
+    onPlaylist: (playlist) => _openTabPlaylist(
+      AccountPlaylist(
+        id: playlist.id,
+        title: playlist.title,
+        url: playlist.url,
+        subtitle: playlist.subtitle,
+        thumbnail: playlist.thumbnail,
+        itemCount: playlist.itemCount,
+      ),
+      tabIndex: 1,
+    ),
+    onSong: (track, _) => unawaited(_openVideo(track)),
   );
 
   Widget _buildMusicPlaylistPage(
@@ -8782,7 +9083,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 actions: [const SizedBox(width: 42, height: 42)],
               ),
               _buildPlaylistShelf(context, musicPlaylists),
-              _buildShelfHeading(context, '인기 음악'),
+              _buildMusicRegionBar(context),
               if (_popularMusicLoading &&
                   !_popularMusicRefreshing &&
                   _popularMusic.isEmpty)

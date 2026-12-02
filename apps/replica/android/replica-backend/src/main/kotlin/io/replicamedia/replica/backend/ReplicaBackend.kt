@@ -28,6 +28,7 @@ import io.ymusic.dynamicengine.yt.search
 import io.ymusic.dynamicengine.yt.subscribeChannel
 import io.ymusic.dynamicengine.yt.watchNext
 import io.ymusic.dynamicengine.yt.ytAccountInfo
+import io.ymusic.dynamicengine.yt.ytLocaleOptions
 import io.ymusic.ytmedia.YOUTUBE_USER_AGENT
 import io.ymusic.ytmedia.sabr.AdaptiveFormat
 import io.ymusic.ytmedia.sabr.DownloadFile
@@ -196,9 +197,31 @@ class ReplicaBackend(
                 })
             }
         }
-        "popular_music" -> musicFeedJson(engineManager.extractTrendingMusicFeed(
-            refresh = req["refresh"]?.jsonPrimitive?.boolean == true,
-        ))
+        "popular_music" -> {
+            val country = req["country"]?.jsonPrimitive?.content?.trim()?.uppercase()
+                ?.takeIf { it.length == 2 }
+            if (country != null) {
+                innertube.fetchMusicHub(gl = country)
+            } else {
+                musicFeedJson(engineManager.extractTrendingMusicFeed(
+                    refresh = req["refresh"]?.jsonPrimitive?.boolean == true,
+                ))
+            }
+        }
+        "music_regions" -> {
+            val locales = engineManager.ytLocaleOptions()
+            buildJsonObject {
+                put("current_gl", locales.gl)
+                put("regions", buildJsonArray {
+                    for (option in locales.regions) {
+                        add(buildJsonObject {
+                            put("code", option.code)
+                            put("label", option.label)
+                        })
+                    }
+                })
+            }
+        }
         "music_playlist_tracks" -> {
             val url = req.getValue("url").jsonPrimitive.content
             require(url.startsWith("/playlist?")) { "올바른 재생목록 주소가 필요합니다." }
@@ -427,6 +450,7 @@ class ReplicaBackend(
                                 item.url?.let { put("url", it) }
                                 put("thumbnail", item.thumbs.lastOrNull()?.url.orEmpty())
                                 put("subtitle", listOfNotNull(item.subtitleLine1, item.subtitleLine2).distinct().joinToString(" · "))
+                                item.itemCount?.let { put("item_count", it) }
                             }
                         })
                     })

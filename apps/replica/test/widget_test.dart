@@ -699,7 +699,7 @@ void main() {
   );
 
   testWidgets(
-    'Popular music retries, opens public playlists and uses music playback',
+    'Popular music retries, supports favorite countries, opens video playlists and plays videos',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 840);
@@ -724,52 +724,53 @@ void main() {
       expect(core.popularRequests.last['refresh'], isTrue);
       expect(
         tester.getTopLeft(find.text('음악 재생목록')).dy,
-        lessThan(tester.getTopLeft(find.text('인기 음악')).dy),
+        lessThan(
+          tester
+              .getTopLeft(find.byKey(const Key('music-region-chip-local')))
+              .dy,
+        ),
       );
+      expect(find.text('현재 위치'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('music-region-favorites-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('music-region-opt-JP')));
+      await tester.pumpAndSettle();
+      expect(find.text('즐겨찾기한 국가'), findsOneWidget);
+      await tester.tap(find.text('저장'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('music-region-chip-JP')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('music-region-chip-JP')));
+      await tester.pumpAndSettle();
+      expect(core.popularRequests.last['country'], 'JP');
+
       expect(find.text('Top playlists'), findsOneWidget);
       final playlist = find.byKey(const Key('popular-music-playlist-PLchart'));
       await tester.ensureVisible(playlist);
       await tester.tap(playlist);
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const Key('popular-music-playlist-tracks')),
-        findsOneWidget,
-      );
+      expect(find.byKey(const Key('account-playlist-videos')), findsOneWidget);
       expect(
         core.playlistRequests.first['url'],
         '/playlist?list=PLchart&start_radio=1',
       );
-      expect(
-        core.playlistRequests.every((request) => request['session'] == null),
-        isTrue,
-      );
-      expect(
-        core.playlistRequests.any(
-          (request) => request['continuation'] == 'chart-next',
-        ),
-        isTrue,
-      );
-      expect(find.text('Chart second song'), findsOneWidget);
+      expect(find.text('Chart cached song'), findsOneWidget);
       await tester.tap(find.text('Chart cached song'));
       await tester.pumpAndSettle();
-      expect(engine.loadedPaths.last, 'C:\\temp\\storage\\track-1.m4a');
-      expect(core.downloadRequests, isEmpty);
-      expect(find.byType(VideoWatchPane), findsNothing);
+      expect(find.byType(VideoWatchPane), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       final song = find.byKey(const Key('popular-music-song-new-track-1'));
       await tester.ensureVisible(song);
       await tester.tap(song);
       await tester.pumpAndSettle();
-      expect(
-        core.downloadRequests.any(
-          (request) =>
-              (request['track'] as Map<String, dynamic>)['video_id'] ==
-              'new-track-1',
-        ),
-        isTrue,
-      );
-      expect(engine.loadedPaths.last, contains('new-track-1'));
+      expect(find.byType(VideoWatchPane), findsOneWidget);
       for (final size in [
         const Size(840, 360),
         const Size(710, 840),
@@ -3477,7 +3478,7 @@ class _FakePopularMusicCore extends _FakeDownloadFlowCore {
         'continuation': 'chart-next',
         'tracks': [
           {
-            'video_id': more ? 'track-2' : 'track-1',
+            'video_id': more ? 'chartTrack2' : 'chartTrack1',
             'title': more ? 'Chart second song' : 'Chart cached song',
             'artist': 'Chart artist',
           },
