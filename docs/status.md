@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.21.2 배포 결과
+
+- [v0.21.2](https://github.com/tyt0815/Replica/releases/tag/v0.21.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `aadb3492b1bdd1050497cbc8eab9bad03d5ceff9`, 앱 버전은 `0.21.2+55`다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.21.2.md` 종료 코드 0으로 포맷·정적 분석·위젯 테스트 64개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.21.2-release.apk`(27,704,375바이트)와 `Replica-0.21.2-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `e3ada3b659358f4b9a504c33d3f7ca8a38f36cfd909811df533b3b09659863c6`으로 일치했다.
+- 미검증 항목: 연결된 Android 실기기가 없어 Fold8 커버·내부 화면 세로·가로, 접기·펼치기, 외부 PiP 닫기 오디오 중단, PiP 핀치·아래 스와이프 닫기 및 앱 내 업데이트 설치는 미검증이다.
+
 ## Android 0.21.2 외부 PiP 종료 일시정지·댓글 트리/헤더·PiP 제스처·Shorts 뷰어 제거
 
 - 외부 PiP를 닫을 때 `Activity.onStop()` 시점에는 아직 `onPictureInPictureModeChanged(false)`가 호출되기 전이라 `_inSystemPip == true` 상태로 일시정지가 건너뛰어지던 문제를 수정했다. [VideoPlayerStore.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/VideoPlayerStore.kt)의 `pauseActive()`를 [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt)의 `onStop()`에서 호출하고, [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart)의 `pipModeStream` 종료 시에도 백그라운드 상태면 일시정지한다.
