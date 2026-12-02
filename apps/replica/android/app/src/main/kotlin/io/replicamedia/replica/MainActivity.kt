@@ -135,6 +135,7 @@ class MainActivity : AudioServiceActivity() {
                 cache = cache,
                 client = httpClient,
                 userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                serveSabrHits = false,
             )
         }
         backend = ReplicaBackend(
@@ -255,7 +256,10 @@ class MainActivity : AudioServiceActivity() {
                     mediaProxy = mediaProxy,
                 )
             },
-        ).also { it.attach(messenger) }
+        ).also {
+            it.attach(messenger)
+            it.warmUpStream()
+        }
         updatePlugin = AppUpdatePlugin(applicationContext).also { it.attach(messenger) }
         ensureNotificationPermission()
 

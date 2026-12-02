@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -30,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 class YMusicPlayerBridge(
@@ -44,12 +46,19 @@ class YMusicPlayerBridge(
     private var ymusicPlayer: LocalPlayer? = null
     private var exoPlayer: ExoPlayer? = null
     private var streamPlayer: MsePlayer? = null
+    private var streamStatusJob: Job? = null
+    private var streamProgressJob: Job? = null
     private var streamLoadJob: Job? = null
+    private var streamLoadIssued = false
     private var activeMode = ActiveMode.LOCAL
     private var lastPlaying: Boolean? = null
     private var lastState: PlaybackState? = null
     private var lastDurationMs: Long = -1L
     private var pendingLoad: MethodChannel.Result? = null
+
+    fun warmUpStream() {
+        mainHandler.post { ensureStreamPlayer() }
+    }
 
     fun attach(messenger: BinaryMessenger) {
         val ch = MethodChannel(messenger, "io.replicamedia.replica/player")
@@ -67,6 +76,7 @@ class YMusicPlayerBridge(
                             val startMs = (call.argument<Number>("initialPositionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
                             streamLoadJob?.cancel()
                             streamLoadJob = null
+                            streamLoadIssued = false
                             streamPlayer?.stop()
                             activeMode = ActiveMode.LOCAL
                             ensureLocalPlayer()
@@ -101,6 +111,7 @@ class YMusicPlayerBridge(
                                 return@post
                             }
                             streamLoadJob?.cancel()
+                            streamLoadIssued = false
                             ymusicPlayer?.stop()
                             exoPlayer?.stop()
                             activeMode = ActiveMode.STREAM
@@ -110,15 +121,51 @@ class YMusicPlayerBridge(
                             lastState = null
                             streamLoadJob = scope.launch {
                                 try {
-                                    player.status.first { it.state.readyToLoad }
+                                    val readyState = withTimeoutOrNull(12_000L) {
+                                        player.status.first {
+                                            it.state.readyToLoad || it.state is PlaybackState.Error
+                                        }.state
+                                    }
                                     if (activeMode != ActiveMode.STREAM) return@launch
+                                    if (readyState == null) {
+                                        resetStreamPlayer()
+                                        finishLoad("스트리밍 엔진 초기화 시간 초과")
+                                        return@launch
+                                    }
+                                    if (readyState is PlaybackState.Error) {
+                                        val msg = readyState.error.message
+                                        resetStreamPlayer()
+                                        finishLoad(msg)
+                                        return@launch
+                                    }
+                                    player.stop()
+                                    streamLoadIssued = true
                                     player.load(
                                         source = PlayableItem.YtMedia(videoId = videoId),
                                         startPositionMs = startMs,
-                                        playWhenReady = false,
+                                        playWhenReady = true,
                                         config = PlaybackConfig(audioOnly = true),
                                     )
+                                    val loadTimeout = withTimeoutOrNull(12_000L) {
+                                        player.status.first { status ->
+                                            val st = status.state
+                                            (st is PlaybackState.Prepared && !st.buffering) ||
+                                                st is PlaybackState.Error
+                                        }.state
+                                    }
+                                    if (activeMode != ActiveMode.STREAM) return@launch
+                                    if (loadTimeout == null) {
+                                        resetStreamPlayer()
+                                        finishLoad("스트리밍 로드 시간 초과")
+                                    } else if (loadTimeout is PlaybackState.Error) {
+                                        val msg = loadTimeout.error.message
+                                        if (loadTimeout.error.needReset) resetStreamPlayer()
+                                        finishLoad(msg)
+                                    } else {
+                                        finishLoad()
+                                    }
                                 } catch (t: Throwable) {
+                                    Log.w("ReplicaMusicStream", "loadStream failed for $videoId", t)
                                     if (activeMode == ActiveMode.STREAM) {
                                         finishLoad(t.message ?: "스트리밍 로드 실패")
                                     }
@@ -160,6 +207,7 @@ class YMusicPlayerBridge(
                         "stop" -> {
                             streamLoadJob?.cancel()
                             streamLoadJob = null
+                            streamLoadIssued = false
                             finishLoad()
                             ymusicPlayer?.stop()
                             exoPlayer?.stop()
@@ -183,17 +231,42 @@ class YMusicPlayerBridge(
         if (error == null) result.success(null) else result.error("player_error", error, null)
     }
 
+    private fun resetStreamPlayer() {
+        streamStatusJob?.cancel()
+        streamStatusJob = null
+        streamProgressJob?.cancel()
+        streamProgressJob = null
+        streamPlayer?.release()
+        streamPlayer = null
+        streamLoadIssued = false
+    }
+
     private fun ensureStreamPlayer(): MsePlayer? {
-        streamPlayer?.let { return it }
+        val existing = streamPlayer
+        if (existing != null) {
+            val st = existing.status.value.state
+            if (st is PlaybackState.Error && st.error.needReset) {
+                resetStreamPlayer()
+            } else {
+                return existing
+            }
+        }
         val factory = streamPlayerFactory ?: return null
-        val created = runCatching { factory().also { it.init() } }.getOrNull() ?: return null
+        val created = runCatching { factory().also { it.init() } }
+            .onFailure { Log.w("ReplicaMusicStream", "stream player init failed", it) }
+            .getOrNull() ?: return null
         streamPlayer = created
-        scope.launch {
+        streamStatusJob = scope.launch {
             created.status.collect { status ->
                 if (activeMode != ActiveMode.STREAM) return@collect
                 val state = status.state
-                if (state is PlaybackState.Prepared && !state.buffering) finishLoad()
-                if (state is PlaybackState.Error) finishLoad(state.error.message ?: "재생 오류")
+                if (streamLoadIssued && state is PlaybackState.Prepared && !state.buffering) {
+                    finishLoad()
+                }
+                if (state is PlaybackState.Error) {
+                    Log.w("ReplicaMusicStream", "stream error ${state.error.code}: ${state.error.message}", state.error.cause)
+                    finishLoad(state.error.message)
+                }
                 val isPlaying = state.isPlaying() && !state.isEnded()
                 if (lastPlaying != isPlaying) {
                     lastPlaying = isPlaying
@@ -209,7 +282,7 @@ class YMusicPlayerBridge(
                 lastState = state
             }
         }
-        scope.launch {
+        streamProgressJob = scope.launch {
             created.progress.collect { prog ->
                 if (activeMode != ActiveMode.STREAM) return@collect
                 channel?.invokeMethod("position", prog.positionMs)
@@ -328,8 +401,7 @@ class YMusicPlayerBridge(
             ymusicPlayer = null
             exoPlayer?.release()
             exoPlayer = null
-            streamPlayer?.release()
-            streamPlayer = null
+            resetStreamPlayer()
         }
         scope.cancel()
     }
