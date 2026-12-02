@@ -15,25 +15,37 @@ import io.flutter.plugin.common.MethodChannel
 import io.ymusic.player.LocalPlayer
 import io.ymusic.player.LocalPlayerContext
 import io.ymusic.player.PlayableItem
+import io.ymusic.player.PlaybackConfig
 import io.ymusic.player.PlaybackState
 import io.ymusic.player.createLocalPlayer
 import io.ymusic.player.isEnded
 import io.ymusic.player.isPlaying
+import io.ymusic.player.mse.MsePlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
-class YMusicPlayerBridge(private val context: Context) {
+class YMusicPlayerBridge(
+    private val context: Context,
+    private val streamPlayerFactory: (() -> MsePlayer)? = null,
+) {
+    private enum class ActiveMode { LOCAL, STREAM }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var channel: MethodChannel? = null
     private var ymusicPlayer: LocalPlayer? = null
     private var exoPlayer: ExoPlayer? = null
+    private var streamPlayer: MsePlayer? = null
+    private var streamLoadJob: Job? = null
+    private var activeMode = ActiveMode.LOCAL
     private var lastPlaying: Boolean? = null
     private var lastState: PlaybackState? = null
     private var lastDurationMs: Long = -1L
@@ -47,16 +59,21 @@ class YMusicPlayerBridge(private val context: Context) {
                 try {
                     when (call.method) {
                         "init" -> {
-                            ensurePlayer()
+                            ensureLocalPlayer()
                             result.success(true)
                         }
                         "loadFile" -> {
                             val path = call.argument<String>("path").orEmpty()
                             val startMs = (call.argument<Number>("initialPositionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
-                            ensurePlayer()
+                            streamLoadJob?.cancel()
+                            streamLoadJob = null
+                            streamPlayer?.stop()
+                            activeMode = ActiveMode.LOCAL
+                            ensureLocalPlayer()
                             finishLoad()
                             pendingLoad = result
                             lastDurationMs = -1L
+                            lastState = null
                             val ym = ymusicPlayer
                             if (ym != null) {
                                 ym.load(
@@ -75,23 +92,79 @@ class YMusicPlayerBridge(private val context: Context) {
                                 exo.prepare()
                             }
                         }
+                        "loadStream" -> {
+                            val videoId = call.argument<String>("videoId").orEmpty()
+                            val startMs = (call.argument<Number>("initialPositionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+                            val player = ensureStreamPlayer()
+                            if (player == null || videoId.isBlank()) {
+                                result.error("stream_unavailable", "스트리밍 플레이어를 사용할 수 없습니다.", null)
+                                return@post
+                            }
+                            streamLoadJob?.cancel()
+                            ymusicPlayer?.stop()
+                            exoPlayer?.stop()
+                            activeMode = ActiveMode.STREAM
+                            finishLoad()
+                            pendingLoad = result
+                            lastDurationMs = -1L
+                            lastState = null
+                            streamLoadJob = scope.launch {
+                                try {
+                                    player.status.first { it.state.readyToLoad }
+                                    if (activeMode != ActiveMode.STREAM) return@launch
+                                    player.load(
+                                        source = PlayableItem.YtMedia(videoId = videoId),
+                                        startPositionMs = startMs,
+                                        playWhenReady = false,
+                                        config = PlaybackConfig(audioOnly = true),
+                                    )
+                                } catch (t: Throwable) {
+                                    if (activeMode == ActiveMode.STREAM) {
+                                        finishLoad(t.message ?: "스트리밍 로드 실패")
+                                    }
+                                }
+                            }
+                        }
                         "play" -> {
-                            ensurePlayer()
-                            ymusicPlayer?.play() ?: exoPlayer?.play()
+                            when (activeMode) {
+                                ActiveMode.LOCAL -> {
+                                    ensureLocalPlayer()
+                                    ymusicPlayer?.play() ?: exoPlayer?.play()
+                                }
+                                ActiveMode.STREAM -> streamPlayer?.play()
+                            }
                             result.success(true)
                         }
                         "pause" -> {
-                            ymusicPlayer?.pause() ?: exoPlayer?.pause()
+                            when (activeMode) {
+                                ActiveMode.LOCAL -> ymusicPlayer?.pause() ?: exoPlayer?.pause()
+                                ActiveMode.STREAM -> streamPlayer?.pause()
+                            }
                             result.success(true)
                         }
                         "seek" -> {
                             val posMs = (call.argument<Number>("positionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
-                            ymusicPlayer?.seekTo(posMs) ?: exoPlayer?.seekTo(posMs)
+                            when (activeMode) {
+                                ActiveMode.LOCAL -> ymusicPlayer?.seekTo(posMs) ?: exoPlayer?.seekTo(posMs)
+                                ActiveMode.STREAM -> {
+                                    val sp = streamPlayer
+                                    if (sp != null) {
+                                        val progress = sp.progress.value
+                                        val target = if (progress.durationMs > 0L) posMs.coerceAtMost(progress.durationMs) else posMs
+                                        sp.seekTo(progress.mediaSeekMs(target))
+                                    }
+                                }
+                            }
                             result.success(true)
                         }
                         "stop" -> {
+                            streamLoadJob?.cancel()
+                            streamLoadJob = null
                             finishLoad()
-                            ymusicPlayer?.stop() ?: exoPlayer?.stop()
+                            ymusicPlayer?.stop()
+                            exoPlayer?.stop()
+                            streamPlayer?.stop()
+                            lastState = null
                             result.success(true)
                         }
                         else -> result.notImplemented()
@@ -110,7 +183,46 @@ class YMusicPlayerBridge(private val context: Context) {
         if (error == null) result.success(null) else result.error("player_error", error, null)
     }
 
-    private fun ensurePlayer() {
+    private fun ensureStreamPlayer(): MsePlayer? {
+        streamPlayer?.let { return it }
+        val factory = streamPlayerFactory ?: return null
+        val created = runCatching { factory().also { it.init() } }.getOrNull() ?: return null
+        streamPlayer = created
+        scope.launch {
+            created.status.collect { status ->
+                if (activeMode != ActiveMode.STREAM) return@collect
+                val state = status.state
+                if (state is PlaybackState.Prepared && !state.buffering) finishLoad()
+                if (state is PlaybackState.Error) finishLoad(state.error.message ?: "재생 오류")
+                val isPlaying = state.isPlaying() && !state.isEnded()
+                if (lastPlaying != isPlaying) {
+                    lastPlaying = isPlaying
+                    channel?.invokeMethod("playing", isPlaying)
+                }
+                if (state.isEnded() && lastState?.isEnded() != true) {
+                    channel?.invokeMethod("completed", null)
+                }
+                val err = state as? PlaybackState.Error
+                if (err != null && lastState !is PlaybackState.Error) {
+                    channel?.invokeMethod("error", err.error.message)
+                }
+                lastState = state
+            }
+        }
+        scope.launch {
+            created.progress.collect { prog ->
+                if (activeMode != ActiveMode.STREAM) return@collect
+                channel?.invokeMethod("position", prog.positionMs)
+                if (prog.durationMs > 0L && prog.durationMs != lastDurationMs) {
+                    lastDurationMs = prog.durationMs
+                    channel?.invokeMethod("duration", prog.durationMs)
+                }
+            }
+        }
+        return created
+    }
+
+    private fun ensureLocalPlayer() {
         if (ymusicPlayer != null || exoPlayer != null) return
         val ym = runCatching {
             createLocalPlayer(LocalPlayerContext(context.applicationContext)).also { it.init() }
@@ -119,6 +231,7 @@ class YMusicPlayerBridge(private val context: Context) {
             ymusicPlayer = ym
             scope.launch {
                 ym.status.collect { status ->
+                    if (activeMode != ActiveMode.LOCAL) return@collect
                     val state = status.state
                     if (state is PlaybackState.Prepared && !state.buffering) finishLoad()
                     if (state is PlaybackState.Error) finishLoad(state.error.message ?: "재생 오류")
@@ -139,6 +252,7 @@ class YMusicPlayerBridge(private val context: Context) {
             }
             scope.launch {
                 ym.progress.collect { prog ->
+                    if (activeMode != ActiveMode.LOCAL) return@collect
                     channel?.invokeMethod("position", prog.positionMs)
                     if (prog.durationMs > 0L && prog.durationMs != lastDurationMs) {
                         lastDurationMs = prog.durationMs
@@ -160,6 +274,7 @@ class YMusicPlayerBridge(private val context: Context) {
             .build()
         exo.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (activeMode != ActiveMode.LOCAL) return
                 if (lastPlaying != isPlaying) {
                     lastPlaying = isPlaying
                     channel?.invokeMethod("playing", isPlaying)
@@ -167,6 +282,7 @@ class YMusicPlayerBridge(private val context: Context) {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (activeMode != ActiveMode.LOCAL) return
                 if (playbackState == Player.STATE_READY) {
                     finishLoad()
                     val dur = exo.duration
@@ -180,6 +296,7 @@ class YMusicPlayerBridge(private val context: Context) {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (activeMode != ActiveMode.LOCAL) return
                 finishLoad(error.message ?: "재생 오류")
                 channel?.invokeMethod("error", error.message ?: "재생 오류")
             }
@@ -187,7 +304,7 @@ class YMusicPlayerBridge(private val context: Context) {
         exoPlayer = exo
         scope.launch {
             while (isActive) {
-                if (exo.isPlaying) {
+                if (activeMode == ActiveMode.LOCAL && exo.isPlaying) {
                     channel?.invokeMethod("position", exo.currentPosition.coerceAtLeast(0L))
                     val dur = exo.duration
                     if (dur > 0L && dur != lastDurationMs) {
@@ -204,11 +321,15 @@ class YMusicPlayerBridge(private val context: Context) {
         channel?.setMethodCallHandler(null)
         channel = null
         mainHandler.post {
+            streamLoadJob?.cancel()
+            streamLoadJob = null
             finishLoad()
             ymusicPlayer?.release()
             ymusicPlayer = null
             exoPlayer?.release()
             exoPlayer = null
+            streamPlayer?.release()
+            streamPlayer = null
         }
         scope.cancel()
     }

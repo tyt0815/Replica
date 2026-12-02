@@ -19,8 +19,10 @@ abstract class AudioEngineBackend {
   Stream<void> get completedStream;
   Stream<Object> get errorStream;
 
+  bool get supportsStreaming;
   Future<void> initialize();
   Future<Duration?> loadFile(String path, {Duration? initialPosition});
+  Future<Duration?> loadStream(String videoId, {Duration? initialPosition});
   Future<void> play();
   Future<void> pause();
   Future<void> seek(Duration position);
@@ -141,10 +143,26 @@ class YMusicPlayerBackend implements AudioEngineBackend {
   }
 
   @override
+  bool get supportsStreaming => true;
+
+  @override
   Future<Duration?> loadFile(String path, {Duration? initialPosition}) async {
     await initialize();
     await _channel.invokeMethod<void>('loadFile', {
       'path': path,
+      'initialPositionMs': initialPosition?.inMilliseconds ?? 0,
+    });
+    return null;
+  }
+
+  @override
+  Future<Duration?> loadStream(
+    String videoId, {
+    Duration? initialPosition,
+  }) async {
+    await initialize();
+    await _channel.invokeMethod<void>('loadStream', {
+      'videoId': videoId,
       'initialPositionMs': initialPosition?.inMilliseconds ?? 0,
     });
     return null;
@@ -217,10 +235,24 @@ class NoopAudioEngineBackend implements AudioEngineBackend {
   Stream<Object> get errorStream => _error.stream;
 
   @override
+  bool get supportsStreaming => false;
+
+  @override
   Future<void> initialize() async {}
 
   @override
   Future<Duration?> loadFile(String path, {Duration? initialPosition}) async {
+    if (initialPosition != null) {
+      _position.add(initialPosition);
+    }
+    return const Duration(minutes: 3);
+  }
+
+  @override
+  Future<Duration?> loadStream(
+    String videoId, {
+    Duration? initialPosition,
+  }) async {
     if (initialPosition != null) {
       _position.add(initialPosition);
     }
@@ -595,6 +627,45 @@ class ReplicaPlaybackController {
       await _engine.stop();
       if (seq != _requestSeq) return;
       String? filePath = cachedLocal;
+      if (filePath == null &&
+          _engine.supportsStreaming &&
+          RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(track.id)) {
+        try {
+          final loadedDuration = await _engine.loadStream(
+            track.id,
+            initialPosition: initialPositionMs > 0
+                ? Duration(milliseconds: initialPositionMs)
+                : null,
+          );
+          if (seq != _requestSeq) {
+            return;
+          }
+          _durationMs = loadedDuration?.inMilliseconds ?? _durationMs;
+          _positionMs = initialPositionMs;
+          _isLoading = false;
+          _hasLoadedCurrentTrack = true;
+          await _engine.play();
+          if (seq != _requestSeq) {
+            return;
+          }
+          _isPlaying = true;
+          _emitState();
+          onTrackPlayed?.call(track);
+          _persistNow();
+          _scheduleNextTrackPrefetch();
+          unawaited(_downloadInBackgroundAfterStream(track, seq));
+          return;
+        } catch (streamErr) {
+          if (seq != _requestSeq) {
+            return;
+          }
+          onError?.call(
+            'AudioStreamFallback',
+            '오디오 스트리밍 실패로 다운로드 후 재생으로 전환합니다: ${track.title} ($streamErr)',
+            null,
+          );
+        }
+      }
       if (filePath == null) {
         _loadingTrackId = track.id;
         try {
@@ -707,6 +778,35 @@ class ReplicaPlaybackController {
         '재생 준비 실패: ${e.toString().replaceFirst('Exception: ', '')}',
       );
     }
+  }
+
+  Future<void> _downloadInBackgroundAfterStream(
+    TrackItem track,
+    int seq,
+  ) async {
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    if (seq != _requestSeq) return;
+    _loadingTrackId = track.id;
+    String? filePath;
+    try {
+      filePath = await downloadManager.ensureLocalFile(track);
+    } catch (_) {
+      return;
+    } finally {
+      if (_loadingTrackId == track.id) {
+        _loadingTrackId = null;
+      }
+    }
+    if (filePath == null || filePath.isEmpty) return;
+    final updated = track.copyWith(filePath: filePath, isDownloaded: true);
+    if (_activeTrack?.id == updated.id) {
+      _activeTrack = updated;
+    }
+    _queue = _queue
+        .map((t) => t.id == updated.id ? updated : t)
+        .toList(growable: false);
+    onTrackUpdated?.call(updated);
+    _emitState();
   }
 
   int? _findNextDownloadedIndex({required int fromIndex}) {

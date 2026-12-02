@@ -35,8 +35,16 @@ import io.ymusic.dynamicengine.yt.ytRefreshSession
 import io.ymusic.mse.MseDecoderCaps
 import io.ymusic.mse.MseVideoSurface
 import io.ymusic.player.mse.MsePlayer
+import io.ymusic.ytmedia.cache.DiskMediaBlobCache
+import io.ymusic.ytmedia.cache.MediaCache
+import io.ymusic.ytmedia.cache.SqlDelightBlobIndex
+import io.ymusic.ytmedia.cache.SqlDelightSegmentIndex
+import io.ymusic.ytmedia.cache.androidSegmentDatabaseDriver
+import io.ymusic.ytmedia.proxy.LocalMediaProxy
 import kmphttp.KmpHttpClient
 import kmphttp.create
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -108,6 +116,27 @@ class MainActivity : AudioServiceActivity() {
         backendScope.launch {
             runCatching { engineManager.start() }
         }
+        val mediaCache = runCatching {
+            val driver = androidSegmentDatabaseDriver(applicationContext)
+            val blobDir = File(applicationContext.cacheDir, "media_blobs").apply { mkdirs() }
+            val blobs = DiskMediaBlobCache(
+                root = blobDir.absolutePath.toPath(),
+                fileSystem = FileSystem.SYSTEM,
+                index = SqlDelightBlobIndex(driver, System::currentTimeMillis),
+                budgetBytes = 128L * 1024 * 1024,
+            )
+            val index = SqlDelightSegmentIndex(driver, System::currentTimeMillis)
+            MediaCache(blobs = blobs, index = index)
+        }.onFailure {
+            android.util.Log.w("ReplicaMediaCache", "media_cache_init_failed", it)
+        }.getOrNull()
+        val mediaProxy = mediaCache?.let { cache ->
+            LocalMediaProxy(
+                cache = cache,
+                client = httpClient,
+                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            )
+        }
         backend = ReplicaBackend(
             httpClient = httpClient,
             cookieProvider = { cookieJar.youtubeCookieHeader() },
@@ -125,6 +154,7 @@ class MainActivity : AudioServiceActivity() {
                 )
             },
             cacheDirectory = applicationContext.cacheDir,
+            mediaCache = mediaCache,
             ffmpegBinaryPath = File(applicationInfo.nativeLibraryDir, "libffmpeg.so")
                 .takeIf { it.isFile }?.absolutePath,
             coreVersion = BuildConfig.VERSION_NAME,
@@ -143,6 +173,7 @@ class MainActivity : AudioServiceActivity() {
                 cookieJar = cookieJar,
                 videoSurface = MseVideoSurface(),
                 main = engineManager,
+                mediaProxy = mediaProxy,
             )
         }
         videoPlayers = players
@@ -211,7 +242,20 @@ class MainActivity : AudioServiceActivity() {
             }
         }
 
-        playerBridge = YMusicPlayerBridge(applicationContext).also { it.attach(messenger) }
+        playerBridge = YMusicPlayerBridge(
+            context = applicationContext,
+            streamPlayerFactory = {
+                MsePlayer.create(
+                    client = httpClient,
+                    appVersion = BuildConfig.VERSION_CODE,
+                    cacheStore = cacheStore,
+                    cookieJar = cookieJar,
+                    videoSurface = MseVideoSurface(),
+                    main = engineManager,
+                    mediaProxy = mediaProxy,
+                )
+            },
+        ).also { it.attach(messenger) }
         updatePlugin = AppUpdatePlugin(applicationContext).also { it.attach(messenger) }
         ensureNotificationPermission()
 

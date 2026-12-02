@@ -105,12 +105,29 @@ class _FakeAudioEngine implements AudioEngineBackend {
   @override
   Stream<Object> get errorStream => _error.stream;
 
+  final List<String> loadedStreams = [];
+  bool enableStreaming = false;
+
+  @override
+  bool get supportsStreaming => enableStreaming;
+
   @override
   Future<void> initialize() async {}
 
   @override
   Future<Duration?> loadFile(String path, {Duration? initialPosition}) async {
     loadedPaths.add(path);
+    _duration.add(const Duration(seconds: 200));
+    _position.add(initialPosition ?? Duration.zero);
+    return const Duration(seconds: 200);
+  }
+
+  @override
+  Future<Duration?> loadStream(
+    String videoId, {
+    Duration? initialPosition,
+  }) async {
+    loadedStreams.add(videoId);
     _duration.add(const Duration(seconds: 200));
     _position.add(initialPosition ?? Duration.zero);
     return const Duration(seconds: 200);

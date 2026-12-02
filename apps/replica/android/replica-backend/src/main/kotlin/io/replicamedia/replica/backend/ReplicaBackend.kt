@@ -31,6 +31,7 @@ import io.ymusic.dynamicengine.yt.ytAccountInfo
 import io.ymusic.dynamicengine.yt.ytLocaleOptions
 import io.ymusic.ytmedia.YOUTUBE_USER_AGENT
 import io.ymusic.ytmedia.sabr.AdaptiveFormat
+import io.ymusic.ytmedia.cache.MediaCache
 import io.ymusic.ytmedia.sabr.DownloadFile
 import io.ymusic.ytmedia.sabr.SabrProgress
 import io.ymusic.ytmedia.sabr.SabrSession
@@ -73,6 +74,7 @@ class ReplicaBackend(
     private val playerEngineFactory: () -> DynamicEnginePlayer,
     private val ffmpegBinaryPath: String? = null,
     private val cacheDirectory: File? = null,
+    private val mediaCache: MediaCache? = null,
     val coreVersion: String = "0.6.1",
 ) {
     private val ffmpeg: Ffmpeg? = ffmpegBinaryPath?.takeIf { it.isNotBlank() }?.let(::Ffmpeg)
@@ -1012,6 +1014,8 @@ class ReplicaBackend(
                     progress = SabrProgress { audioDone, audioLen, _, _ ->
                         trackProgress[videoId] = audioDone to audioLen
                     },
+                    mediaCache = mediaCache,
+                    cacheReadOnly = true,
                 )
             } finally {
                 downloadFile.close()
