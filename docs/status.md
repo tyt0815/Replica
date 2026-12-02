@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.22.6 배포 결과
+
+- [v0.22.6](https://github.com/tyt0815/Replica/releases/tag/v0.22.6)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `55d09feec36c15f734067fd479249f27a9d41efa`, 앱 버전은 `0.22.6+62`다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.22.6.md` 종료 코드 0으로 포맷·정적 분석·Flutter 테스트 96개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.22.6-release.apk`(27,750,871바이트)와 `Replica-0.22.6-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `84445944f39a3bafe9cb23dc393172ccaf9601ae4a7d2d827c338542b0e44864`로 일치했다.
+- 미검증 항목: Fold8 실기기의 하드웨어 GPU 기준 커버·내부 화면 세로·가로, 접기·펼치기, 외부 PiP·전체화면 전환 및 앱 내 업데이트 설치는 미검증이다.
+
 ## Android 0.22.6 영상 재생 렉 최적화 (루트 리빌드·네이티브 틱·순수 Texture 전환)
 
 - 버전은 `0.22.6+62`이다. GitHub Release 게시는 미진행이다.
