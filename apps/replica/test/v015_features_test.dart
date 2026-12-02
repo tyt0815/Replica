@@ -79,11 +79,16 @@ class _ChannelTestCore extends ReplicaMusicCoreBridge {
                   },
               {
                 'kind': 'video',
-                'video_id': 'abc12345678',
-                'title': isVideos ? '최신 업로드 영상' : '홈 추천 영상',
+                'video_id': isShorts ? 'short123456' : 'abc12345678',
+                'title': isShorts
+                    ? '쇼츠 테스트 제목'
+                    : isVideos
+                    ? '최신 업로드 영상'
+                    : '홈 추천 영상',
                 'artist': '박종윤(축구)',
-                'duration': '16:10',
-                'line2': '36만 · 2일 전',
+                'duration': isShorts ? '' : '16:10',
+                'line1': isShorts ? '조회수 59만회' : null,
+                'line2': isShorts ? null : '36만 · 2일 전',
               },
             ],
           },
@@ -238,7 +243,9 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('channel-tab-2')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(VideoFeedCard).hitTestable().first);
+      await tester.tap(
+        find.byKey(const ValueKey('channel-short-tile-short123456')),
+      );
       expect(selectedVideos, 1);
     },
   );
@@ -318,7 +325,11 @@ void main() {
           await tester.tap(find.byKey(const ValueKey('channel-tab-2')));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '$brightness $size');
-          expect(find.byType(VideoFeedCard), findsOneWidget);
+          expect(find.byKey(const Key('channel-shorts-grid')), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('channel-short-tile-short123456')),
+            findsOneWidget,
+          );
           await tester.drag(
             find.byKey(const Key('channel-tab-pages')),
             const Offset(0, -240),
@@ -391,6 +402,59 @@ void main() {
       await tester.pumpAndSettle();
       await refresh;
       expect(find.text('새 채널 영상'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Channel Shorts tab renders 3-column vertical grid with view counts and menu',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final core = _ChannelTestCore();
+      TrackItem? selectedVideo;
+      TrackItem? menuVideo;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChannelPage(
+            core: core,
+            url: '/channel/UC1234567890',
+            initialTitle: '박종윤(축구)',
+            bottomPadding: 24,
+            onBack: () {},
+            onSelectVideo: (track) => selectedVideo = track,
+            onVideoMenu: (_, track, _) => menuVideo = track,
+            onSelectPlaylist: (_) {},
+            onSelectChannel: (_, _, _) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('channel-tab-2')));
+      await tester.pumpAndSettle();
+
+      final gridFinder = find.byKey(const Key('channel-shorts-grid'));
+      expect(gridFinder, findsOneWidget);
+      final grid = tester.widget<SliverGrid>(gridFinder);
+      final delegate =
+          grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+      expect(delegate.crossAxisCount, 3);
+      expect(find.text('조회수 59만회'), findsOneWidget);
+      expect(find.text('쇼츠 테스트 제목'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey('channel-short-more-short123456')),
+      );
+      await tester.pumpAndSettle();
+      expect(menuVideo?.id, 'short123456');
+
+      await tester.tap(
+        find.byKey(const ValueKey('channel-short-tile-short123456')),
+      );
+      await tester.pumpAndSettle();
+      expect(selectedVideo?.id, 'short123456');
     },
   );
 }

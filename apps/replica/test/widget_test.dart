@@ -2175,6 +2175,7 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('track-more-track-3')));
     await tester.tap(find.byKey(const Key('track-more-track-3')));
     await tester.pumpAndSettle();
+    expect(find.text('영상 재생'), findsOneWidget);
     expect(find.text('다음에 재생'), findsOneWidget);
     expect(find.text('현재 음악 재생목록에 추가'), findsOneWidget);
     await tester.tap(find.text('다음에 재생'));
@@ -2699,6 +2700,8 @@ void main() {
       expect(find.text('Undownloaded Song'), findsOneWidget);
       await tester.tap(find.byKey(const Key('track-more-new-track-1')));
       await tester.pumpAndSettle();
+      expect(find.text('음악 재생'), findsOneWidget);
+      expect(find.text('영상 재생'), findsNothing);
       await tester.tap(find.text('다음에 재생'));
       await tester.pumpAndSettle();
       unawaited(handler.skipToNext());

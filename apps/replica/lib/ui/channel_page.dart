@@ -76,6 +76,7 @@ class ChannelPage extends StatefulWidget {
     required this.bottomPadding,
     required this.onBack,
     required this.onSelectVideo,
+    this.onVideoMenu,
     required this.onSelectPlaylist,
     required this.onSelectChannel,
     this.onOpenUrl,
@@ -90,6 +91,12 @@ class ChannelPage extends StatefulWidget {
   final double bottomPadding;
   final VoidCallback onBack;
   final ValueChanged<TrackItem> onSelectVideo;
+  final void Function(
+    BuildContext anchorContext,
+    TrackItem track,
+    List<TrackItem> queue,
+  )?
+  onVideoMenu;
   final ValueChanged<AccountPlaylist> onSelectPlaylist;
   final void Function(String url, String title, String? avatar) onSelectChannel;
   final ValueChanged<String>? onOpenUrl;
@@ -679,63 +686,99 @@ class _ChannelPageState extends State<ChannelPage> {
                       ),
                     ),
                   ),
-                SliverList(
-                  delegate: SliverChildBuilderDelegate((context, index) {
-                    final item = section.items[index];
-                    final kind = item['kind'] as String? ?? 'video';
-                    if (kind == 'playlist') {
-                      final playlist = AccountPlaylist(
-                        id: '${item['id'] ?? ''}',
-                        title: '${item['title'] ?? ''}',
-                        url: '${item['url'] ?? ''}',
-                        subtitle: '${item['subtitle'] ?? ''}',
-                        thumbnail: '${item['thumbnail'] ?? ''}',
-                        itemCount: '${item['item_count'] ?? ''}',
-                      );
+                if (Uri.tryParse(url)?.pathSegments.lastOrNull == 'shorts')
+                  _buildShortsGridSliver(context, section)
+                else
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate((context, index) {
+                      final item = section.items[index];
+                      final kind = item['kind'] as String? ?? 'video';
+                      if (kind == 'playlist') {
+                        final playlist = AccountPlaylist(
+                          id: '${item['id'] ?? ''}',
+                          title: '${item['title'] ?? ''}',
+                          url: '${item['url'] ?? ''}',
+                          subtitle: '${item['subtitle'] ?? ''}',
+                          thumbnail: '${item['thumbnail'] ?? ''}',
+                          itemCount: '${item['item_count'] ?? ''}',
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          child: AccountPlaylistCard(
+                            playlist: playlist,
+                            title: playlist.title,
+                            radius: VideoAppearance.radiusOf(context),
+                            trailing: const SizedBox.shrink(),
+                            onTap: () => widget.onSelectPlaylist(playlist),
+                          ),
+                        );
+                      }
+                      if (kind == 'channel') {
+                        final chUrl = '${item['url'] ?? ''}';
+                        final chTitle = '${item['title'] ?? ''}';
+                        final chAvatar = '${item['avatar'] ?? ''}';
+                        return ListTile(
+                          leading: VideoChannelAvatar(url: chAvatar, size: 42),
+                          title: Text(chTitle),
+                          subtitle:
+                              (item['subtitle'] as String?)?.isNotEmpty == true
+                              ? Text(item['subtitle'] as String)
+                              : null,
+                          onTap: chUrl.startsWith('/channel/')
+                              ? () => widget.onSelectChannel(
+                                  chUrl,
+                                  chTitle,
+                                  chAvatar,
+                                )
+                              : null,
+                        );
+                      }
+                      final track = TrackItem.fromCoreJson(item);
+                      final sectionTracks = section.items
+                          .where(
+                            (entry) =>
+                                (entry['kind'] as String? ?? 'video') ==
+                                'video',
+                          )
+                          .map(TrackItem.fromCoreJson)
+                          .toList(growable: false);
                       return Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                        child: AccountPlaylistCard(
-                          playlist: playlist,
-                          title: playlist.title,
-                          radius: VideoAppearance.radiusOf(context),
-                          trailing: const SizedBox.shrink(),
-                          onTap: () => widget.onSelectPlaylist(playlist),
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: VideoFeedCard(
+                          track: track,
+                          channelAvatar: track.channelAvatar ?? _avatar,
+                          line1: track.videoLine1,
+                          line2: track.videoLine2,
+                          onTap: () => widget.onSelectVideo(track),
+                          trailing: widget.onVideoMenu == null
+                              ? null
+                              : Builder(
+                                  builder: (anchorContext) => Tooltip(
+                                    message: '더보기',
+                                    child: InkWell(
+                                      key: Key('track-more-${track.id}'),
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => widget.onVideoMenu!(
+                                        anchorContext,
+                                        track,
+                                        sectionTracks,
+                                      ),
+                                      child: SizedBox(
+                                        width: 36,
+                                        height: 36,
+                                        child: Icon(
+                                          Icons.more_vert,
+                                          size: 22,
+                                          color: theme.colorScheme.onSurface,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                         ),
                       );
-                    }
-                    if (kind == 'channel') {
-                      final chUrl = '${item['url'] ?? ''}';
-                      final chTitle = '${item['title'] ?? ''}';
-                      final chAvatar = '${item['avatar'] ?? ''}';
-                      return ListTile(
-                        leading: VideoChannelAvatar(url: chAvatar, size: 42),
-                        title: Text(chTitle),
-                        subtitle:
-                            (item['subtitle'] as String?)?.isNotEmpty == true
-                            ? Text(item['subtitle'] as String)
-                            : null,
-                        onTap: chUrl.startsWith('/channel/')
-                            ? () => widget.onSelectChannel(
-                                chUrl,
-                                chTitle,
-                                chAvatar,
-                              )
-                            : null,
-                      );
-                    }
-                    final track = TrackItem.fromCoreJson(item);
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: VideoFeedCard(
-                        track: track,
-                        channelAvatar: track.channelAvatar ?? _avatar,
-                        line1: track.videoLine1,
-                        line2: track.videoLine2,
-                        onTap: () => widget.onSelectVideo(track),
-                      ),
-                    );
-                  }, childCount: section.items.length),
-                ),
+                    }, childCount: section.items.length),
+                  ),
               ],
             if (loadingMore)
               const SliverToBoxAdapter(
@@ -748,6 +791,133 @@ class _ChannelPageState extends State<ChannelPage> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildShortsGridSliver(BuildContext context, _ChannelSection section) {
+    final width = MediaQuery.sizeOf(context).width;
+    final crossAxisCount = width >= 720
+        ? 5
+        : width >= 520
+        ? 4
+        : 3;
+    final tracks = section.items
+        .where((item) => (item['kind'] as String? ?? 'video') == 'video')
+        .map(TrackItem.fromCoreJson)
+        .toList(growable: false);
+    return SliverGrid(
+      key: const Key('channel-shorts-grid'),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        crossAxisSpacing: 2,
+        mainAxisSpacing: 2,
+        childAspectRatio: 9 / 16,
+      ),
+      delegate: SliverChildBuilderDelegate((context, index) {
+        final track = tracks[index];
+        final viewsText =
+            (track.videoLine1?.trim().isNotEmpty == true
+                    ? track.videoLine1!
+                    : track.videoLine2 ?? '')
+                .trim();
+        return Material(
+          key: ValueKey('channel-short-tile-${track.id}'),
+          color: Colors.black,
+          child: InkWell(
+            onTap: () => widget.onSelectVideo(track),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (track.thumbnail.isNotEmpty)
+                  Image.network(
+                    track.thumbnail,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) =>
+                        ColoredBox(color: track.coverColor),
+                  )
+                else
+                  ColoredBox(color: track.coverColor),
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 44,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0x88000000), Color(0x00000000)],
+                      ),
+                    ),
+                  ),
+                ),
+                const Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: 52,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [Color(0xB8000000), Color(0x00000000)],
+                      ),
+                    ),
+                  ),
+                ),
+                if (widget.onVideoMenu != null)
+                  Positioned(
+                    top: 2,
+                    right: 2,
+                    child: Builder(
+                      builder: (anchorContext) => Tooltip(
+                        message: '더보기',
+                        child: InkWell(
+                          key: ValueKey('channel-short-more-${track.id}'),
+                          customBorder: const CircleBorder(),
+                          onTap: () =>
+                              widget.onVideoMenu!(anchorContext, track, tracks),
+                          child: const Padding(
+                            padding: EdgeInsets.all(6),
+                            child: Icon(
+                              Icons.more_horiz_rounded,
+                              size: 18,
+                              color: Colors.white,
+                              shadows: [
+                                Shadow(color: Color(0x80000000), blurRadius: 4),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (viewsText.isNotEmpty)
+                  Positioned(
+                    left: 8,
+                    right: 8,
+                    bottom: 8,
+                    child: Text(
+                      viewsText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: ReplicaFontSize.meta,
+                        fontWeight: FontWeight.w600,
+                        shadows: [
+                          Shadow(color: Color(0x99000000), blurRadius: 4),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      }, childCount: tracks.length),
     );
   }
 

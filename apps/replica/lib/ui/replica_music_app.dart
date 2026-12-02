@@ -2362,6 +2362,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             bottomPadding: _dockBottomPadding(context),
             onBack: () => _popChannel(tabIndex),
             onSelectVideo: _openSearchVideo,
+            onVideoMenu: (anchorContext, track, queue) => unawaited(
+              _openTrackContextMenu(
+                anchorContext,
+                track,
+                queue: queue,
+                fromSearch: true,
+              ),
+            ),
             onSelectPlaylist: (playlist) {
               setState(() => _tabIndex = 0);
               _openAccountPlaylist(playlist);
@@ -3292,6 +3300,43 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
+  Future<void> _openTrackContextMenu(
+    BuildContext anchorContext,
+    TrackItem track, {
+    required List<TrackItem> queue,
+    PlaylistItem? playlist,
+    bool fromSearch = false,
+  }) async {
+    final action = await _showContextMenu(anchorContext, [
+      if (fromSearch)
+        (value: 'play_music', label: '음악 재생', enabled: true)
+      else
+        (
+          value: 'play_video',
+          label: '영상 재생',
+          enabled: _adapters.supportsInlineVideo,
+        ),
+      (value: 'play_next', label: '다음에 재생', enabled: true),
+      (value: 'add_to_queue', label: '현재 음악 재생목록에 추가', enabled: true),
+      (value: 'add_to_playlist', label: '음악 재생목록에 추가', enabled: true),
+      if (playlist != null)
+        (value: 'remove_from_playlist', label: '음악 재생목록에서 삭제', enabled: true),
+      (value: 'delete', label: '로컬 파일 삭제', enabled: track.isDownloaded),
+    ]);
+    if (action != null && mounted) {
+      if (action == 'play_video') {
+        _openSearchVideo(track);
+        return;
+      }
+      await _handleTrackMenuAction(
+        action == 'play_music' ? 'play' : action,
+        track,
+        queue: queue,
+        playlist: playlist,
+      );
+    }
+  }
+
   Widget _buildTrackContextMenuButton(
     BuildContext context,
     TrackItem track, {
@@ -3307,41 +3352,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           child: InkWell(
             key: Key('track-more-${track.id}'),
             customBorder: const CircleBorder(),
-            onTap: () async {
-              final action = await _showContextMenu(anchorContext, [
-                (
-                  value: 'play',
-                  label: fromSearch ? '영상 재생' : '재생',
-                  enabled: true,
-                ),
-                (value: 'play_next', label: '다음에 재생', enabled: true),
-                (value: 'add_to_queue', label: '현재 음악 재생목록에 추가', enabled: true),
-                (value: 'add_to_playlist', label: '음악 재생목록에 추가', enabled: true),
-                if (playlist != null)
-                  (
-                    value: 'remove_from_playlist',
-                    label: '음악 재생목록에서 삭제',
-                    enabled: true,
-                  ),
-                (
-                  value: 'delete',
-                  label: '로컬 파일 삭제',
-                  enabled: track.isDownloaded,
-                ),
-              ]);
-              if (action != null && mounted) {
-                if (fromSearch && action == 'play') {
-                  _openSearchVideo(track);
-                  return;
-                }
-                await _handleTrackMenuAction(
-                  action,
-                  track,
-                  queue: queue,
-                  playlist: playlist,
-                );
-              }
-            },
+            onTap: () => unawaited(
+              _openTrackContextMenu(
+                anchorContext,
+                track,
+                queue: queue,
+                playlist: playlist,
+                fromSearch: fromSearch,
+              ),
+            ),
             child: SizedBox(
               width: 36,
               height: 36,
