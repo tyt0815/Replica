@@ -190,8 +190,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final Set<String> _updatingSubscriptionChannelIds = {};
   bool _showAllSubscriptions = false;
   final Map<int, List<_TabStackEntry>> _channelStacks = {};
-  static const double _splitDividerGap = 15.0;
-  static const double _defaultSplitWorkspaceWidth = 360.0;
+  static const double _splitDividerGap = 8.0;
+  static const double _defaultSplitWorkspaceWidth = 400.0;
   static const double _minSplitPaneWidth = 260.0;
   double _splitWorkspaceWidth = _defaultSplitWorkspaceWidth;
   bool _isResizingSplit = false;
@@ -2737,7 +2737,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (size.width <= size.height || size.width / 2 >= size.height) {
       return false;
     }
-    return size.width - _splitDividerGap >= _defaultSplitWorkspaceWidth * 2;
+    return size.width - _splitDividerGap >= 720.0;
   }
 
   Widget _buildSplitDividerHandle(
@@ -2749,11 +2749,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final isDark = theme.brightness == Brightness.dark;
     final maxWorkspace = (totalWidth - _splitDividerGap - _minSplitPaneWidth)
         .clamp(_minSplitPaneWidth, totalWidth);
-    final pillColor = _isResizingSplit
-        ? replicaAccentColor.withValues(alpha: isDark ? 0.24 : 0.16)
-        : (isDark
-              ? Colors.white.withValues(alpha: 0.10)
-              : Colors.black.withValues(alpha: 0.06));
+    final dotSize = _isResizingSplit ? 3.5 : 3.0;
     final dotColor = _isResizingSplit
         ? replicaAccentColor
         : theme.colorScheme.onSurfaceVariant.withValues(
@@ -2763,13 +2759,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return GestureDetector(
       key: const Key('split-divider-handle'),
       behavior: HitTestBehavior.opaque,
-      onLongPressStart: (details) {
-        unawaited(HapticFeedback.mediumImpact());
+      onHorizontalDragStart: (details) {
+        unawaited(HapticFeedback.selectionClick());
         _splitResizeStartWidth = currentWorkspaceWidth;
         _splitResizeStartGlobalX = details.globalPosition.dx;
         setState(() => _isResizingSplit = true);
       },
-      onLongPressMoveUpdate: (details) {
+      onHorizontalDragUpdate: (details) {
         final dx = details.globalPosition.dx - _splitResizeStartGlobalX;
         final rawNext = _nowPlayingOnRight
             ? _splitResizeStartWidth + dx
@@ -2779,43 +2775,34 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           setState(() => _splitWorkspaceWidth = next);
         }
       },
-      onLongPressEnd: (_) {
+      onHorizontalDragEnd: (_) {
         if (_isResizingSplit) {
           setState(() => _isResizingSplit = false);
         }
         unawaited(_saveAppSettings());
       },
-      onLongPressCancel: () {
+      onHorizontalDragCancel: () {
         if (_isResizingSplit) {
           setState(() => _isResizingSplit = false);
         }
       },
       child: Center(
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
-          width: _isResizingSplit ? 9 : 7,
-          height: _isResizingSplit ? 44 : 34,
-          decoration: BoxDecoration(
-            color: pillColor,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 0; i < 3; i++) ...[
-                if (i > 0) const SizedBox(height: 3.5),
-                Container(
-                  width: 3,
-                  height: 3,
-                  decoration: BoxDecoration(
-                    color: dotColor,
-                    shape: BoxShape.circle,
-                  ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 3; i++) ...[
+              if (i > 0) const SizedBox(height: 3.5),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                width: dotSize,
+                height: dotSize,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
                 ),
-              ],
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );
@@ -5486,8 +5473,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 Positioned(
                                   top: 0,
                                   bottom: 0,
-                                  left: dividerLeft,
-                                  width: splitCenterGap,
+                                  left: dividerLeft - 4,
+                                  width: splitCenterGap + 8,
                                   child: _buildSplitDividerHandle(
                                     context,
                                     totalWidth: constraints.maxWidth,

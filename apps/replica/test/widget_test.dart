@@ -1060,7 +1060,7 @@ void main() {
         );
         expect(media.left > navigation.left, validSettings);
         if (validSettings) {
-          expect(media.left, closeTo(425, 1));
+          expect(media.left, closeTo(418, 1));
         }
         await tester.pump(const Duration(milliseconds: 300));
         expect(
@@ -1272,7 +1272,7 @@ void main() {
       final updateRect = tester.getRect(
         find.byKey(const Key('update-available-dialog')),
       );
-      expect(updateRect.center.dx, 620.0);
+      expect(updateRect.center.dx, 600.0);
     },
   );
 
@@ -1818,13 +1818,8 @@ void main() {
 
       final handle = find.byKey(const Key('split-divider-handle'));
       expect(handle, findsOneWidget);
-      expect(tester.getSize(handle).width, 15);
-      final handleCenter = tester.getCenter(handle);
-      final gesture = await tester.startGesture(handleCenter);
-      await tester.pump(const Duration(milliseconds: 600));
-      await gesture.moveBy(const Offset(-40, 0));
-      await tester.pump();
-      await gesture.up();
+      expect(initialLeftPane.width, closeTo(840 - 8 - 400, 1));
+      await tester.drag(handle, const Offset(-40, 0));
       await tester.pumpAndSettle();
       expect(
         tester.getRect(pane).width,
@@ -1835,7 +1830,7 @@ void main() {
       ) as Map<String, dynamic>;
       expect(
         (savedSettings['split_workspace_width'] as num).toDouble(),
-        closeTo(400, 1),
+        closeTo(440, 1),
       );
 
       tester.view.physicalSize = foldStates.first.$2;
@@ -2116,7 +2111,7 @@ void main() {
       final dialogRect = tester.getRect(
         find.byKey(const Key('error-log-sheet')),
       );
-      expect(dialogRect.center.dx, 620.0);
+      expect(dialogRect.center.dx, 600.0);
       final newestY = tester.getTopLeft(find.text('Newest Error')).dy;
       final olderY = tester.getTopLeft(find.text('Older Error')).dy;
       expect(newestY, lessThan(olderY));
