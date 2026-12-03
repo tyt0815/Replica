@@ -945,30 +945,11 @@ void main() {
       expect(find.byKey(const Key('settings-pane')), findsOneWidget);
       tester.view.physicalSize = const Size(360, 840);
       await tester.pumpAndSettle();
-      final settings = find
-          .descendant(
-            of: find.byKey(const Key('settings-pane')),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      await tester.scrollUntilVisible(
-        find.byKey(const Key('settings-advanced-row')),
-        180,
-        scrollable: settings,
-      );
-      await tester.tap(find.byKey(const Key('settings-advanced-row')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('thumbnail_radius')));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '6');
-      await tester.tap(find.text('확인'));
-      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-advanced-row')), findsNothing);
       expect(
         tester.widget<VideoAppearance>(find.byType(VideoAppearance)).radius,
-        6,
+        5,
       );
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('my-page-settings-button')), findsOneWidget);
@@ -1045,7 +1026,7 @@ void main() {
                 ? jsonEncode({
                     'theme_mode': 'dark',
                     'now_playing_on_right': true,
-                    'split_center_gap': 24,
+                    'split_workspace_width': 410,
                   })
                 : '{broken',
           );
@@ -1078,6 +1059,9 @@ void main() {
           find.byKey(const Key('bottom-nav-bar')),
         );
         expect(media.left > navigation.left, validSettings);
+        if (validSettings) {
+          expect(media.left, closeTo(425, 1));
+        }
         await tester.pump(const Duration(milliseconds: 300));
         expect(
           tester.getRect(find.byKey(const Key('unfolded-now-playing-pane'))),
@@ -1722,30 +1706,7 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
       }
-      final settingsScroll = find.descendant(
-        of: find.byKey(const Key('settings-pane')),
-        matching: find.byType(Scrollable),
-      );
-      final advancedRow = find.byKey(const Key('settings-advanced-row'));
-      await tester.scrollUntilVisible(
-        advancedRow,
-        140,
-        scrollable: settingsScroll,
-      );
-      await tester.tap(advancedRow);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 60));
-      final advancedPane = find.byKey(const Key('advanced-settings-pane'));
-      expect(tester.getTopLeft(advancedPane).dx, greaterThan(0));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('split_center_gap')), findsNothing);
-      expect(find.byKey(const Key('dialog_max_height')), findsNothing);
-      expect(find.byKey(const Key('dialog_min_height')), findsNothing);
-      expect(find.byKey(const Key('dialog_horizontal_padding')), findsNothing);
-
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('settings-advanced-row')), findsNothing);
       await tester.tap(find.byKey(const Key('settings-storage-category')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(
@@ -1803,9 +1764,10 @@ void main() {
       addTearDown(tester.view.reset);
 
       tester.view.physicalSize = const Size(840, 710);
+      final jsonStore = TestJsonStore(persistWrites: true);
       await tester.pumpWidget(
         ReplicaMusicApp(
-          jsonStore: TestJsonStore(),
+          jsonStore: jsonStore,
           core: _FakeMediaCore(),
           adapters: adapters,
           audioEngine: _FakeAudioEngine(),
@@ -1854,40 +1816,27 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(pane), initialLeftPane);
 
-      await tester.tap(find.byKey(const Key('dock-my-page-button')));
+      final handle = find.byKey(const Key('split-divider-handle'));
+      expect(handle, findsOneWidget);
+      expect(tester.getSize(handle).width, 15);
+      final handleCenter = tester.getCenter(handle);
+      final gesture = await tester.startGesture(handleCenter);
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      await gesture.up();
       await tester.pumpAndSettle();
-      if (find
-          .byKey(const Key('my-page-settings-button'))
-          .evaluate()
-          .isNotEmpty) {
-        await tester.tap(find.byKey(const Key('my-page-settings-button')));
-      }
-      await tester.pumpAndSettle();
-      final settingsScroll = find.descendant(
-        of: find.byKey(const Key('settings-pane')),
-        matching: find.byType(Scrollable),
+      expect(
+        tester.getRect(pane).width,
+        closeTo(initialLeftPane.width - 40, 1),
       );
-      final advancedRow = find.byKey(const Key('settings-advanced-row'));
-      await tester.scrollUntilVisible(
-        advancedRow,
-        140,
-        scrollable: settingsScroll,
+      final savedSettings = jsonDecode(
+        File('${dataDir.path}/app_settings.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect(
+        (savedSettings['split_workspace_width'] as num).toDouble(),
+        closeTo(400, 1),
       );
-      await Scrollable.ensureVisible(
-        tester.element(advancedRow),
-        alignment: 0.5,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(advancedRow);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('split_center_gap')));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), '22');
-      await tester.tap(find.text('확인'));
-      await tester.pumpAndSettle();
-      expect(tester.getRect(pane).width, initialLeftPane.width - 20);
-      await tester.tap(find.byIcon(Icons.music_note_outlined));
-      await tester.pumpAndSettle();
 
       tester.view.physicalSize = foldStates.first.$2;
       await tester.pumpAndSettle();
@@ -2374,7 +2323,7 @@ void main() {
       final clip = tester.widget<ClipRRect>(
         find.ancestor(of: first, matching: find.byType(ClipRRect)).first,
       );
-      expect(clip.borderRadius, BorderRadius.circular(10));
+      expect(clip.borderRadius, BorderRadius.circular(5));
       expect(tester.getSize(first).width, 360);
       expect(tester.getSize(first).aspectRatio, closeTo(16 / 9, 0.001));
       expect(

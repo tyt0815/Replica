@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/error_reporter.dart';
 import '../core/json_storage.dart';
@@ -36,7 +37,7 @@ import 'replica_back_button.dart';
 import 'replica_button_surface.dart';
 import 'replica_window.dart';
 
-enum _SettingsSection { appInfo, display, quality, storage, advanced }
+enum _SettingsSection { appInfo, display, quality, storage }
 
 enum _MediaWindow { music, video }
 
@@ -128,7 +129,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   ];
   MusicFeedPlaylist? _selectedMusicPlaylist;
   final _musicPlaylistFeed = _VideoFeed();
-  int _thumbnailRadius = 10;
+  static const double _thumbnailRadius = 5.0;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -145,7 +146,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   String _audioFormat = 'opus';
   int _autoDeleteUnusedDays = 0;
   int _maxStorageGb = 0;
-  int _splitCenterGap = 2;
   int _tabIndex = 1;
   bool _isNowPlayingOpen = false;
   bool _nowPlayingOnRight = false;
@@ -190,7 +190,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final Set<String> _updatingSubscriptionChannelIds = {};
   bool _showAllSubscriptions = false;
   final Map<int, List<_TabStackEntry>> _channelStacks = {};
-  static const double _splitWorkspaceWidth = 360.0;
+  static const double _splitDividerGap = 15.0;
+  static const double _defaultSplitWorkspaceWidth = 360.0;
+  static const double _minSplitPaneWidth = 260.0;
+  double _splitWorkspaceWidth = _defaultSplitWorkspaceWidth;
+  bool _isResizingSplit = false;
+  double _splitResizeStartWidth = _defaultSplitWorkspaceWidth;
+  double _splitResizeStartGlobalX = 0.0;
   final _watchHistoryFeed = _VideoFeed();
   final Map<String, String> _channelAvatars = {};
   final Set<String> _pendingChannelAvatars = {};
@@ -785,16 +791,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             raw['mobile_video_quality'],
           );
           _wifiVideoQuality = _normalizeVideoQuality(raw['wifi_video_quality']);
-          _thumbnailRadius = _readIntSetting(
-            raw,
-            'thumbnail_radius',
-            10,
-          ).clamp(0, 24);
-          _splitCenterGap = _readIntSetting(
-            raw,
-            'split_center_gap',
-            2,
-          ).clamp(0, 360);
+          final rawSplitWidth = (raw['split_workspace_width'] as num?)
+              ?.toDouble();
+          if (rawSplitWidth != null &&
+              rawSplitWidth.isFinite &&
+              rawSplitWidth >= _minSplitPaneWidth) {
+            _splitWorkspaceWidth = rawSplitWidth;
+          }
           final favCountries = raw['favorite_music_countries'];
           if (favCountries is List) {
             _favoriteMusicCountries = favCountries
@@ -855,7 +858,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'video_autoplay': _videoAutoplay,
       'mobile_video_quality': _mobileVideoQuality,
       'wifi_video_quality': _wifiVideoQuality,
-      'thumbnail_radius': _thumbnailRadius,
       'audio_format': _audioFormat,
       'playlist_auto_download': _autoDownloadByPlaylist.map(
         (id, mode) => MapEntry(id, mode.name),
@@ -863,7 +865,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'now_playing_on_right': _nowPlayingOnRight,
       'auto_delete_unused_days': _autoDeleteUnusedDays,
       'max_storage_gb': _maxStorageGb,
-      'split_center_gap': _splitCenterGap,
+      'split_workspace_width': _splitWorkspaceWidth,
       'favorite_music_countries': _favoriteMusicCountries,
     });
   }
@@ -2680,6 +2682,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
+  double _effectiveSplitWorkspaceWidth(double totalWidth) {
+    final maxWorkspace = (totalWidth - _splitDividerGap - _minSplitPaneWidth)
+        .clamp(_minSplitPaneWidth, totalWidth);
+    return _splitWorkspaceWidth.clamp(_minSplitPaneWidth, maxWorkspace);
+  }
+
   EdgeInsets _paneWindowInsets(
     BuildContext context, {
     required bool fromNowPlaying,
@@ -2688,18 +2696,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return EdgeInsets.zero;
     }
     final size = MediaQuery.sizeOf(context);
-    final gap = _splitGap(context);
-    if (!_isSplitLayout(size, gap)) {
+    if (!_isSplitLayout(size)) {
       return EdgeInsets.zero;
     }
     final targetOnRight = fromNowPlaying
         ? _nowPlayingOnRight
         : !_nowPlayingOnRight;
-    final workspaceW = _splitWorkspaceWidth;
-    final playerW = size.width - gap - workspaceW;
+    final workspaceW = _effectiveSplitWorkspaceWidth(size.width);
+    final playerW = size.width - _splitDividerGap - workspaceW;
     final leftW = _nowPlayingOnRight ? workspaceW : playerW;
     final rightW = _nowPlayingOnRight ? playerW : workspaceW;
-    final inset = targetOnRight ? leftW + gap : rightW + gap;
+    final inset = targetOnRight
+        ? leftW + _splitDividerGap
+        : rightW + _splitDividerGap;
     return EdgeInsets.only(
       left: targetOnRight ? inset : 0,
       right: targetOnRight ? 0 : inset,
@@ -2724,20 +2733,92 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  bool _isSplitLayout(Size size, [double gap = 2]) {
+  bool _isSplitLayout(Size size) {
     if (size.width <= size.height || size.width / 2 >= size.height) {
       return false;
     }
-    final playerWidth = size.width - gap - _splitWorkspaceWidth;
-    return playerWidth >= _splitWorkspaceWidth;
+    return size.width - _splitDividerGap >= _defaultSplitWorkspaceWidth * 2;
   }
 
-  double _splitGap(BuildContext context) {
-    final px = _hasFoldableGapSetting(context)
-        ? _splitCenterGap.toDouble()
-        : 2.0;
-    final dpr = MediaQuery.devicePixelRatioOf(context);
-    return dpr > 0 ? px / dpr : px;
+  Widget _buildSplitDividerHandle(
+    BuildContext context, {
+    required double totalWidth,
+    required double currentWorkspaceWidth,
+  }) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final maxWorkspace = (totalWidth - _splitDividerGap - _minSplitPaneWidth)
+        .clamp(_minSplitPaneWidth, totalWidth);
+    final pillColor = _isResizingSplit
+        ? replicaAccentColor.withValues(alpha: isDark ? 0.24 : 0.16)
+        : (isDark
+              ? Colors.white.withValues(alpha: 0.10)
+              : Colors.black.withValues(alpha: 0.06));
+    final dotColor = _isResizingSplit
+        ? replicaAccentColor
+        : theme.colorScheme.onSurfaceVariant.withValues(
+            alpha: isDark ? 0.80 : 0.65,
+          );
+
+    return GestureDetector(
+      key: const Key('split-divider-handle'),
+      behavior: HitTestBehavior.opaque,
+      onLongPressStart: (details) {
+        unawaited(HapticFeedback.mediumImpact());
+        _splitResizeStartWidth = currentWorkspaceWidth;
+        _splitResizeStartGlobalX = details.globalPosition.dx;
+        setState(() => _isResizingSplit = true);
+      },
+      onLongPressMoveUpdate: (details) {
+        final dx = details.globalPosition.dx - _splitResizeStartGlobalX;
+        final rawNext = _nowPlayingOnRight
+            ? _splitResizeStartWidth + dx
+            : _splitResizeStartWidth - dx;
+        final next = rawNext.clamp(_minSplitPaneWidth, maxWorkspace);
+        if ((next - _splitWorkspaceWidth).abs() >= 0.5) {
+          setState(() => _splitWorkspaceWidth = next);
+        }
+      },
+      onLongPressEnd: (_) {
+        if (_isResizingSplit) {
+          setState(() => _isResizingSplit = false);
+        }
+        unawaited(_saveAppSettings());
+      },
+      onLongPressCancel: () {
+        if (_isResizingSplit) {
+          setState(() => _isResizingSplit = false);
+        }
+      },
+      child: Center(
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          width: _isResizingSplit ? 9 : 7,
+          height: _isResizingSplit ? 44 : 34,
+          decoration: BoxDecoration(
+            color: pillColor,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < 3; i++) ...[
+                if (i > 0) const SizedBox(height: 3.5),
+                Container(
+                  width: 3,
+                  height: 3,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _openErrorLogDetailDialog(Map<String, dynamic> report) async {
@@ -5012,14 +5093,13 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           final isWideLandscape =
               constraints.maxWidth >= 600 &&
               constraints.maxWidth > constraints.maxHeight;
-          final splitCenterGap = _splitGap(context);
-          final isSplitMode = _isSplitLayout(
-            MediaQuery.sizeOf(context),
-            splitCenterGap,
-          );
+          final splitCenterGap = _splitDividerGap;
+          final isSplitMode = _isSplitLayout(MediaQuery.sizeOf(context));
           final visiblePlaylists = _visiblePlaylists;
           final halfWidth = constraints.maxWidth / 2;
-          final splitWorkspaceWidth = _splitWorkspaceWidth;
+          final splitWorkspaceWidth = _effectiveSplitWorkspaceWidth(
+            constraints.maxWidth,
+          );
           final splitPlayerWidth =
               (constraints.maxWidth - splitCenterGap - splitWorkspaceWidth)
                   .clamp(0.0, constraints.maxWidth);
@@ -5358,6 +5438,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                               splitWorkspaceWidth + splitCenterGap,
                               t,
                             )!;
+                            final dividerLeft = ui.lerpDouble(
+                              splitPlayerWidth,
+                              splitWorkspaceWidth,
+                              t,
+                            )!;
                             return Stack(
                               children: [
                                 Positioned(
@@ -5396,6 +5481,17 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                         child: splitPlayerPane,
                                       ),
                                     ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 0,
+                                  bottom: 0,
+                                  left: dividerLeft,
+                                  width: splitCenterGap,
+                                  child: _buildSplitDividerHandle(
+                                    context,
+                                    totalWidth: constraints.maxWidth,
+                                    currentWorkspaceWidth: splitWorkspaceWidth,
                                   ),
                                 ),
                               ],
@@ -5622,7 +5718,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   double _dockBottomPadding(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final split = _isSplitLayout(size, _splitGap(context));
+    final split = _isSplitLayout(size);
     final showVideoWindow = split
         ? _preferredMedia == _MediaWindow.video
         : _videoExpanded;
@@ -5630,7 +5726,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       final sideBySide =
           !split && size.width >= 600 && size.width > size.height;
       final dockWidth = split
-          ? _splitWorkspaceWidth
+          ? _effectiveSplitWorkspaceWidth(size.width)
           : sideBySide
           ? size.width / 2
           : size.width;
@@ -6453,9 +6549,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           key: ValueKey('settings-${section.name}'),
           child: _buildSettingsWindow(
             context,
-            section == _SettingsSection.advanced
-                ? _buildAdvancedSettingsPane(context)
-                : _buildSettingsDetailPane(context, section),
+            _buildSettingsDetailPane(context, section),
           ),
         ),
       ..._channelStackPages(context, 0),
@@ -6600,7 +6694,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       playlist.id,
       const Color(0xFF423A36),
     );
-    final heroRadius = _thumbnailRadius.toDouble().clamp(8.0, 20.0);
+    const heroRadius = _thumbnailRadius;
     final countLabel = playlist.itemCount.isNotEmpty
         ? (playlist.itemCount.contains('동영상') ||
                   playlist.itemCount.contains('개')
@@ -7209,76 +7303,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     child: SafeArea(bottom: false, child: child),
   );
 
-  bool _hasFoldableGapSetting(BuildContext context) =>
-      _env.isFoldable ||
-      MediaQuery.displayFeaturesOf(context).any(
-        (feature) =>
-            feature.type == ui.DisplayFeatureType.fold ||
-            feature.type == ui.DisplayFeatureType.hinge,
-      );
-
-  Widget _buildAdvancedSettingsPane(BuildContext context) {
-    final theme = Theme.of(context);
-    final rows = <({String id, String title, int value, int min, int max})>[
-      (
-        id: 'thumbnail_radius',
-        title: '영상 썸네일 모서리',
-        value: _thumbnailRadius,
-        min: 0,
-        max: 24,
-      ),
-      if (_hasFoldableGapSetting(context))
-        (
-          id: 'split_center_gap',
-          title: '분할 화면 중간 여백',
-          value: _splitCenterGap,
-          min: 0,
-          max: 360,
-        ),
-    ];
-
-    return ReplicaFloatingBackOverlay(
-      tooltip: '뒤로',
-      onBack: () => setState(() => _settingsSection = null),
-      child: ListView(
-        key: const Key('advanced-settings-pane'),
-        padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-        children: [
-          _buildTabHeader(context, theme, '고급', reserveBackSpace: true),
-          for (final row in rows)
-            _buildSettingsNavigationRow(
-              theme,
-              key: ValueKey(row.id),
-              title: row.title,
-              subtitle:
-                  '${row.value} ${row.id == 'split_center_gap' ? 'px' : 'dp'}',
-              onTap: () async {
-                final value = await _showNumberSetting(
-                  title: row.title,
-                  label: row.title,
-                  unit: row.id == 'split_center_gap' ? 'px' : 'dp',
-                  initialValue: row.value,
-                  min: row.min,
-                  max: row.max,
-                );
-                if (value == null || !mounted || value == row.value) {
-                  return;
-                }
-                setState(() {
-                  if (row.id == 'thumbnail_radius') {
-                    _thumbnailRadius = value;
-                  } else if (row.id == 'split_center_gap') {
-                    _splitCenterGap = value;
-                  }
-                });
-                await _saveAppSettings();
-              },
-            ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildSettingsPane(BuildContext context) {
     final theme = Theme.of(context);
     final categories = [
@@ -7305,12 +7329,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         '저장소 관리',
         Icons.storage_rounded,
         'settings-storage-category',
-      ),
-      (
-        _SettingsSection.advanced,
-        '고급',
-        Icons.tune_rounded,
-        'settings-advanced-row',
       ),
     ];
     return ReplicaFloatingBackOverlay(
@@ -7345,7 +7363,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _SettingsSection.display => '디스플레이',
       _SettingsSection.quality => '품질',
       _SettingsSection.storage => '저장소 관리',
-      _SettingsSection.advanced => '고급',
     };
     return ReplicaFloatingBackOverlay(
       tooltip: '뒤로',
@@ -7673,32 +7690,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
     if (chosen != null && mounted) await _setMaxStorageGb(chosen);
   }
-
-  Future<int?> _showNumberSetting({
-    Key? dialogKey,
-    Key? inputKey,
-    Key? confirmKey,
-    required String title,
-    required String label,
-    required String unit,
-    String? description,
-    required int initialValue,
-    int min = 0,
-    required int max,
-  }) => _showPaneWindow<int>(
-    builder: (_) => _NumberSettingWindow(
-      key: dialogKey,
-      inputKey: inputKey,
-      confirmKey: confirmKey,
-      title: title,
-      label: label,
-      unit: unit,
-      description: description,
-      initialValue: initialValue,
-      min: min,
-      max: max,
-    ),
-  );
 
   Widget _buildAccountAvatar(ThemeData theme) {
     final fallback = CircleAvatar(
@@ -11106,11 +11097,6 @@ class _FloatingDockCapsule extends StatelessWidget {
   }
 }
 
-int _readIntSetting(Map<String, dynamic> json, String key, int fallback) {
-  final value = json[key];
-  return value is int ? value : fallback;
-}
-
 List<ReplicaWindowAction> _settingsWindowActions(
   BuildContext context,
   VoidCallback? onConfirm, {
@@ -11125,106 +11111,6 @@ List<ReplicaWindowAction> _settingsWindowActions(
   ),
   ReplicaWindowAction(key: confirmKey, label: '확인', onPressed: onConfirm),
 ];
-
-class _NumberSettingWindow extends StatefulWidget {
-  const _NumberSettingWindow({
-    super.key,
-    this.inputKey,
-    this.confirmKey,
-    required this.title,
-    required this.label,
-    required this.unit,
-    this.description,
-    required this.initialValue,
-    required this.min,
-    required this.max,
-  });
-
-  final Key? inputKey;
-  final Key? confirmKey;
-  final String title;
-  final String label;
-  final String unit;
-  final String? description;
-  final int initialValue;
-  final int min;
-  final int max;
-
-  @override
-  State<_NumberSettingWindow> createState() => _NumberSettingWindowState();
-}
-
-class _NumberSettingWindowState extends State<_NumberSettingWindow> {
-  late final _controller = TextEditingController(
-    text: '${widget.initialValue}',
-  );
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _confirm() {
-    final value = int.tryParse(_controller.text.trim());
-    if (value == null || value < widget.min || value > widget.max) {
-      setState(() => _error = '${widget.min}~${widget.max} 범위의 정수를 입력하세요.');
-      return;
-    }
-    Navigator.of(context).pop(value);
-  }
-
-  @override
-  Widget build(BuildContext context) => ReplicaActionWindow(
-    title: Text(widget.title),
-    content: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.description case final description?) ...[
-          Text(description),
-          const SizedBox(height: 12),
-        ],
-        Row(
-          children: [
-            Expanded(child: Text(widget.label)),
-            const SizedBox(width: 12),
-            Flexible(
-              child: TextField(
-                key: widget.inputKey,
-                controller: _controller,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _confirm(),
-                onChanged: (_) {
-                  if (_error != null) setState(() => _error = null);
-                },
-                decoration: InputDecoration(
-                  isDense: true,
-                  suffixText: widget.unit,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-            ),
-          ],
-        ),
-        if (_error case final error?)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              error,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-      ],
-    ),
-    actions: _settingsWindowActions(
-      context,
-      _confirm,
-      confirmKey: widget.confirmKey,
-    ),
-  );
-}
 
 class _CreatePlaylistWindow extends StatefulWidget {
   const _CreatePlaylistWindow();

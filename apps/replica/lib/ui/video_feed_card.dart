@@ -18,7 +18,7 @@ class VideoAppearance extends InheritedWidget {
   final ValueListenable<Map<String, int>>? watchedPercentsListenable;
   static double radiusOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VideoAppearance>()?.radius ??
-      10;
+      5;
   static ValueListenable<Map<String, int>>? watchedPercentsOf(
     BuildContext context,
   ) => context
