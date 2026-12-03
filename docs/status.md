@@ -1,5 +1,16 @@
 # 개발 상태
 
+## 0.25.0 배포 결과
+
+- [v0.25.0](https://github.com/tyt0815/Replica/releases/tag/v0.25.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `3268ff3`, 앱 버전은 `0.25.0+70`이다.
+- [replica_window.dart](../apps/replica/lib/ui/replica_window.dart): `ReplicaWindowScope`, `showReplicaWindow`, `ReplicaWindowCard`, `ReplicaWindowActionBar`, `ReplicaActionWindow`를 도입해 모든 팝업 창이 예외 없이 호출한 창(작업 창·재생 창·전체 화면)의 하단 중앙에 뜨도록 통합했다. 하단 버튼 사이에 얇고 짧은 세로 구분선을 배치하고 라이트·다크 테마를 모두 지원한다.
+- [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart), [video_player_controls.dart](../apps/replica/lib/ui/video_player_controls.dart), [channel_page.dart](../apps/replica/lib/ui/channel_page.dart), [replica_theme.dart](../apps/replica/lib/theme/replica_theme.dart): 앱 내 모든 `Dialog`·`AlertDialog`·`showDialog`·`_ReplicaDialog`·`_ReplicaAlertDialog`·`_DialogLayout` 구현과 고급 설정의 다이얼로그 크기·여백 항목(`dialog_max_height`, `dialog_min_height`, `dialog_horizontal_padding`) 및 `dialogTheme`를 제거했다. 기존 `app_settings.json`의 이전 키는 불러올 때 무시된다.
+- [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 저장소 관리의 **저장 용량 제한** 설정을 숫자 텍스트 입력에서 `제한 없음`, `1 GB`~`1024 GB`(2배 단위) 단일 선택 목록으로 교체했다.
+- [replica_window_test.dart](../apps/replica/test/replica_window_test.dart), [widget_test.dart](../apps/replica/test/widget_test.dart): 분할 화면 창 하단 중앙 정렬, 라이트·다크 모드 버튼 구분선 및 텍스트 색상, 다이얼로그 설정 제거, 저장 용량 제한 선택 목록 위젯 테스트를 추가·갱신했다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.25.0.md` 종료 코드 0으로 포맷(62개 파일)·정적 분석·Flutter 테스트 102개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.25.0-release.apk`(26.5MB)와 `Replica-0.25.0-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `488fc88d32fe982db566f7be3617127853c598d01c1f42c1e86a3f76c827d43b`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 라이트·다크 모드 팝업 창 외형 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.24.2 배포 결과
 
 - [v0.24.2](https://github.com/tyt0815/Replica/releases/tag/v0.24.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `cb978b1`, 앱 버전은 `0.24.2+69`이다.
