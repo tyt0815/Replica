@@ -199,7 +199,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   double _splitResizeStartWidth = _defaultSplitWorkspaceWidth;
   double _splitResizeStartGlobalX = 0.0;
   final _watchHistoryFeed = _VideoFeed();
-  final Map<String, String> _channelAvatars = {};
+  final Map<String, ValueNotifier<String?>> _channelAvatars = {};
   final Set<String> _pendingChannelAvatars = {};
   final Map<String, ({String url, String title, String? avatar})>
   _resolvedTrackChannels = {};
@@ -1698,7 +1698,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final target = url?.trim();
     if (target == null ||
         target.isEmpty ||
-        _channelAvatars.containsKey(target) ||
+        _channelAvatars[target]?.value != null ||
         !_pendingChannelAvatars.add(target)) {
       return;
     }
@@ -1709,11 +1709,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       });
       final avatar = (data['avatar'] as String?)?.trim() ?? '';
       if (!mounted) return;
-      if (avatar.isEmpty) {
-        _channelAvatars[target] = '';
-      } else {
-        setState(() => _channelAvatars[target] = avatar);
-      }
+      _channelAvatars[target]?.value = avatar;
     } catch (_) {
     } finally {
       _pendingChannelAvatars.remove(target);
@@ -1784,9 +1780,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         if (_webSession != null) 'session': _webSession,
       });
       if (!mounted || feed.generation != generation) return;
-      final downloaded = {
-        for (final track in _downloadedTracks) track.id: track,
-      };
       final items = (data['tracks'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(TrackItem.fromCoreJson);
@@ -1796,7 +1789,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       };
       for (final track in items) {
         if (track.id.isEmpty) continue;
-        final cached = downloaded[track.id];
+        final cached = _downloadManager.library[track.id];
         combined.putIfAbsent(
           track.id,
           () => cached == null
@@ -2387,9 +2380,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         if (_webSession != null) 'session': _webSession,
       });
       if (!mounted || feed.generation != generation) return;
-      final downloaded = {
-        for (final track in _downloadedTracks) track.id: track,
-      };
       final items = (data['tracks'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(TrackItem.fromCoreJson);
@@ -2399,7 +2389,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       };
       for (final track in items) {
         if (track.id.isEmpty) continue;
-        final cached = downloaded[track.id];
+        final cached = _downloadManager.library[track.id];
         combined.putIfAbsent(
           track.id,
           () => cached == null
@@ -2487,7 +2477,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         avatar: resolvedAvatar,
       );
       if (resolvedAvatar != null && resolvedAvatar.isNotEmpty) {
-        _channelAvatars[resolvedUrl] = resolvedAvatar;
+        _channelAvatars
+                .putIfAbsent(resolvedUrl, () => ValueNotifier<String?>(null))
+                .value =
+            resolvedAvatar;
       }
       _openChannelPage(
         resolvedUrl,
@@ -2623,11 +2616,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 const [])
             .whereType<Map<String, dynamic>>()
             .map(TrackItem.fromCoreJson);
-    final downloaded = {for (final track in _downloadedTracks) track.id: track};
     final combined = <String, TrackItem>{};
     for (final track in raw) {
       if (track.id.isEmpty) continue;
-      final cached = downloaded[track.id];
+      final cached = _downloadManager.library[track.id];
       combined.putIfAbsent(
         track.id,
         () => cached == null
@@ -8349,8 +8341,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             ),
           )
         : null;
-    final entries = <Object>[];
+    final List<Object> entries;
     if (home && feed.shortsShelves.isNotEmpty) {
+      entries = <Object>[];
       final shelvesByIndex =
           <
             int,
@@ -8366,7 +8359,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         if (i < feed.results.length) entries.add(feed.results[i]);
       }
     } else {
-      entries.addAll(feed.results);
+      entries = feed.results;
     }
     return ListView.builder(
       key: Key(
@@ -8395,17 +8388,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           return _buildHomeShortsShelf(context, entry);
         }
         final track = entry as TrackItem;
-        final channelAvatar =
-            (track.channelAvatar?.isNotEmpty == true
-                ? track.channelAvatar
-                : null) ??
-            (track.channelUrl == null
-                ? null
-                : _channelAvatars[track.channelUrl!]);
-        if (channelAvatar == null && track.channelUrl != null) {
-          unawaited(_ensureChannelAvatar(track.channelUrl));
-        }
-        return Padding(
+        Widget buildCard(String? channelAvatar) => Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: VideoFeedCard(
             key: ValueKey('video-card-${track.id}'),
@@ -8425,6 +8408,21 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     fromSearch: true,
                   ),
           ),
+        );
+        final url = track.channelUrl?.trim();
+        if (track.channelAvatar?.isNotEmpty == true ||
+            url == null ||
+            url.isEmpty) {
+          return buildCard(track.channelAvatar);
+        }
+        final avatar = _channelAvatars.putIfAbsent(
+          url,
+          () => ValueNotifier<String?>(null),
+        );
+        if (avatar.value == null) unawaited(_ensureChannelAvatar(url));
+        return ValueListenableBuilder<String?>(
+          valueListenable: avatar,
+          builder: (_, value, _) => buildCard(value),
         );
       },
     );
