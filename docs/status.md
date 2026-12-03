@@ -1,5 +1,13 @@
 # 개발 상태
 
+## 0.26.2 배포 결과
+
+- [v0.26.2](https://github.com/tyt0815/Replica/releases/tag/v0.26.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `96bbe4e`, 앱 버전은 `0.26.2+73`이다.
+- [shorts.svg](../apps/replica/assets/branding/shorts.svg), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 홈 Shorts 선반의 아이콘을 전용 Shorts SVG(`assets/branding/shorts.svg`)로 교체했다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.26.2.md` 종료 코드 0으로 포맷(62개 파일)·정적 분석·Flutter 테스트 102개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.26.2-release.apk`(26.9MB)와 `Replica-0.26.2-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `c3df74d200234b3a7ec6d31276c936636dd29d2986b2a3b3a5e5206be887607b`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 SVG 렌더링 외형 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.26.1 배포 결과
 
 - [v0.26.1](https://github.com/tyt0815/Replica/releases/tag/v0.26.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `d6abc9b`, 앱 버전은 `0.26.1+72`이다.
