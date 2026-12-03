@@ -13,6 +13,7 @@ import 'account_playlist_card.dart';
 import 'cancelable_refresh_indicator.dart';
 import 'channel_post_images.dart';
 import 'replica_back_button.dart';
+import 'replica_window.dart';
 import 'video_feed_card.dart';
 
 typedef _ChannelTab = ({String title, String? url, bool home, bool selected});
@@ -524,7 +525,7 @@ class _ChannelPageState extends State<ChannelPage> {
     if (showCustom != null) {
       await showCustom(buildDialog);
     } else {
-      await showDialog<void>(context: context, builder: buildDialog);
+      await showReplicaWindow<void>(context: context, builder: buildDialog);
     }
   }
 
@@ -1420,156 +1421,146 @@ class _ChannelAboutDialogState extends State<_ChannelAboutDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 440,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.72,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 10, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontSize: ReplicaFontSize.sheetTitle,
-                        fontWeight: FontWeight.w800,
-                      ),
+    return ReplicaWindowCard(
+      maxHeightFactor: 0.72,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 10, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontSize: ReplicaFontSize.sheetTitle,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                  IconButton(
-                    tooltip: '닫기',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, size: 20),
-                  ),
-                ],
-              ),
+                ),
+                IconButton(
+                  tooltip: '닫기',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ],
             ),
-            const Divider(height: 1, thickness: 0.5),
-            Flexible(
-              child: ListView(
-                key: const Key('channel-about-dialog'),
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-                children: [
-                  if (_loading && _description.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Center(child: CircularProgressIndicator()),
+          ),
+          const Divider(height: 1, thickness: 0.5),
+          Flexible(
+            child: ListView(
+              key: const Key('channel-about-dialog'),
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              children: [
+                if (_loading && _description.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                if (_description.isNotEmpty) ...[
+                  Text(
+                    '설명',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
-                  if (_description.isNotEmpty) ...[
-                    Text(
-                      '설명',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  ),
+                  const SizedBox(height: 6),
+                  SelectableText(
+                    _description,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontSize: ReplicaFontSize.bodyCompact,
+                      height: 1.45,
                     ),
-                    const SizedBox(height: 6),
-                    SelectableText(
-                      _description,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: ReplicaFontSize.bodyCompact,
-                        height: 1.45,
-                      ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                if (_links.isNotEmpty) ...[
+                  Text(
+                    '링크',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
-                    const SizedBox(height: 16),
-                  ],
-                  if (_links.isNotEmpty) ...[
-                    Text(
-                      '링크',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    for (final link in _links)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.link_rounded),
-                        title: Text(
-                          link.title,
-                          style: const TextStyle(
-                            fontSize: ReplicaFontSize.bodyCompact,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          link.displayUrl,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: const Color(0xFF065FD4),
-                          ),
-                        ),
-                        onTap: () => widget.onOpenUrl?.call(link.url),
-                      ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_joined != null ||
-                      _views != null ||
-                      _country != null) ...[
-                    Text(
-                      '추가 정보',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    if (_joined != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.info_outline_rounded,
-                              size: 18,
-                              color: muted,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(_joined!, style: theme.textTheme.bodySmall),
-                          ],
+                  ),
+                  const SizedBox(height: 6),
+                  for (final link in _links)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.link_rounded),
+                      title: Text(
+                        link.title,
+                        style: const TextStyle(
+                          fontSize: ReplicaFontSize.bodyCompact,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    if (_views != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.trending_up_rounded,
-                              size: 18,
-                              color: muted,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(_views!, style: theme.textTheme.bodySmall),
-                          ],
+                      subtitle: Text(
+                        link.displayUrl,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: const Color(0xFF065FD4),
                         ),
                       ),
-                    if (_country != null)
-                      Row(
+                      onTap: () => widget.onOpenUrl?.call(link.url),
+                    ),
+                  const SizedBox(height: 12),
+                ],
+                if (_joined != null || _views != null || _country != null) ...[
+                  Text(
+                    '추가 정보',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  if (_joined != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
                         children: [
-                          Icon(Icons.public_rounded, size: 18, color: muted),
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 18,
+                            color: muted,
+                          ),
                           const SizedBox(width: 10),
-                          Text(_country!, style: theme.textTheme.bodySmall),
+                          Text(_joined!, style: theme.textTheme.bodySmall),
                         ],
                       ),
-                  ],
+                    ),
+                  if (_views != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.trending_up_rounded,
+                            size: 18,
+                            color: muted,
+                          ),
+                          const SizedBox(width: 10),
+                          Text(_views!, style: theme.textTheme.bodySmall),
+                        ],
+                      ),
+                    ),
+                  if (_country != null)
+                    Row(
+                      children: [
+                        Icon(Icons.public_rounded, size: 18, color: muted),
+                        const SizedBox(width: 10),
+                        Text(_country!, style: theme.textTheme.bodySmall),
+                      ],
+                    ),
                 ],
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../models/video_watch_models.dart';
 import 'player_circle_button.dart';
+import 'replica_window.dart';
 import 'video_feed_card.dart';
 import 'video_watch_session.dart';
 
@@ -303,18 +304,9 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
       _sheetOpen = true;
       _controlsVisible = true;
     });
-    await showDialog<void>(
+    await showReplicaWindow<void>(
       context: context,
-      useRootNavigator: true,
-      builder: (_) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: _VideoSettingsSheet(session: widget.session),
-        ),
-      ),
+      builder: (_) => _VideoSettingsSheet(session: widget.session),
     );
     if (!mounted) return;
     _sheetOpen = false;
@@ -326,48 +318,39 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
     if (session.chapters.isEmpty) return;
     _hideTimer?.cancel();
     _sheetOpen = true;
-    await showDialog<void>(
+    await showReplicaWindow<void>(
       context: context,
-      useRootNavigator: true,
-      builder: (dialogContext) => Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: _PlayerSheetCard(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  title: const Text(
-                    '챕터',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  trailing: IconButton(
-                    tooltip: '닫기',
-                    onPressed: () => Navigator.pop(dialogContext),
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                ),
-                for (final chapter in session.chapters)
-                  ListTile(
-                    minTileHeight: 48,
-                    leading: Text(videoClock(chapter.startMs)),
-                    title: Text(
-                      chapter.title.isEmpty
-                          ? videoClock(chapter.startMs)
-                          : chapter.title,
-                    ),
-                    selected: chapter == session.currentChapter,
-                    onTap: () {
-                      unawaited(session.seekTo(chapter.startMs));
-                      Navigator.pop(dialogContext);
-                    },
-                  ),
-              ],
+      builder: (windowContext) => _PlayerSheetCard(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text(
+                '챕터',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              trailing: IconButton(
+                tooltip: '닫기',
+                onPressed: () => Navigator.pop(windowContext),
+                icon: const Icon(Icons.close_rounded),
+              ),
             ),
-          ),
+            for (final chapter in session.chapters)
+              ListTile(
+                minTileHeight: 48,
+                leading: Text(videoClock(chapter.startMs)),
+                title: Text(
+                  chapter.title.isEmpty
+                      ? videoClock(chapter.startMs)
+                      : chapter.title,
+                ),
+                selected: chapter == session.currentChapter,
+                onTap: () {
+                  unawaited(session.seekTo(chapter.startMs));
+                  Navigator.pop(windowContext);
+                },
+              ),
+          ],
         ),
       ),
     );
@@ -1149,21 +1132,11 @@ class _PlayerSheetCard extends StatelessWidget {
   const _PlayerSheetCard({required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surface,
-    elevation: 6,
-    borderRadius: BorderRadius.circular(18),
-    clipBehavior: Clip.antiAlias,
-    child: ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .75,
-      ),
-      child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: child,
-        ),
-      ),
+  Widget build(BuildContext context) => ReplicaWindowCard(
+    maxHeightFactor: 0.75,
+    child: SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: child,
     ),
   );
 }

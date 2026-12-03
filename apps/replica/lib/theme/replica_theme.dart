@@ -87,14 +87,6 @@ ThemeData buildReplicaLightTheme() {
       elevation: 0,
       scrolledUnderElevation: 0,
     ),
-    dialogTheme: DialogThemeData(
-      backgroundColor: const Color(0xFFFFFFFF),
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFFE4E4E7)),
-      ),
-    ),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: Color(0xFFFFFFFF),
       surfaceTintColor: Colors.transparent,
@@ -165,14 +157,6 @@ ThemeData buildReplicaDarkTheme() {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       scrolledUnderElevation: 0,
-    ),
-    dialogTheme: DialogThemeData(
-      backgroundColor: const Color(0xFF121215),
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: Color(0xFF27272A)),
-      ),
     ),
     bottomSheetTheme: const BottomSheetThemeData(
       backgroundColor: Color(0xFF121215),

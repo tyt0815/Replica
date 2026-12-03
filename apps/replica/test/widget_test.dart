@@ -1641,31 +1641,43 @@ void main() {
 
       await tester.tap(find.byKey(const Key('settings-max-storage-row')));
       await tester.pumpAndSettle();
-      expect(
-        find.byKey(const Key('max-storage-picker-dialog')),
-        findsOneWidget,
+      final storagePicker = find.byKey(const Key('max-storage-picker-dialog'));
+      expect(storagePicker, findsOneWidget);
+      expect(find.byType(Dialog), findsNothing);
+      final storageScroll = find.descendant(
+        of: storagePicker,
+        matching: find.byType(Scrollable),
       );
-      await tester.enterText(
-        find.byKey(const Key('max-storage-gb-input')),
-        '8',
+      await tester.scrollUntilVisible(
+        find.text('8 GB'),
+        100,
+        scrollable: storageScroll,
       );
-      await tester.tap(find.byKey(const Key('max-storage-confirm-button')));
+      await tester.tap(find.text('8 GB'));
+      await tester.tap(find.text('확인'));
       await tester.pumpAndSettle();
       expect(find.textContaining('8 GB'), findsOneWidget);
       await tester.tap(find.byKey(const Key('settings-max-storage-row')));
       await tester.pumpAndSettle();
-      expect(
-        tester.getCenter(find.text('최대 용량')).dy,
-        closeTo(
-          tester.getCenter(find.byKey(const Key('max-storage-gb-input'))).dy,
-          1,
+      await tester.scrollUntilVisible(
+        find.text('1024 GB'),
+        120,
+        scrollable: find.descendant(
+          of: storagePicker,
+          matching: find.byType(Scrollable),
         ),
       );
-      await tester.enterText(
-        find.byKey(const Key('max-storage-gb-input')),
-        '0',
+      expect(find.text('1024 GB'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('제한 없음'),
+        -120,
+        scrollable: find.descendant(
+          of: storagePicker,
+          matching: find.byType(Scrollable),
+        ),
       );
-      await tester.tap(find.byKey(const Key('max-storage-confirm-button')));
+      await tester.tap(find.text('제한 없음'));
+      await tester.tap(find.text('확인'));
       await tester.pumpAndSettle();
       expect(find.textContaining('제한 없음'), findsOneWidget);
 
@@ -1728,27 +1740,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('split_center_gap')), findsNothing);
-      Future<void> setLayoutValue(String key, String value) async {
-        await tester.tap(find.byKey(Key(key)));
-        await tester.pumpAndSettle();
-        if (key == 'dialog_horizontal_padding') {
-          final surface = find.descendant(
-            of: find.byType(Dialog),
-            matching: find.byWidgetPredicate(
-              (widget) =>
-                  widget is Material && widget.type == MaterialType.card,
-            ),
-          );
-          expect(tester.getSize(surface), const Size(364, 220));
-        }
-        await tester.enterText(find.byType(TextField), value);
-        await tester.tap(find.text('확인'));
-        await tester.pumpAndSettle();
-      }
-
-      await setLayoutValue('dialog_max_height', '240');
-      await setLayoutValue('dialog_min_height', '220');
-      await setLayoutValue('dialog_horizontal_padding', '34');
+      expect(find.byKey(const Key('dialog_max_height')), findsNothing);
+      expect(find.byKey(const Key('dialog_min_height')), findsNothing);
+      expect(find.byKey(const Key('dialog_horizontal_padding')), findsNothing);
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
@@ -1761,13 +1755,16 @@ void main() {
       await tester.pumpAndSettle();
 
       final picker = find.byKey(const Key('unused-days-picker-dialog'));
-      final dialogSurface = find.descendant(
-        of: picker,
-        matching: find.byWidgetPredicate(
-          (widget) => widget is Material && widget.type == MaterialType.card,
-        ),
+      expect(find.byType(Dialog), findsNothing);
+      expect(
+        find.byKey(const ValueKey('replica-window-action-divider-1')),
+        findsOneWidget,
       );
-      expect(tester.getSize(dialogSurface), const Size(332, 240));
+      final pickerRect = tester.getRect(picker);
+      final screenHeight =
+          tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      expect(pickerRect.bottom, closeTo(screenHeight - 12, 2));
+      expect(pickerRect.center.dx, closeTo(200, 2));
       final confirmPosition = tester.getCenter(find.text('확인'));
       final scrollBody = find.descendant(
         of: picker,
@@ -1780,7 +1777,7 @@ void main() {
       );
       expect(tester.getCenter(find.text('확인')), confirmPosition);
       final cancelPosition = tester.getCenter(find.text('취소'));
-      expect(cancelPosition.dx, greaterThan(confirmPosition.dx));
+      expect(cancelPosition.dx, lessThan(confirmPosition.dx));
       await tester.tap(find.text('취소'));
       await tester.pumpAndSettle();
     },
