@@ -1,5 +1,15 @@
 # 개발 상태
 
+## 0.27.0 배포 결과
+
+- [v0.27.0](https://github.com/tyt0815/Replica/releases/tag/v0.27.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `2a4d3a0`, 앱 버전은 `0.27.0+75`이다.
+- [MainActivity.kt](../apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt), [replica_audio_handler.dart](../apps/replica/lib/playback/replica_audio_handler.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart), [video_watch_session.dart](../apps/replica/lib/ui/video_watch_session.dart), [main.dart](../apps/replica/lib/main.dart), [video_watch_session_test.dart](../apps/replica/test/video_watch_session_test.dart): 백그라운드 전환(`onStop`, `AppLifecycleState.paused`) 시 강제 일시정지를 제거하고 영상 재생을 `ReplicaAudioServiceHandler`(`MediaSession` + 포그라운드 미디어 서비스)에 연동해 화면 잠금 백그라운드 재생과 잠금화면·알림창 컨트롤을 지원한다.
+- [video_player_controls.dart](../apps/replica/lib/ui/video_player_controls.dart), [video_feed_card.dart](../apps/replica/lib/ui/video_feed_card.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart), [video_player_controls_test.dart](../apps/replica/test/video_player_controls_test.dart): 영상 컨트롤 줄 높이 `28dp`(전체화면 버튼 내부 아이콘 `22dp` 고정), 전체화면 상단 여백 `35dp`(`2배속` 배지 포함), 전체화면 재생바 하단 여백 `25dp`, 전체화면 컨트롤 줄 하단 여백 `55dp`, 상단 그라데이션 높이 `100dp`·시작 불투명도 `40%` 직선 선형 그라데이션으로 확정 반영하고 임시 `개발자 설정` 메뉴를 제거했다. 재생바 트랙은 불투명 회색(`#5A5A5A` / 버퍼 `#9E9E9E`)으로 변경했다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.27.0.md` 종료 코드 0으로 포맷(62개 파일)·정적 분석·Flutter 테스트 105개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.27.0-release.apk`(26.9MB)와 `Replica-0.27.0-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `189e5a17ef7edc69cf885be9f03c146420fa208c3e244f41771ab0df987e5920`로 일치했다.
+- 연결된 실기기(`R5KLA02F9CR`)에 `Replica-0.27.0-release.apk` 설치(`Success`) 및 앱 실행까지 확인했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 장시간 화면 잠금 백그라운드 재생 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.26.3 배포 결과
 
 - [v0.26.3](https://github.com/tyt0815/Replica/releases/tag/v0.26.3)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `9ef8730`, 앱 버전은 `0.26.3+74`이다.
