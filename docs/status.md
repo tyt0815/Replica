@@ -1,5 +1,15 @@
 # 개발 상태
 
+## 0.26.0 배포 결과
+
+- [v0.26.0](https://github.com/tyt0815/Replica/releases/tag/v0.26.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `1427266`, 앱 버전은 `0.26.0+71`이다.
+- [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 분할 화면 사이 간격을 `15dp`로 고정하고, 중앙에 갤럭시 멀티태스킹 스타일의 세로 핸들(`⋮`, `split-divider-handle`)을 배치했다. 핸들을 길게 눌러 좌우 드래그하면 양쪽 창 너비가 실시간으로 조절되고 `app_settings.json`의 `split_workspace_width`에 저장되어 재실행 후에도 유지된다.
+- [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart), [video_feed_card.dart](../apps/replica/lib/ui/video_feed_card.dart): 설정의 **고급** 카테고리와 관련 설정(`thumbnail_radius`, `split_center_gap`, `_NumberSettingWindow`)을 모두 제거하고 영상 썸네일 모서리 반경을 `5dp`로 고정했다.
+- [widget_test.dart](../apps/replica/test/widget_test.dart): `15dp` 분할 핸들 표시·꾹 눌러 드래그 크기 조절·저장(`split_workspace_width`)·재시작 복원·고급 설정 제거·썸네일 `5dp` 모서리 검증을 갱신했다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.26.0.md` 종료 코드 0으로 포맷(62개 파일)·정적 분석·Flutter 테스트 102개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.26.0-release.apk`(26.5MB)와 `Replica-0.26.0-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `b23b444b3d45ab8568dd8a19df33fa35190628aaa02721be351679629f9e128b`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 분할 핸들 꾹 눌러 드래그 체감 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.25.0 배포 결과
 
 - [v0.25.0](https://github.com/tyt0815/Replica/releases/tag/v0.25.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `3268ff3`, 앱 버전은 `0.25.0+70`이다.
