@@ -137,6 +137,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   int _fullscreenTopInset = 24;
   int _fullscreenSeekBarBottom = 12;
   int _fullscreenControlsBottom = 42;
+  int _fullscreenTopGradientHeight = 76;
+  int _topGradientStartAlpha = 60;
+  int _topGradientMidAlpha = 7;
+  int _topGradientMidStop = 45;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -827,6 +831,24 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           if (rawFsControlsBottom != null) {
             _fullscreenControlsBottom = rawFsControlsBottom.clamp(0, 120);
           }
+          final rawFsGradHeight =
+              (raw['fullscreen_top_gradient_height'] as num?)?.round();
+          if (rawFsGradHeight != null) {
+            _fullscreenTopGradientHeight = rawFsGradHeight.clamp(0, 200);
+          }
+          final rawGradStart = (raw['top_gradient_start_alpha'] as num?)
+              ?.round();
+          if (rawGradStart != null) {
+            _topGradientStartAlpha = rawGradStart.clamp(0, 100);
+          }
+          final rawGradMid = (raw['top_gradient_mid_alpha'] as num?)?.round();
+          if (rawGradMid != null) {
+            _topGradientMidAlpha = rawGradMid.clamp(0, 100);
+          }
+          final rawGradStop = (raw['top_gradient_mid_stop'] as num?)?.round();
+          if (rawGradStop != null) {
+            _topGradientMidStop = rawGradStop.clamp(0, 100);
+          }
           final favCountries = raw['favorite_music_countries'];
           if (favCountries is List) {
             _favoriteMusicCountries = favCountries
@@ -899,6 +921,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'fullscreen_top_inset': _fullscreenTopInset,
       'fullscreen_seekbar_bottom': _fullscreenSeekBarBottom,
       'fullscreen_controls_bottom': _fullscreenControlsBottom,
+      'fullscreen_top_gradient_height': _fullscreenTopGradientHeight,
+      'top_gradient_start_alpha': _topGradientStartAlpha,
+      'top_gradient_mid_alpha': _topGradientMidAlpha,
+      'top_gradient_mid_stop': _topGradientMidStop,
       'favorite_music_countries': _favoriteMusicCountries,
     });
   }
@@ -5093,6 +5119,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         fullscreenTopInset: _fullscreenTopInset.toDouble(),
         fullscreenSeekBarBottom: _fullscreenSeekBarBottom.toDouble(),
         fullscreenControlsBottom: _fullscreenControlsBottom.toDouble(),
+        fullscreenTopGradientHeight: _fullscreenTopGradientHeight.toDouble(),
+        topGradientStartAlpha: _topGradientStartAlpha / 100.0,
+        topGradientMidAlpha: _topGradientMidAlpha / 100.0,
+        topGradientMidStop: _topGradientMidStop / 100.0,
         watchedPercentsListenable: _videoWatchedPercents,
         child: Stack(
           fit: StackFit.expand,
@@ -7538,6 +7568,69 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 onSave: (v) => _fullscreenControlsBottom = v,
               ),
             ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-fullscreen-top-gradient-height-row'),
+              title: '전체화면 상단 그라데이션 높이',
+              subtitle: '$_fullscreenTopGradientHeight dp',
+              onTap: () => _openDpSliderSetting(
+                pickerKey: const Key('fullscreen-top-gradient-height-picker'),
+                title: '전체화면 상단 그라데이션 높이',
+                description: '전체화면 상단 어두운 그라데이션의 세로 높이입니다.',
+                current: _fullscreenTopGradientHeight,
+                min: 0,
+                max: 200,
+                onSave: (v) => _fullscreenTopGradientHeight = v,
+              ),
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-top-gradient-start-alpha-row'),
+              title: '상단 그라데이션 시작 불투명도',
+              subtitle: '$_topGradientStartAlpha %',
+              onTap: () => _openDpSliderSetting(
+                pickerKey: const Key('top-gradient-start-alpha-picker'),
+                title: '상단 그라데이션 시작 불투명도',
+                description: '최상단(0%) 지점의 검은색 불투명도입니다.',
+                current: _topGradientStartAlpha,
+                min: 0,
+                max: 100,
+                unit: '%',
+                onSave: (v) => _topGradientStartAlpha = v,
+              ),
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-top-gradient-mid-alpha-row'),
+              title: '상단 그라데이션 중간 불투명도',
+              subtitle: '$_topGradientMidAlpha %',
+              onTap: () => _openDpSliderSetting(
+                pickerKey: const Key('top-gradient-mid-alpha-picker'),
+                title: '상단 그라데이션 중간 불투명도',
+                description: '중간 지점(stop)의 검은색 불투명도입니다.',
+                current: _topGradientMidAlpha,
+                min: 0,
+                max: 100,
+                unit: '%',
+                onSave: (v) => _topGradientMidAlpha = v,
+              ),
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-top-gradient-mid-stop-row'),
+              title: '상단 그라데이션 중간 위치',
+              subtitle: '$_topGradientMidStop %',
+              onTap: () => _openDpSliderSetting(
+                pickerKey: const Key('top-gradient-mid-stop-picker'),
+                title: '상단 그라데이션 중간 위치',
+                description: '그라데이션 중간 색상이 적용되는 세로 비율입니다.',
+                current: _topGradientMidStop,
+                min: 0,
+                max: 100,
+                unit: '%',
+                onSave: (v) => _topGradientMidStop = v,
+              ),
+            ),
           ],
         ],
       ),
@@ -7551,6 +7644,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     required int current,
     required int min,
     required int max,
+    String unit = 'dp',
     required ValueChanged<int> onSave,
   }) async {
     var draft = current;
@@ -7576,7 +7670,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     IconButton(
-                      tooltip: '1dp 줄이기',
+                      tooltip: '1$unit 줄이기',
                       onPressed: draft > min
                           ? () => update(() => draft -= 1)
                           : null,
@@ -7585,7 +7679,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     SizedBox(
                       width: 88,
                       child: Text(
-                        '$draft dp',
+                        '$draft $unit',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontSize: ReplicaFontSize.sheetTitle,
@@ -7594,7 +7688,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       ),
                     ),
                     IconButton(
-                      tooltip: '1dp 늘리기',
+                      tooltip: '1$unit 늘리기',
                       onPressed: draft < max
                           ? () => update(() => draft += 1)
                           : null,

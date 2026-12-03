@@ -15,6 +15,10 @@ class VideoAppearance extends InheritedWidget {
     this.fullscreenTopInset = defaultFullscreenTopInset,
     this.fullscreenSeekBarBottom = defaultFullscreenSeekBarBottom,
     this.fullscreenControlsBottom = defaultFullscreenControlsBottom,
+    this.fullscreenTopGradientHeight = defaultFullscreenTopGradientHeight,
+    this.topGradientStartAlpha = defaultTopGradientStartAlpha,
+    this.topGradientMidAlpha = defaultTopGradientMidAlpha,
+    this.topGradientMidStop = defaultTopGradientMidStop,
     this.watchedPercentsListenable,
     required super.child,
   });
@@ -23,12 +27,20 @@ class VideoAppearance extends InheritedWidget {
   static const double defaultFullscreenTopInset = 24.0;
   static const double defaultFullscreenSeekBarBottom = 12.0;
   static const double defaultFullscreenControlsBottom = 42.0;
+  static const double defaultFullscreenTopGradientHeight = 76.0;
+  static const double defaultTopGradientStartAlpha = 0.60;
+  static const double defaultTopGradientMidAlpha = 0.07;
+  static const double defaultTopGradientMidStop = 0.45;
 
   final double radius;
   final double controlHeight;
   final double fullscreenTopInset;
   final double fullscreenSeekBarBottom;
   final double fullscreenControlsBottom;
+  final double fullscreenTopGradientHeight;
+  final double topGradientStartAlpha;
+  final double topGradientMidAlpha;
+  final double topGradientMidStop;
   final ValueListenable<Map<String, int>>? watchedPercentsListenable;
 
   static double radiusOf(BuildContext context) =>
@@ -54,6 +66,26 @@ class VideoAppearance extends InheritedWidget {
           .dependOnInheritedWidgetOfExactType<VideoAppearance>()
           ?.fullscreenControlsBottom ??
       defaultFullscreenControlsBottom;
+  static double fullscreenTopGradientHeightOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+          ?.fullscreenTopGradientHeight ??
+      defaultFullscreenTopGradientHeight;
+  static double topGradientStartAlphaOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+          ?.topGradientStartAlpha ??
+      defaultTopGradientStartAlpha;
+  static double topGradientMidAlphaOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+          ?.topGradientMidAlpha ??
+      defaultTopGradientMidAlpha;
+  static double topGradientMidStopOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+          ?.topGradientMidStop ??
+      defaultTopGradientMidStop;
   static ValueListenable<Map<String, int>>? watchedPercentsOf(
     BuildContext context,
   ) => context
@@ -67,6 +99,10 @@ class VideoAppearance extends InheritedWidget {
       fullscreenTopInset != oldWidget.fullscreenTopInset ||
       fullscreenSeekBarBottom != oldWidget.fullscreenSeekBarBottom ||
       fullscreenControlsBottom != oldWidget.fullscreenControlsBottom ||
+      fullscreenTopGradientHeight != oldWidget.fullscreenTopGradientHeight ||
+      topGradientStartAlpha != oldWidget.topGradientStartAlpha ||
+      topGradientMidAlpha != oldWidget.topGradientMidAlpha ||
+      topGradientMidStop != oldWidget.topGradientMidStop ||
       watchedPercentsListenable != oldWidget.watchedPercentsListenable;
 }
 

@@ -384,6 +384,15 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
       );
       final fullscreenControlsBottom =
           VideoAppearance.fullscreenControlsBottomOf(context);
+      final fullscreenTopGradientHeight =
+          VideoAppearance.fullscreenTopGradientHeightOf(context);
+      final topGradientStartAlpha = VideoAppearance.topGradientStartAlphaOf(
+        context,
+      );
+      final topGradientMidAlpha = VideoAppearance.topGradientMidAlphaOf(
+        context,
+      );
+      final topGradientMidStop = VideoAppearance.topGradientMidStopOf(context);
       final bottomInset = widget.fullscreen
           ? fullscreenControlsBottom
           : (widget.layoutBuilder == null ? 30.0 : 12.0);
@@ -501,19 +510,19 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                 top: 0,
                 left: 0,
                 right: 0,
-                height: widget.fullscreen ? 76 : 68,
-                child: const IgnorePointer(
+                height: widget.fullscreen ? fullscreenTopGradientHeight : 68,
+                child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Color(0x99000000),
-                          Color(0x11000000),
+                          Colors.black.withValues(alpha: topGradientStartAlpha),
+                          Colors.black.withValues(alpha: topGradientMidAlpha),
                           Colors.transparent,
                         ],
-                        stops: [0, .45, 1],
+                        stops: [0, topGradientMidStop, 1],
                       ),
                     ),
                   ),
