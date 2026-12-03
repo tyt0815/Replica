@@ -392,10 +392,6 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
       final topGradientStartAlpha = VideoAppearance.topGradientStartAlphaOf(
         context,
       );
-      final topGradientMidAlpha = VideoAppearance.topGradientMidAlphaOf(
-        context,
-      );
-      final topGradientMidStop = VideoAppearance.topGradientMidStopOf(context);
       final bottomInset = widget.fullscreen
           ? fullscreenControlsBottom
           : (widget.layoutBuilder == null ? 30.0 : 12.0);
@@ -524,10 +520,8 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                         end: Alignment.bottomCenter,
                         colors: [
                           Colors.black.withValues(alpha: topGradientStartAlpha),
-                          Colors.black.withValues(alpha: topGradientMidAlpha),
                           Colors.transparent,
                         ],
-                        stops: [0, topGradientMidStop, 1],
                       ),
                     ),
                   ),

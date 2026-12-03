@@ -140,8 +140,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   int _fullscreenTopGradientHeight = 76;
   int _inlineTopGradientHeight = 68;
   int _topGradientStartAlpha = 60;
-  int _topGradientMidAlpha = 7;
-  int _topGradientMidStop = 45;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -847,14 +845,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           if (rawGradStart != null) {
             _topGradientStartAlpha = rawGradStart.clamp(0, 100);
           }
-          final rawGradMid = (raw['top_gradient_mid_alpha'] as num?)?.round();
-          if (rawGradMid != null) {
-            _topGradientMidAlpha = rawGradMid.clamp(0, 100);
-          }
-          final rawGradStop = (raw['top_gradient_mid_stop'] as num?)?.round();
-          if (rawGradStop != null) {
-            _topGradientMidStop = rawGradStop.clamp(0, 100);
-          }
           final favCountries = raw['favorite_music_countries'];
           if (favCountries is List) {
             _favoriteMusicCountries = favCountries
@@ -930,8 +920,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'fullscreen_top_gradient_height': _fullscreenTopGradientHeight,
       'inline_top_gradient_height': _inlineTopGradientHeight,
       'top_gradient_start_alpha': _topGradientStartAlpha,
-      'top_gradient_mid_alpha': _topGradientMidAlpha,
-      'top_gradient_mid_stop': _topGradientMidStop,
       'favorite_music_countries': _favoriteMusicCountries,
     });
   }
@@ -5129,8 +5117,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         fullscreenTopGradientHeight: _fullscreenTopGradientHeight.toDouble(),
         inlineTopGradientHeight: _inlineTopGradientHeight.toDouble(),
         topGradientStartAlpha: _topGradientStartAlpha / 100.0,
-        topGradientMidAlpha: _topGradientMidAlpha / 100.0,
-        topGradientMidStop: _topGradientMidStop / 100.0,
         watchedPercentsListenable: _videoWatchedPercents,
         child: Stack(
           fit: StackFit.expand,
@@ -7614,44 +7600,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               onTap: () => _openDpSliderSetting(
                 pickerKey: const Key('top-gradient-start-alpha-picker'),
                 title: '상단 그라데이션 시작 불투명도',
-                description: '최상단(0%) 지점의 검은색 불투명도입니다.',
+                description: '최상단(0%)에서 하단(0%)까지 직선으로 옅어지는 시작 불투명도입니다.',
                 current: _topGradientStartAlpha,
                 min: 0,
                 max: 100,
                 unit: '%',
                 onSave: (v) => _topGradientStartAlpha = v,
-              ),
-            ),
-            _buildSettingsNavigationRow(
-              theme,
-              key: const Key('settings-top-gradient-mid-alpha-row'),
-              title: '상단 그라데이션 중간 불투명도',
-              subtitle: '$_topGradientMidAlpha %',
-              onTap: () => _openDpSliderSetting(
-                pickerKey: const Key('top-gradient-mid-alpha-picker'),
-                title: '상단 그라데이션 중간 불투명도',
-                description: '중간 지점(stop)의 검은색 불투명도입니다.',
-                current: _topGradientMidAlpha,
-                min: 0,
-                max: 100,
-                unit: '%',
-                onSave: (v) => _topGradientMidAlpha = v,
-              ),
-            ),
-            _buildSettingsNavigationRow(
-              theme,
-              key: const Key('settings-top-gradient-mid-stop-row'),
-              title: '상단 그라데이션 중간 위치',
-              subtitle: '$_topGradientMidStop %',
-              onTap: () => _openDpSliderSetting(
-                pickerKey: const Key('top-gradient-mid-stop-picker'),
-                title: '상단 그라데이션 중간 위치',
-                description: '그라데이션 중간 색상이 적용되는 세로 비율입니다.',
-                current: _topGradientMidStop,
-                min: 0,
-                max: 100,
-                unit: '%',
-                onSave: (v) => _topGradientMidStop = v,
               ),
             ),
           ],
