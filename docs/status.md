@@ -1,5 +1,14 @@
 # 개발 상태
 
+## 0.26.1 배포 결과
+
+- [v0.26.1](https://github.com/tyt0815/Replica/releases/tag/v0.26.1)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `d6abc9b`, 앱 버전은 `0.26.1+72`이다.
+- [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart): 분할 화면 핸들의 배경 캡슐을 제거해 세로 점(`⋮`)만 남겼다. 분할 화면 기본 탐색 창 너비를 `400dp`, 화면 간격을 `8dp`(터치 영역 `16dp`)로 조정하고, 길게 누르지 않고 즉시 좌우 드래그로 크기를 조절하도록 변경했다.
+- [widget_test.dart](../apps/replica/test/widget_test.dart): 기본 `400dp`·간격 `8dp` 분할 배치와 즉시 드래그 크기 조절·저장 테스트를 갱신했다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.26.1.md` 종료 코드 0으로 포맷(62개 파일)·정적 분석·Flutter 테스트 102개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.26.1-release.apk`(26.5MB)와 `Replica-0.26.1-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `afac6c9faaface154361e3b6353593b8370110aae6e62b5032041466594351b5`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 핸들 즉시 드래그 체감 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.26.0 배포 결과
 
 - [v0.26.0](https://github.com/tyt0815/Replica/releases/tag/v0.26.0)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `1427266`, 앱 버전은 `0.26.0+71`이다.
