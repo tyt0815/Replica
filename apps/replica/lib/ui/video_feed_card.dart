@@ -11,14 +11,49 @@ class VideoAppearance extends InheritedWidget {
   const VideoAppearance({
     super.key,
     required this.radius,
+    this.controlHeight = defaultControlHeight,
+    this.fullscreenTopInset = defaultFullscreenTopInset,
+    this.fullscreenSeekBarBottom = defaultFullscreenSeekBarBottom,
+    this.fullscreenControlsBottom = defaultFullscreenControlsBottom,
     this.watchedPercentsListenable,
     required super.child,
   });
+
+  static const double defaultControlHeight = 34.0;
+  static const double defaultFullscreenTopInset = 24.0;
+  static const double defaultFullscreenSeekBarBottom = 12.0;
+  static const double defaultFullscreenControlsBottom = 42.0;
+
   final double radius;
+  final double controlHeight;
+  final double fullscreenTopInset;
+  final double fullscreenSeekBarBottom;
+  final double fullscreenControlsBottom;
   final ValueListenable<Map<String, int>>? watchedPercentsListenable;
+
   static double radiusOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<VideoAppearance>()?.radius ??
       5;
+  static double controlHeightOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+          ?.controlHeight ??
+      defaultControlHeight;
+  static double fullscreenTopInsetOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+          ?.fullscreenTopInset ??
+      defaultFullscreenTopInset;
+  static double fullscreenSeekBarBottomOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+          ?.fullscreenSeekBarBottom ??
+      defaultFullscreenSeekBarBottom;
+  static double fullscreenControlsBottomOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+          ?.fullscreenControlsBottom ??
+      defaultFullscreenControlsBottom;
   static ValueListenable<Map<String, int>>? watchedPercentsOf(
     BuildContext context,
   ) => context
@@ -28,6 +63,10 @@ class VideoAppearance extends InheritedWidget {
   @override
   bool updateShouldNotify(VideoAppearance oldWidget) =>
       radius != oldWidget.radius ||
+      controlHeight != oldWidget.controlHeight ||
+      fullscreenTopInset != oldWidget.fullscreenTopInset ||
+      fullscreenSeekBarBottom != oldWidget.fullscreenSeekBarBottom ||
+      fullscreenControlsBottom != oldWidget.fullscreenControlsBottom ||
       watchedPercentsListenable != oldWidget.watchedPercentsListenable;
 }
 

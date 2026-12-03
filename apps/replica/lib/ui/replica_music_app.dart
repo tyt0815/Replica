@@ -38,7 +38,7 @@ import 'replica_back_button.dart';
 import 'replica_button_surface.dart';
 import 'replica_window.dart';
 
-enum _SettingsSection { appInfo, display, quality, storage }
+enum _SettingsSection { appInfo, display, quality, storage, developer }
 
 enum _MediaWindow { music, video }
 
@@ -131,6 +131,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   MusicFeedPlaylist? _selectedMusicPlaylist;
   final _musicPlaylistFeed = _VideoFeed();
   static const double _thumbnailRadius = 5.0;
+  static const int _minVideoControlHeight = 20;
+  static const int _maxVideoControlHeight = 64;
+  int _videoControlHeight = 34;
+  int _fullscreenTopInset = 24;
+  int _fullscreenSeekBarBottom = 12;
+  int _fullscreenControlsBottom = 42;
   final GlobalKey<ScaffoldMessengerState> _messengerKey =
       GlobalKey<ScaffoldMessengerState>();
 
@@ -799,6 +805,28 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               rawSplitWidth >= _minSplitPaneWidth) {
             _splitWorkspaceWidth = rawSplitWidth;
           }
+          final rawControlHeight = (raw['video_control_height'] as num?)
+              ?.round();
+          if (rawControlHeight != null) {
+            _videoControlHeight = rawControlHeight.clamp(
+              _minVideoControlHeight,
+              _maxVideoControlHeight,
+            );
+          }
+          final rawFsTop = (raw['fullscreen_top_inset'] as num?)?.round();
+          if (rawFsTop != null) {
+            _fullscreenTopInset = rawFsTop.clamp(0, 80);
+          }
+          final rawFsSeekBottom = (raw['fullscreen_seekbar_bottom'] as num?)
+              ?.round();
+          if (rawFsSeekBottom != null) {
+            _fullscreenSeekBarBottom = rawFsSeekBottom.clamp(0, 80);
+          }
+          final rawFsControlsBottom =
+              (raw['fullscreen_controls_bottom'] as num?)?.round();
+          if (rawFsControlsBottom != null) {
+            _fullscreenControlsBottom = rawFsControlsBottom.clamp(0, 120);
+          }
           final favCountries = raw['favorite_music_countries'];
           if (favCountries is List) {
             _favoriteMusicCountries = favCountries
@@ -867,6 +895,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'auto_delete_unused_days': _autoDeleteUnusedDays,
       'max_storage_gb': _maxStorageGb,
       'split_workspace_width': _splitWorkspaceWidth,
+      'video_control_height': _videoControlHeight,
+      'fullscreen_top_inset': _fullscreenTopInset,
+      'fullscreen_seekbar_bottom': _fullscreenSeekBarBottom,
+      'fullscreen_controls_bottom': _fullscreenControlsBottom,
       'favorite_music_countries': _favoriteMusicCountries,
     });
   }
@@ -5057,6 +5089,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       themeMode: _themeMode,
       builder: (_, child) => VideoAppearance(
         radius: _thumbnailRadius.toDouble(),
+        controlHeight: _videoControlHeight.toDouble(),
+        fullscreenTopInset: _fullscreenTopInset.toDouble(),
+        fullscreenSeekBarBottom: _fullscreenSeekBarBottom.toDouble(),
+        fullscreenControlsBottom: _fullscreenControlsBottom.toDouble(),
         watchedPercentsListenable: _videoWatchedPercents,
         child: Stack(
           fit: StackFit.expand,
@@ -7318,6 +7354,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         Icons.storage_rounded,
         'settings-storage-category',
       ),
+      (
+        _SettingsSection.developer,
+        '개발자 설정',
+        Icons.developer_mode_rounded,
+        'settings-developer-category',
+      ),
     ];
     return ReplicaFloatingBackOverlay(
       tooltip: '뒤로',
@@ -7351,6 +7393,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _SettingsSection.display => '디스플레이',
       _SettingsSection.quality => '품질',
       _SettingsSection.storage => '저장소 관리',
+      _SettingsSection.developer => '개발자 설정',
     };
     return ReplicaFloatingBackOverlay(
       tooltip: '뒤로',
@@ -7434,9 +7477,152 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               onTap: _openMaxStoragePickerDialog,
             ),
           ],
+          if (section == _SettingsSection.developer) ...[
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-video-control-height-row'),
+              title: '영상 컨트롤 줄 높이',
+              subtitle: '$_videoControlHeight dp',
+              onTap: () => _openDpSliderSetting(
+                pickerKey: const Key('video-control-height-picker'),
+                title: '영상 컨트롤 줄 높이',
+                description: '재생 시간, 챕터, 전체화면 버튼의 높이와 지름을 통일합니다.',
+                current: _videoControlHeight,
+                min: _minVideoControlHeight,
+                max: _maxVideoControlHeight,
+                onSave: (v) => _videoControlHeight = v,
+              ),
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-fullscreen-top-inset-row'),
+              title: '전체화면 상단 여백',
+              subtitle: '$_fullscreenTopInset dp',
+              onTap: () => _openDpSliderSetting(
+                pickerKey: const Key('fullscreen-top-inset-picker'),
+                title: '전체화면 상단 여백',
+                description: '전체화면 상단 바(제목·설정 버튼 줄)의 위쪽 여백입니다.',
+                current: _fullscreenTopInset,
+                min: 0,
+                max: 80,
+                onSave: (v) => _fullscreenTopInset = v,
+              ),
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-fullscreen-seekbar-bottom-row'),
+              title: '전체화면 재생바 하단 여백',
+              subtitle: '$_fullscreenSeekBarBottom dp',
+              onTap: () => _openDpSliderSetting(
+                pickerKey: const Key('fullscreen-seekbar-bottom-picker'),
+                title: '전체화면 재생바 하단 여백',
+                description: '전체화면 하단 재생바의 아래쪽 여백입니다.',
+                current: _fullscreenSeekBarBottom,
+                min: 0,
+                max: 80,
+                onSave: (v) => _fullscreenSeekBarBottom = v,
+              ),
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-fullscreen-controls-bottom-row'),
+              title: '전체화면 컨트롤 줄 하단 여백',
+              subtitle: '$_fullscreenControlsBottom dp',
+              onTap: () => _openDpSliderSetting(
+                pickerKey: const Key('fullscreen-controls-bottom-picker'),
+                title: '전체화면 컨트롤 줄 하단 여백',
+                description: '전체화면 재생 시간·챕터·전체화면 닫기 줄의 아래쪽 여백입니다.',
+                current: _fullscreenControlsBottom,
+                min: 0,
+                max: 120,
+                onSave: (v) => _fullscreenControlsBottom = v,
+              ),
+            ),
+          ],
         ],
       ),
     );
+  }
+
+  Future<void> _openDpSliderSetting({
+    required Key pickerKey,
+    required String title,
+    required String description,
+    required int current,
+    required int min,
+    required int max,
+    required ValueChanged<int> onSave,
+  }) async {
+    var draft = current;
+    final chosen = await _showPaneWindow<int>(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, update) {
+          final theme = Theme.of(ctx);
+          return ReplicaActionWindow(
+            key: pickerKey,
+            title: Text(title),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  description,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    IconButton(
+                      tooltip: '1dp 줄이기',
+                      onPressed: draft > min
+                          ? () => update(() => draft -= 1)
+                          : null,
+                      icon: const Icon(Icons.remove_rounded),
+                    ),
+                    SizedBox(
+                      width: 88,
+                      child: Text(
+                        '$draft dp',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize: ReplicaFontSize.sheetTitle,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '1dp 늘리기',
+                      onPressed: draft < max
+                          ? () => update(() => draft += 1)
+                          : null,
+                      icon: const Icon(Icons.add_rounded),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: draft.toDouble(),
+                  min: min.toDouble(),
+                  max: max.toDouble(),
+                  divisions: max - min,
+                  activeColor: replicaAccentColor,
+                  onChanged: (value) => update(() => draft = value.round()),
+                ),
+              ],
+            ),
+            actions: _settingsWindowActions(
+              ctx,
+              () => Navigator.of(ctx).pop(draft),
+            ),
+          );
+        },
+      ),
+    );
+    if (chosen == null || chosen == current || !mounted) return;
+    setState(() => onSave(chosen));
+    await _saveAppSettings();
   }
 
   String _themeModeLabel(ThemeMode mode) => switch (mode) {

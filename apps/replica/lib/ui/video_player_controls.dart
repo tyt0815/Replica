@@ -377,8 +377,16 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
       final session = widget.session;
       final showControls = _controlsVisible && _holdOriginalSpeed == null;
       final sideInset = widget.fullscreen ? 16.0 : 12.0;
+      final controlHeight = VideoAppearance.controlHeightOf(context);
+      final fullscreenTopInset = VideoAppearance.fullscreenTopInsetOf(context);
+      final fullscreenSeekBarBottom = VideoAppearance.fullscreenSeekBarBottomOf(
+        context,
+      );
+      final fullscreenControlsBottom =
+          VideoAppearance.fullscreenControlsBottomOf(context);
+      final fullscreenIconSize = (controlHeight * 0.65).clamp(16.0, 28.0);
       final bottomInset = widget.fullscreen
-          ? 42.0
+          ? fullscreenControlsBottom
           : (widget.layoutBuilder == null ? 30.0 : 12.0);
       final chapterFractions = session.durationMs > 0
           ? session.chapters
@@ -562,7 +570,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
               ),
             if (showControls) ...[
               Positioned(
-                top: widget.fullscreen ? 24 : 4,
+                top: widget.fullscreen ? fullscreenTopInset : 4,
                 left: widget.fullscreen ? sideInset : 4,
                 right: widget.fullscreen ? sideInset : 4,
                 child: Row(
@@ -670,31 +678,34 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                 child: Row(
                   children: [
                     _VideoControlBackground(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
-                        ),
-                        child: ListenableBuilder(
-                          listenable: session,
-                          builder: (context, _) {
-                            final position =
-                                _dragPosition?.round() ?? session.positionMs;
-                            final durationLabel = session.durationMs > 0
-                                ? videoClock(session.durationMs)
-                                : session.track.duration.isNotEmpty
-                                ? session.track.duration
-                                : '0:00';
-                            return Text(
-                              '${videoClock(position)} / $durationLabel',
-                              key: const Key('video-progress-time'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            );
-                          },
+                      child: SizedBox(
+                        height: controlHeight,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Center(
+                            child: ListenableBuilder(
+                              listenable: session,
+                              builder: (context, _) {
+                                final position =
+                                    _dragPosition?.round() ??
+                                    session.positionMs;
+                                final durationLabel = session.durationMs > 0
+                                    ? videoClock(session.durationMs)
+                                    : session.track.duration.isNotEmpty
+                                    ? session.track.duration
+                                    : '0:00';
+                                return Text(
+                                  '${videoClock(position)} / $durationLabel',
+                                  key: const Key('video-progress-time'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -708,32 +719,34 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                                 child: InkWell(
                                   key: const Key('video-chapters'),
                                   onTap: _openChapters,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 8,
-                                      horizontal: 10,
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            session.currentChapter?.title ??
-                                                '챕터',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 12.5,
+                                  child: SizedBox(
+                                    height: controlHeight,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              session.currentChapter?.title ??
+                                                  '챕터',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 12.5,
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                        const Icon(
-                                          Icons.chevron_right_rounded,
-                                          color: Colors.white,
-                                          size: 18,
-                                        ),
-                                      ],
+                                          const Icon(
+                                            Icons.chevron_right_rounded,
+                                            color: Colors.white,
+                                            size: 18,
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -747,9 +760,9 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                         tooltip: widget.fullscreen ? '전체화면 닫기' : '전체화면',
                         onPressed: () => _navigate(widget.onFullscreen),
                         padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 34,
-                          height: 34,
+                        constraints: BoxConstraints.tightFor(
+                          width: controlHeight,
+                          height: controlHeight,
                         ),
                         style: IconButton.styleFrom(
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -759,7 +772,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                               ? Icons.fullscreen_exit_rounded
                               : Icons.fullscreen_rounded,
                           color: Colors.white,
-                          size: 22,
+                          size: fullscreenIconSize,
                         ),
                       ),
                     ),
@@ -829,7 +842,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
             if (_holdOriginalSpeed != null)
               Positioned(
                 key: const Key('video-hold-speed-indicator'),
-                top: 12,
+                top: widget.fullscreen ? fullscreenTopInset : 12,
                 left: 0,
                 right: 0,
                 child: const IgnorePointer(
@@ -917,7 +930,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                 Positioned(
                   left: widget.fullscreen ? sideInset : 0,
                   right: widget.fullscreen ? sideInset : 0,
-                  bottom: widget.fullscreen ? 12 : 0,
+                  bottom: widget.fullscreen ? fullscreenSeekBarBottom : 0,
                   child: seekBar,
                 ),
             ],
@@ -933,7 +946,7 @@ class _VideoControlBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: Colors.black.withValues(alpha: .41),
-    borderRadius: BorderRadius.circular(24),
+    borderRadius: BorderRadius.circular(999),
     clipBehavior: Clip.antiAlias,
     child: child,
   );
