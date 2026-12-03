@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/error_reporter.dart';
 import '../core/json_storage.dart';
@@ -8336,18 +8337,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
             child: Row(
               children: [
-                Container(
-                  width: 24,
+                SvgPicture.asset(
+                  'assets/branding/shorts.svg',
+                  key: const Key('home-shorts-icon'),
                   height: 24,
-                  decoration: BoxDecoration(
-                    color: replicaAccentColor,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  child: const Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 16,
-                  ),
                 ),
                 const SizedBox(width: 8),
                 Text(
