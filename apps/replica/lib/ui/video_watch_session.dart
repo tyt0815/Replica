@@ -135,6 +135,18 @@ class VideoWatchSession extends ChangeNotifier {
   bool sendingComment = false;
   String? selectedCommentSort;
 
+  String? _trackPublishedAge(DateTime now) {
+    final sep = RegExp(r'\s*[·•]\s*');
+    for (final raw in [track.videoLine1, track.videoLine2]) {
+      if (raw == null || raw.isEmpty) continue;
+      for (final part in raw.split(sep)) {
+        final formatted = formatVideoMetadata(part, now: now);
+        if (formatted.endsWith(' 전')) return formatted;
+      }
+    }
+    return null;
+  }
+
   String get displayTitle => title ?? track.title;
   String get displayChannel => channelTitle ?? track.artist;
   String? get displaySubscribers => subscribers
@@ -195,6 +207,7 @@ class VideoWatchSession extends ChangeNotifier {
           )
           .toList();
       final now = DateTime.now();
+      final feedAge = _trackPublishedAge(now);
       facts = rawFacts
           .map((fact) {
             if (RegExp(
@@ -207,21 +220,40 @@ class VideoWatchSession extends ChangeNotifier {
                 allowBareViews: true,
               );
             }
+            final valueAge = formatVideoMetadata(fact.value, now: now);
+            if (valueAge.endsWith(' 전')) return valueAge;
             final date = parseVideoPublicationDate(fact.value);
-            if (date != null) return formatVideoMetadata(fact.value, now: now);
+            if (date != null) {
+              return valueAge == '오늘' && feedAge != null ? feedAge : valueAge;
+            }
             final combined = [
               fact.value,
               fact.label,
             ].where((text) => text.isNotEmpty).join(' ');
             final formatted = formatVideoMetadata(combined, now: now);
-            if (formatted != combined) return formatted;
+            if (formatted != combined) {
+              return formatted == '오늘' && feedAge != null ? feedAge : formatted;
+            }
+            final reversed = [
+              fact.label,
+              fact.value,
+            ].where((text) => text.isNotEmpty).join(' ');
+            final reversedFormatted = formatVideoMetadata(reversed, now: now);
+            if (reversedFormatted != reversed) {
+              return reversedFormatted == '오늘' && feedAge != null
+                  ? feedAge
+                  : reversedFormatted;
+            }
             final age = formatVideoMetadata(fact.label, now: now);
             if (age.endsWith(' 전')) return age;
-            final value = formatVideoMetadata(fact.value, now: now);
-            return value == fact.value ? combined : value;
+            return valueAge == fact.value ? combined : valueAge;
           })
           .where((text) => text.isNotEmpty)
           .toList();
+      if (feedAge != null &&
+          !facts.any((text) => text.endsWith(' 전') || text == '오늘')) {
+        facts.add(feedAge);
+      }
       chapters =
           rows(data['chapters'])
               .map(

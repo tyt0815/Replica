@@ -29,6 +29,13 @@ String formatVideoMetadata(
     }
   }
 
+  final koRelative = RegExp(
+    r'^(?:(?:스트리밍\s*시간|최초\s*공개|게시일)\s*:?\s*)?(\d+)\s*(초|분|시간|일|주|개월|년)\s*전$',
+  ).firstMatch(value);
+  if (koRelative != null) {
+    return '${koRelative[1]}${koRelative[2]} 전';
+  }
+
   final relative = RegExp(
     r'^(?:(?:streamed|premiered)\s+)?(\d+)\s+(seconds?|minutes?|hours?|days?|weeks?|months?|years?)\s+ago$',
     caseSensitive: false,
@@ -83,7 +90,17 @@ String formatVideoAge(Duration age) {
 DateTime? parseVideoPublicationDate(String text) =>
     _parsePublication(text.trim())?.time;
 
-({DateTime time, bool dateOnly})? _parsePublication(String text) {
+({DateTime time, bool dateOnly})? _parsePublication(String rawText) {
+  final text = rawText
+      .trim()
+      .replaceFirst(
+        RegExp(
+          r'^(?:스트리밍\s*시간|최초\s*공개|게시일|streamed\s+live\s+on|premiered|published\s+on)\s*:?\s*',
+          caseSensitive: false,
+        ),
+        '',
+      )
+      .trim();
   final numeric = RegExp(
     r'^(\d{4})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})\s*[.일]?$',
   ).firstMatch(text);
@@ -92,6 +109,16 @@ DateTime? parseVideoPublicationDate(String text) =>
       int.parse(numeric[1]!),
       int.parse(numeric[2]!),
       int.parse(numeric[3]!),
+    );
+  }
+  final koreanMonthDayYear = RegExp(
+    r'^(\d{1,2})\s*월\s*(\d{1,2})\s*일,?\s+(\d{4})\s*년?$',
+  ).firstMatch(text);
+  if (koreanMonthDayYear != null) {
+    return _dateOnly(
+      int.parse(koreanMonthDayYear[3]!),
+      int.parse(koreanMonthDayYear[1]!),
+      int.parse(koreanMonthDayYear[2]!),
     );
   }
   if (RegExp(r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}').hasMatch(text)) {

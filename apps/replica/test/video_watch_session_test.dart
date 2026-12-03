@@ -169,6 +169,50 @@ void main() {
     },
   );
 
+  test('Watch facts format Korean month-day-year factoids and preserve hourly feed age', () async {
+    final now = DateTime.now();
+    final twoDaysAgo = now.subtract(const Duration(days: 2));
+    final monthDaySession = _session(
+      _SessionCore(
+        (_) async => {
+          'facts': [
+            {'value': '12,000', 'label': '조회수'},
+            {
+              'value': '${twoDaysAgo.month}월 ${twoDaysAgo.day}일',
+              'label': '${twoDaysAgo.year}년',
+            },
+          ],
+        },
+      ),
+    );
+    addTearDown(monthDaySession.dispose);
+    await monthDaySession.loadDetails();
+    expect(monthDaySession.displayMetadata, ['조회수 1.2만', '2일 전']);
+
+    final hourlySession = VideoWatchSession(
+      _SessionCore(
+        (_) async => {
+          'facts': [
+            {'value': '5,000', 'label': '조회수'},
+            {'value': '${now.month}월 ${now.day}일', 'label': '${now.year}년'},
+          ],
+        },
+      ),
+      const TrackItem(
+        id: 'vid-hour',
+        title: 'Hourly Video',
+        artist: 'Channel',
+        duration: '1:00',
+        coverColor: Colors.red,
+        videoLine2: '조회수 5천회 · 1시간 전',
+      ),
+      onPlaying: () {},
+    );
+    addTearDown(hourlySession.dispose);
+    await hourlySession.loadDetails();
+    expect(hourlySession.displayMetadata, ['조회수 5000', '1시간 전']);
+  });
+
   test('Timestamps parse clock bounds and keep long running video clocks', () {
     expect(videoTimestampMs('0:00'), 0);
     expect(videoTimestampMs('13:29'), 809000);
