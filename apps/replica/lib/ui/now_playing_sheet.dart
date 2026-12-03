@@ -90,7 +90,8 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
   bool _isDownloading = false;
   bool _shuffleEnabled = false;
   PlaybackRepeatMode _repeatMode = PlaybackRepeatMode.all;
-  int _queueLength = 0;
+  List<TrackItem>? _queue;
+  String _queueDuration = '';
 
   @override
   void initState() {
@@ -195,14 +196,17 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
         _isDownloading != snapshot.isDownloading ||
         _shuffleEnabled != snapshot.shuffleEnabled ||
         _repeatMode != snapshot.repeatMode ||
-        _queueLength != snapshot.queue.length;
+        !identical(_queue, snapshot.queue);
 
     _currentTrack = track;
     _isPlaying = snapshot.isPlaying;
     _isDownloading = snapshot.isDownloading;
     _shuffleEnabled = snapshot.shuffleEnabled;
     _repeatMode = snapshot.repeatMode;
-    _queueLength = snapshot.queue.length;
+    if (!identical(_queue, snapshot.queue)) {
+      _queue = snapshot.queue;
+      _queueDuration = formatTotalTracksDuration(snapshot.queue);
+    }
 
     _syncColorFromTrack(track, notify: notify);
     if (notify && structuralChanged && mounted) {
@@ -389,7 +393,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                   ),
                                 ),
                                 Text(
-                                  '${queue.length}곡 · ${formatTotalTracksDuration(queue)}',
+                                  '${queue.length}곡 · $_queueDuration',
                                   key: const Key('now-playing-queue-summary'),
                                   style: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.65),
@@ -691,7 +695,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
     TrackItem track, {
     required bool compact,
   }) {
-    final hasQueueNav = _queueLength > 1;
+    final hasQueueNav = (_queue?.length ?? 0) > 1;
     final repeatIcon = _repeatMode == PlaybackRepeatMode.one
         ? Icons.repeat_one_rounded
         : Icons.repeat_rounded;

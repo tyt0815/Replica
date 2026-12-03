@@ -10254,11 +10254,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     ),
                   if (isAllSongs && !_isEditingPlaylist)
                     ...() {
-                      final downloadedIds = playlist.tracks
-                          .map((t) => t.id)
-                          .toSet();
                       final activeDownloads = _downloadingTracks
-                          .where((t) => !downloadedIds.contains(t.id))
+                          .where((t) => _downloadManager.library[t.id] == null)
                           .toList(growable: false);
                       if (activeDownloads.isEmpty) {
                         return const <Widget>[];
