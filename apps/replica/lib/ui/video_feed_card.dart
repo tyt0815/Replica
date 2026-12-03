@@ -16,6 +16,7 @@ class VideoAppearance extends InheritedWidget {
     this.fullscreenSeekBarBottom = defaultFullscreenSeekBarBottom,
     this.fullscreenControlsBottom = defaultFullscreenControlsBottom,
     this.fullscreenTopGradientHeight = defaultFullscreenTopGradientHeight,
+    this.inlineTopGradientHeight = defaultInlineTopGradientHeight,
     this.topGradientStartAlpha = defaultTopGradientStartAlpha,
     this.topGradientMidAlpha = defaultTopGradientMidAlpha,
     this.topGradientMidStop = defaultTopGradientMidStop,
@@ -28,6 +29,7 @@ class VideoAppearance extends InheritedWidget {
   static const double defaultFullscreenSeekBarBottom = 12.0;
   static const double defaultFullscreenControlsBottom = 42.0;
   static const double defaultFullscreenTopGradientHeight = 76.0;
+  static const double defaultInlineTopGradientHeight = 68.0;
   static const double defaultTopGradientStartAlpha = 0.60;
   static const double defaultTopGradientMidAlpha = 0.07;
   static const double defaultTopGradientMidStop = 0.45;
@@ -38,6 +40,7 @@ class VideoAppearance extends InheritedWidget {
   final double fullscreenSeekBarBottom;
   final double fullscreenControlsBottom;
   final double fullscreenTopGradientHeight;
+  final double inlineTopGradientHeight;
   final double topGradientStartAlpha;
   final double topGradientMidAlpha;
   final double topGradientMidStop;
@@ -71,6 +74,11 @@ class VideoAppearance extends InheritedWidget {
           .dependOnInheritedWidgetOfExactType<VideoAppearance>()
           ?.fullscreenTopGradientHeight ??
       defaultFullscreenTopGradientHeight;
+  static double inlineTopGradientHeightOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<VideoAppearance>()
+          ?.inlineTopGradientHeight ??
+      defaultInlineTopGradientHeight;
   static double topGradientStartAlphaOf(BuildContext context) =>
       context
           .dependOnInheritedWidgetOfExactType<VideoAppearance>()
@@ -100,6 +108,7 @@ class VideoAppearance extends InheritedWidget {
       fullscreenSeekBarBottom != oldWidget.fullscreenSeekBarBottom ||
       fullscreenControlsBottom != oldWidget.fullscreenControlsBottom ||
       fullscreenTopGradientHeight != oldWidget.fullscreenTopGradientHeight ||
+      inlineTopGradientHeight != oldWidget.inlineTopGradientHeight ||
       topGradientStartAlpha != oldWidget.topGradientStartAlpha ||
       topGradientMidAlpha != oldWidget.topGradientMidAlpha ||
       topGradientMidStop != oldWidget.topGradientMidStop ||

@@ -138,6 +138,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   int _fullscreenSeekBarBottom = 12;
   int _fullscreenControlsBottom = 42;
   int _fullscreenTopGradientHeight = 76;
+  int _inlineTopGradientHeight = 68;
   int _topGradientStartAlpha = 60;
   int _topGradientMidAlpha = 7;
   int _topGradientMidStop = 45;
@@ -836,6 +837,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           if (rawFsGradHeight != null) {
             _fullscreenTopGradientHeight = rawFsGradHeight.clamp(0, 200);
           }
+          final rawInlineGradHeight =
+              (raw['inline_top_gradient_height'] as num?)?.round();
+          if (rawInlineGradHeight != null) {
+            _inlineTopGradientHeight = rawInlineGradHeight.clamp(0, 200);
+          }
           final rawGradStart = (raw['top_gradient_start_alpha'] as num?)
               ?.round();
           if (rawGradStart != null) {
@@ -922,6 +928,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'fullscreen_seekbar_bottom': _fullscreenSeekBarBottom,
       'fullscreen_controls_bottom': _fullscreenControlsBottom,
       'fullscreen_top_gradient_height': _fullscreenTopGradientHeight,
+      'inline_top_gradient_height': _inlineTopGradientHeight,
       'top_gradient_start_alpha': _topGradientStartAlpha,
       'top_gradient_mid_alpha': _topGradientMidAlpha,
       'top_gradient_mid_stop': _topGradientMidStop,
@@ -5120,6 +5127,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         fullscreenSeekBarBottom: _fullscreenSeekBarBottom.toDouble(),
         fullscreenControlsBottom: _fullscreenControlsBottom.toDouble(),
         fullscreenTopGradientHeight: _fullscreenTopGradientHeight.toDouble(),
+        inlineTopGradientHeight: _inlineTopGradientHeight.toDouble(),
         topGradientStartAlpha: _topGradientStartAlpha / 100.0,
         topGradientMidAlpha: _topGradientMidAlpha / 100.0,
         topGradientMidStop: _topGradientMidStop / 100.0,
@@ -7581,6 +7589,21 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 min: 0,
                 max: 200,
                 onSave: (v) => _fullscreenTopGradientHeight = v,
+              ),
+            ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-inline-top-gradient-height-row'),
+              title: '일반화면 상단 그라데이션 높이',
+              subtitle: '$_inlineTopGradientHeight dp',
+              onTap: () => _openDpSliderSetting(
+                pickerKey: const Key('inline-top-gradient-height-picker'),
+                title: '일반화면 상단 그라데이션 높이',
+                description: '전체화면이 아닐 때 상단 어두운 그라데이션의 세로 높이입니다.',
+                current: _inlineTopGradientHeight,
+                min: 0,
+                max: 200,
+                onSave: (v) => _inlineTopGradientHeight = v,
               ),
             ),
             _buildSettingsNavigationRow(

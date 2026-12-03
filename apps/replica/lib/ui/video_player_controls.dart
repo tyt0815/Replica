@@ -386,6 +386,9 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
           VideoAppearance.fullscreenControlsBottomOf(context);
       final fullscreenTopGradientHeight =
           VideoAppearance.fullscreenTopGradientHeightOf(context);
+      final inlineTopGradientHeight = VideoAppearance.inlineTopGradientHeightOf(
+        context,
+      );
       final topGradientStartAlpha = VideoAppearance.topGradientStartAlphaOf(
         context,
       );
@@ -510,7 +513,9 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                 top: 0,
                 left: 0,
                 right: 0,
-                height: widget.fullscreen ? fullscreenTopGradientHeight : 68,
+                height: widget.fullscreen
+                    ? fullscreenTopGradientHeight
+                    : inlineTopGradientHeight,
                 child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
