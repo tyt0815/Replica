@@ -734,6 +734,7 @@ class VideoWatchSession extends ChangeNotifier {
   Future<void> selectCaption(String? id) => command('setCaption', {'id': id});
   Future<void> toggleCaptions() =>
       command('setCaptionsEnabled', {'enabled': !captionsEnabled});
+  Future<void> play() => command('play');
   Future<void> pause() => command('pause');
   Future<void> togglePlayback() => command(playing ? 'pause' : 'play');
   Future<void> command(String method, [Map<String, dynamic>? arguments]) async {

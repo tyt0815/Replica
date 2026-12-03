@@ -526,11 +526,6 @@ class MainActivity : AudioServiceActivity() {
         suppressPipOnLeave = false
     }
 
-    override fun onStop() {
-        super.onStop()
-        videoPlayers?.pauseActive()
-    }
-
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (!suppressPipOnLeave && canEnterPip() && !isInPictureInPictureMode) {

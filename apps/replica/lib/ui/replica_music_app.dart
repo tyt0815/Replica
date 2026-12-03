@@ -608,8 +608,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     if (state == AppLifecycleState.resumed) {
       unawaited(_refreshDownloadedTracks());
-    } else if (state == AppLifecycleState.paused && !_inSystemPip) {
-      unawaited(_video?.pause());
     }
   }
 
@@ -1972,6 +1970,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (!mounted || openGeneration != _videoOpenGeneration) return;
       final preferredQuality = onWifi ? _wifiVideoQuality : _mobileVideoQuality;
       final autoplay = _videoAutoplay;
+      _detachVideoMediaListeners();
       _video?.dispose();
       late final VideoWatchSession video;
       video = VideoWatchSession(
@@ -2002,9 +2001,21 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         onPlaying: () {
           if (!mounted || !identical(_video, video)) return;
           unawaited(_playback.pauseForVideo());
+          _syncVideoMediaSession(video);
           setState(() => _preferredMedia = _MediaWindow.video);
         },
       );
+      void onVideoMediaChanged() {
+        if (!mounted || !identical(_video, video)) return;
+        if (video.playing ||
+            widget.audioServiceHandler?.hasExternalSession == true) {
+          _syncVideoMediaSession(video);
+        }
+      }
+
+      _videoMediaListener = onVideoMediaChanged;
+      video.controlsChanges.addListener(onVideoMediaChanged);
+      video.contentChanges.addListener(onVideoMediaChanged);
       _video = video;
       unawaited(_playback.pauseForVideo());
       video.load();
@@ -2138,11 +2149,108 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
+  VoidCallback? _videoMediaListener;
+
+  void _detachVideoMediaListeners() {
+    final listener = _videoMediaListener;
+    final video = _video;
+    if (listener != null && video != null) {
+      video.controlsChanges.removeListener(listener);
+      video.contentChanges.removeListener(listener);
+    }
+    _videoMediaListener = null;
+  }
+
+  void _syncVideoMediaSession(VideoWatchSession video) {
+    final handler = widget.audioServiceHandler;
+    if (handler == null || !identical(_video, video)) return;
+    final queue = _videoPlaylistQueue;
+    final hasQueueControls =
+        (queue != null && queue.tracks.length > 1) || video.related.isNotEmpty;
+    handler.attachExternalSession(
+      onPlay: () async {
+        if (!mounted || !identical(_video, video)) return;
+        await _playback.pauseForVideo();
+        await video.play();
+      },
+      onPause: () async {
+        if (!mounted || !identical(_video, video)) return;
+        await video.pause();
+      },
+      onStop: () async {
+        if (!mounted || !identical(_video, video)) return;
+        _closeVideo();
+      },
+      onSeek: (pos) async {
+        if (!mounted || !identical(_video, video)) return;
+        await video.seekTo(pos.inMilliseconds);
+      },
+      onSkipNext: () async {
+        if (!mounted || !identical(_video, video)) return;
+        final currentQueue = _videoPlaylistQueue;
+        final nextIdx = currentQueue?.nextIndex;
+        if (nextIdx != null) {
+          await _openPlaylistQueueIndex(nextIdx);
+          return;
+        }
+        final next = video.related.firstOrNull;
+        if (next != null) {
+          await _openVideo(next.track);
+        }
+      },
+      onSkipPrevious: () async {
+        if (!mounted || !identical(_video, video)) return;
+        if (video.positionMs > ReplicaPlaybackController.restartThresholdMs) {
+          await video.seekTo(0);
+          return;
+        }
+        final currentQueue = _videoPlaylistQueue;
+        final prevIdx = currentQueue == null || currentQueue.tracks.length <= 1
+            ? null
+            : currentQueue.currentIndex > 0
+            ? currentQueue.currentIndex - 1
+            : (currentQueue.repeat ? currentQueue.tracks.length - 1 : null);
+        if (prevIdx != null) {
+          await _openPlaylistQueueIndex(prevIdx);
+        } else {
+          await video.seekTo(0);
+        }
+      },
+    );
+    handler.updateNowPlaying(
+      track: TrackItem(
+        id: video.track.id,
+        title: video.displayTitle,
+        artist: video.displayChannel,
+        duration: video.track.duration,
+        coverColor: video.track.coverColor,
+        thumbnail: video.track.thumbnail,
+      ),
+      durationMs: video.durationMs,
+    );
+    handler.updateTransportState(
+      playing: video.playing,
+      loading: video.buffering,
+      positionMs: video.positionMs,
+      hasQueueControls: hasQueueControls,
+    );
+  }
+
   void _closeVideo() {
     final video = _video;
     if (video == null) return;
     if (_videoFullscreen) _setVideoFullscreen(false);
+    _detachVideoMediaListeners();
     video.dispose();
+    final handler = widget.audioServiceHandler;
+    if (handler != null && handler.hasExternalSession) {
+      handler.detachExternalSession();
+      if (_playback.snapshot.value != null) {
+        _playback.syncMediaSession();
+      } else {
+        unawaited(handler.stop());
+      }
+    }
     _videoSheetController.value = 0.0;
     _splitMediaController.value = 0.0;
     _splitTransitionToVideo = false;

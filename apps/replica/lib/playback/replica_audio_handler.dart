@@ -257,6 +257,43 @@ class ReplicaAudioServiceHandler extends BaseAudioHandler with SeekHandler {
   Future<void> Function()? onSkipNext;
   Future<void> Function()? onSkipPrevious;
 
+  bool _externalActive = false;
+  Future<void> Function()? _externalPlay;
+  Future<void> Function()? _externalPause;
+  Future<void> Function()? _externalStop;
+  Future<void> Function(Duration position)? _externalSeek;
+  Future<void> Function()? _externalSkipNext;
+  Future<void> Function()? _externalSkipPrevious;
+
+  bool get hasExternalSession => _externalActive;
+
+  void attachExternalSession({
+    required Future<void> Function() onPlay,
+    required Future<void> Function() onPause,
+    required Future<void> Function() onStop,
+    required Future<void> Function(Duration position) onSeek,
+    Future<void> Function()? onSkipNext,
+    Future<void> Function()? onSkipPrevious,
+  }) {
+    _externalActive = true;
+    _externalPlay = onPlay;
+    _externalPause = onPause;
+    _externalStop = onStop;
+    _externalSeek = onSeek;
+    _externalSkipNext = onSkipNext;
+    _externalSkipPrevious = onSkipPrevious;
+  }
+
+  void detachExternalSession() {
+    _externalActive = false;
+    _externalPlay = null;
+    _externalPause = null;
+    _externalStop = null;
+    _externalSeek = null;
+    _externalSkipNext = null;
+    _externalSkipPrevious = null;
+  }
+
   void updateNowPlaying({
     required TrackItem track,
     required int durationMs,
@@ -311,25 +348,30 @@ class ReplicaAudioServiceHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> play() async => await onPlay?.call();
+  Future<void> play() async =>
+      await (_externalActive ? _externalPlay : onPlay)?.call();
 
   @override
-  Future<void> pause() async => await onPause?.call();
+  Future<void> pause() async =>
+      await (_externalActive ? _externalPause : onPause)?.call();
 
   @override
   Future<void> stop() async {
-    await onStop?.call();
+    await (_externalActive ? _externalStop : onStop)?.call();
     await super.stop();
   }
 
   @override
-  Future<void> seek(Duration position) async => await onSeek?.call(position);
+  Future<void> seek(Duration position) async =>
+      await (_externalActive ? _externalSeek : onSeek)?.call(position);
 
   @override
-  Future<void> skipToNext() async => await onSkipNext?.call();
+  Future<void> skipToNext() async =>
+      await (_externalActive ? _externalSkipNext : onSkipNext)?.call();
 
   @override
-  Future<void> skipToPrevious() async => await onSkipPrevious?.call();
+  Future<void> skipToPrevious() async =>
+      await (_externalActive ? _externalSkipPrevious : onSkipPrevious)?.call();
 }
 
 class ReplicaPlaybackController {
@@ -1074,6 +1116,8 @@ class ReplicaPlaybackController {
     );
   }
 
+  void syncMediaSession() => _emitState(syncSystem: true);
+
   void _emitState({bool syncSystem = true}) {
     final track = _activeTrack;
     if (track == null) {
@@ -1094,17 +1138,22 @@ class ReplicaPlaybackController {
     if (syncSystem) {
       final handler = serviceHandler;
       if (handler != null) {
-        handler.updateNowPlaying(
-          track: track,
-          durationMs: _durationMs,
-          localArtPath: downloadManager.resolveLocalThumbnailPath(track.id),
-        );
-        handler.updateTransportState(
-          playing: _isPlaying,
-          loading: _isLoading,
-          positionMs: _positionMs,
-          hasQueueControls: _queue.length > 1 || _activeTrack != null,
-        );
+        if (_isPlaying && handler.hasExternalSession) {
+          handler.detachExternalSession();
+        }
+        if (!handler.hasExternalSession) {
+          handler.updateNowPlaying(
+            track: track,
+            durationMs: _durationMs,
+            localArtPath: downloadManager.resolveLocalThumbnailPath(track.id),
+          );
+          handler.updateTransportState(
+            playing: _isPlaying,
+            loading: _isLoading,
+            positionMs: _positionMs,
+            hasQueueControls: _queue.length > 1 || _activeTrack != null,
+          );
+        }
       }
     }
   }

@@ -17,7 +17,7 @@ Future<void> main() async {
         builder: () => ReplicaAudioServiceHandler(),
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'io.replicamedia.replica.playback',
-          androidNotificationChannelName: '음악 재생',
+          androidNotificationChannelName: '미디어 재생',
           androidNotificationOngoing: false,
           androidStopForegroundOnPause: false,
           androidNotificationIcon: 'drawable/ic_notification_music',

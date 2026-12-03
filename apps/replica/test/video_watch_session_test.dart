@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:replica/core/replica_music_core.dart';
 import 'package:replica/models/library_models.dart';
 import 'package:replica/models/video_watch_models.dart';
+import 'package:replica/playback/replica_audio_handler.dart';
 import 'package:replica/ui/video_timestamp_text.dart';
 import 'package:replica/ui/video_watch_session.dart';
 import 'package:replica/ui/video_player_controls.dart';
@@ -615,4 +616,44 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('ReplicaAudioServiceHandler routes controls to external video session until detached', () async {
+    final handler = ReplicaAudioServiceHandler();
+    final events = <String>[];
+    handler.onPlay = () async => events.add('music:play');
+    handler.onPause = () async => events.add('music:pause');
+    handler.onSeek = (pos) async => events.add('music:seek:${pos.inSeconds}');
+
+    handler.attachExternalSession(
+      onPlay: () async => events.add('video:play'),
+      onPause: () async => events.add('video:pause'),
+      onStop: () async => events.add('video:stop'),
+      onSeek: (pos) async => events.add('video:seek:${pos.inSeconds}'),
+      onSkipNext: () async => events.add('video:next'),
+      onSkipPrevious: () async => events.add('video:prev'),
+    );
+    expect(handler.hasExternalSession, isTrue);
+
+    await handler.play();
+    await handler.pause();
+    await handler.seek(const Duration(seconds: 42));
+    await handler.skipToNext();
+    await handler.skipToPrevious();
+    expect(events, [
+      'video:play',
+      'video:pause',
+      'video:seek:42',
+      'video:next',
+      'video:prev',
+    ]);
+
+    events.clear();
+    handler.detachExternalSession();
+    expect(handler.hasExternalSession, isFalse);
+
+    await handler.play();
+    await handler.pause();
+    await handler.seek(const Duration(seconds: 10));
+    expect(events, ['music:play', 'music:pause', 'music:seek:10']);
+  });
 }
