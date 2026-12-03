@@ -377,21 +377,12 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
       final session = widget.session;
       final showControls = _controlsVisible && _holdOriginalSpeed == null;
       final sideInset = widget.fullscreen ? 16.0 : 12.0;
-      final controlHeight = VideoAppearance.controlHeightOf(context);
-      final fullscreenTopInset = VideoAppearance.fullscreenTopInsetOf(context);
-      final fullscreenSeekBarBottom = VideoAppearance.fullscreenSeekBarBottomOf(
-        context,
-      );
-      final fullscreenControlsBottom =
-          VideoAppearance.fullscreenControlsBottomOf(context);
-      final fullscreenTopGradientHeight =
-          VideoAppearance.fullscreenTopGradientHeightOf(context);
-      final inlineTopGradientHeight = VideoAppearance.inlineTopGradientHeightOf(
-        context,
-      );
-      final topGradientStartAlpha = VideoAppearance.topGradientStartAlphaOf(
-        context,
-      );
+      const controlHeight = 28.0;
+      const fullscreenTopInset = 35.0;
+      const fullscreenSeekBarBottom = 25.0;
+      const fullscreenControlsBottom = 55.0;
+      const topGradientHeight = 100.0;
+      const topGradientStartAlpha = 0.40;
       final bottomInset = widget.fullscreen
           ? fullscreenControlsBottom
           : (widget.layoutBuilder == null ? 30.0 : 12.0);
@@ -415,8 +406,8 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
               data: SliderTheme.of(context).copyWith(
                 trackHeight: showControls ? 5.0 : 3.0,
                 activeTrackColor: const Color(0xFFFF0035),
-                inactiveTrackColor: Colors.white30,
-                secondaryActiveTrackColor: Colors.white54,
+                inactiveTrackColor: const Color(0xFF5A5A5A),
+                secondaryActiveTrackColor: const Color(0xFF9E9E9E),
                 thumbColor: const Color(0xFFFF0035),
                 overlayColor: const Color(0x33FF0035),
                 thumbShape: RoundSliderThumbShape(
@@ -509,9 +500,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                 top: 0,
                 left: 0,
                 right: 0,
-                height: widget.fullscreen
-                    ? fullscreenTopGradientHeight
-                    : inlineTopGradientHeight,
+                height: topGradientHeight,
                 child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(

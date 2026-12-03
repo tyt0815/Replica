@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:replica/core/replica_music_core.dart';
 import 'package:replica/models/library_models.dart';
-import 'package:replica/ui/video_feed_card.dart';
 import 'package:replica/ui/video_player_controls.dart';
 import 'package:replica/ui/video_watch_session.dart';
 
@@ -379,20 +378,14 @@ void main() {
   });
 
   testWidgets(
-    'VideoAppearance.controlHeight unifies time pill, chapter pill, and fullscreen button size',
+    'Video controls unify time pill, chapter pill, and fullscreen button height to 28dp',
     (tester) async {
       final fixture = await tester.runAsync(createSession);
       final session = fixture!.session;
       addTearDown(session.dispose);
       session.chapters = const [(title: 'Intro', startMs: 0)];
       session.updatePlaybackState({'playing': false});
-      await tester.pumpWidget(
-        VideoAppearance(
-          radius: 5,
-          controlHeight: 42,
-          child: viewport(session, fullscreen: true),
-        ),
-      );
+      await tester.pumpWidget(viewport(session, fullscreen: true));
       await tester.pump();
 
       final timeBox = find
@@ -404,9 +397,9 @@ void main() {
       final chapterBox = find.byKey(const Key('video-chapters'));
       final fullscreenButton = find.byKey(const Key('video-fullscreen'));
 
-      expect(tester.getSize(timeBox).height, 42);
-      expect(tester.getSize(chapterBox).height, 42);
-      expect(tester.getSize(fullscreenButton), const Size(42, 42));
+      expect(tester.getSize(timeBox).height, 28);
+      expect(tester.getSize(chapterBox).height, 28);
+      expect(tester.getSize(fullscreenButton), const Size(28, 28));
       await tester.pump(const Duration(seconds: 4));
     },
   );
