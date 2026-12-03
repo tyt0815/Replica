@@ -384,7 +384,6 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
       );
       final fullscreenControlsBottom =
           VideoAppearance.fullscreenControlsBottomOf(context);
-      final fullscreenIconSize = (controlHeight * 0.65).clamp(16.0, 28.0);
       final bottomInset = widget.fullscreen
           ? fullscreenControlsBottom
           : (widget.layoutBuilder == null ? 30.0 : 12.0);
@@ -772,7 +771,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                               ? Icons.fullscreen_exit_rounded
                               : Icons.fullscreen_rounded,
                           color: Colors.white,
-                          size: fullscreenIconSize,
+                          size: 22,
                         ),
                       ),
                     ),
