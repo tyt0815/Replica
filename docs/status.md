@@ -1,5 +1,14 @@
 # 개발 상태
 
+## 0.26.3 배포 결과
+
+- [v0.26.3](https://github.com/tyt0815/Replica/releases/tag/v0.26.3)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `9ef8730`, 앱 버전은 `0.26.3+74`이다.
+- [video_metadata.dart](../apps/replica/lib/models/video_metadata.dart), [video_watch_session.dart](../apps/replica/lib/ui/video_watch_session.dart), [video_watch_session_test.dart](../apps/replica/test/video_watch_session_test.dart): 한국어 `M월 D일 YYYY년` 게시일 파싱과 당일 영상 피드 시간(`1시간 전` 등) 유지 로직을 추가해 영상 재생창 게시일을 `1시간 전`, `1일 전`, `2일 전` 형식으로 통일했다.
+- [video_feed_card.dart](../apps/replica/lib/ui/video_feed_card.dart), [video_player_controls.dart](../apps/replica/lib/ui/video_player_controls.dart), [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart), [video_player_controls_test.dart](../apps/replica/test/video_player_controls_test.dart): 영상 하단 컨트롤 줄(시간·챕터·전체화면 버튼) 높이와 지름을 하나의 고정 높이(`video_control_height`)로 통일하고, `설정 > 개발자 설정`에 **영상 컨트롤 줄 높이**, **전체화면 상단 여백**(`2배속` 배지 포함), **전체화면 재생바 하단 여백**, **전체화면 컨트롤 줄 하단 여백** 조절 항목을 추가했다.
+- `./scripts/release-android.ps1 -NotesFile docs/releases/0.26.3.md` 종료 코드 0으로 포맷(62개 파일)·정적 분석·Flutter 테스트 104개·Release 빌드·서명·패키지 검사·태그와 릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.26.3-release.apk`(26.9MB)와 `Replica-0.26.3-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `c404628dffad6673ab968477cdceee6a2f0033de4a33e2951749d193c90a48bd`로 일치했다.
+- 미검증 항목: Fold8 실기기의 커버·내부 화면 세로·가로, 접기·펼치기, 실기기 전체화면 여백·높이 체감 및 앱 내 업데이트 설치는 미검증이다.
+
 ## 0.26.2 배포 결과
 
 - [v0.26.2](https://github.com/tyt0815/Replica/releases/tag/v0.26.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `96bbe4e`, 앱 버전은 `0.26.2+73`이다.
