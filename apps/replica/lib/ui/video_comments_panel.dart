@@ -188,7 +188,6 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
       key: const Key('video-comments-panel'),
       color: theme.scaffoldBackgroundColor,
       borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-      clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
           SizedBox(
@@ -1024,19 +1023,35 @@ class _CommentTreeNode extends StatelessWidget {
   final double stemStartY;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _CommentTreePainter(
-      color: color,
-      passThroughXs: passThroughXs,
-      branchX: branchX,
-      branchEndX: branchEndX,
-      branchY: branchY,
-      continueBranch: continueBranch,
-      stemX: stemX,
-      stemStartY: stemStartY,
-    ),
-    child: child,
-  );
+  Widget build(BuildContext context) {
+    if (stemX == null && branchX == null && passThroughXs.isEmpty) {
+      return child;
+    }
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        Positioned(
+          top: 0,
+          bottom: 0,
+          left: 0,
+          width: _VideoCommentsPanelState._depth2ContentLeft,
+          child: CustomPaint(
+            painter: _CommentTreePainter(
+              color: color,
+              passThroughXs: passThroughXs,
+              branchX: branchX,
+              branchEndX: branchEndX,
+              branchY: branchY,
+              continueBranch: continueBranch,
+              stemX: stemX,
+              stemStartY: stemStartY,
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
 }
 
 class _CommentTreePainter extends CustomPainter {
@@ -1063,7 +1078,7 @@ class _CommentTreePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     canvas.save();
-    canvas.clipRect(Offset.zero & size);
+    canvas.clipRect(Offset.zero & size, doAntiAlias: false);
     final paint = Paint()
       ..color = color
       ..strokeWidth = 1.25
