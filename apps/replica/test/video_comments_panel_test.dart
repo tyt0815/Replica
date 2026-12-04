@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:replica/core/replica_music_core.dart';
@@ -364,21 +365,19 @@ void main() {
       addTearDown(session.dispose);
       session.bindPlayer(1337);
       await _mount(tester, session);
-      final editable = tester.state<EditableTextState>(
+      final paragraph = tester.renderObject<RenderParagraph>(
         find.descendant(
           of: find.byType(VideoTimestampText).first,
-          matching: find.byType(EditableText),
+          matching: find.byType(RichText),
         ),
       );
       final offset = session.comments.first.text.indexOf('0:21');
-      final box = editable.renderEditable
+      final box = paragraph
           .getBoxesForSelection(
             TextSelection(baseOffset: offset, extentOffset: offset + 4),
           )
           .first;
-      await tester.tapAt(
-        editable.renderEditable.localToGlobal(box.toRect().center),
-      );
+      await tester.tapAt(paragraph.localToGlobal(box.toRect().center));
       await tester.pumpAndSettle();
       expect(calls.where((call) => call.method == 'seek').single.arguments, {
         'positionMs': 21000,

@@ -10,11 +10,13 @@ class VideoTimestampText extends StatefulWidget {
     required this.onSeek,
     this.style,
     this.maxLines,
+    this.selectable = true,
   });
   final String text;
   final ValueChanged<int> onSeek;
   final TextStyle? style;
   final int? maxLines;
+  final bool selectable;
 
   @override
   State<VideoTimestampText> createState() => _VideoTimestampTextState();
@@ -72,9 +74,14 @@ class _VideoTimestampTextState extends State<VideoTimestampText> {
     if (end < widget.text.length) {
       spans.add(TextSpan(text: widget.text.substring(end)));
     }
-    return SelectableText.rich(
-      TextSpan(style: widget.style, children: spans),
-      maxLines: widget.maxLines,
-    );
+    final span = TextSpan(style: widget.style, children: spans);
+    if (!widget.selectable) {
+      return Text.rich(
+        span,
+        maxLines: widget.maxLines,
+        overflow: widget.maxLines != null ? TextOverflow.ellipsis : null,
+      );
+    }
+    return SelectableText.rich(span, maxLines: widget.maxLines);
   }
 }

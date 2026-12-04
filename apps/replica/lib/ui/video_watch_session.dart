@@ -57,6 +57,7 @@ class VideoWatchSession extends ChangeNotifier {
     required this.onPlaying,
     this.onEnded,
     this.autoplay = true,
+    this.alwaysNotifyEnded = false,
     this.onAutoplayChanged,
     this.preferredQuality,
     this.initialPositionMs,
@@ -93,6 +94,7 @@ class VideoWatchSession extends ChangeNotifier {
   bool playing = false,
       isLive = false,
       autoplay,
+      alwaysNotifyEnded,
       buffering = false,
       seekable = false,
       ended = false;
@@ -577,7 +579,7 @@ class VideoWatchSession extends ChangeNotifier {
         _endDelivered = true;
         ended = true;
         notifyListeners();
-        if (autoplay) onEnded?.call();
+        if (autoplay || alwaysNotifyEnded) onEnded?.call();
       }
     });
     unawaited(_readState());

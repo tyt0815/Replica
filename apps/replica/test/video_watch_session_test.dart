@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:replica/core/replica_music_core.dart';
@@ -656,4 +657,71 @@ void main() {
     await handler.seek(const Duration(seconds: 10));
     expect(events, ['music:play', 'music:pause', 'music:seek:10']);
   });
+
+  test(
+    'alwaysNotifyEnded notifies completion even when autoplay is disabled',
+    () async {
+      const channelName = 'io.replicamedia.replica/inline-video/920';
+      const channel = MethodChannel(channelName);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (_) async => <String, dynamic>{});
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      var advances = 0;
+      final session = VideoWatchSession(
+        _SessionCore((_) async => {}),
+        TrackItem.fromCoreJson({
+          'video_id': 'video123456',
+          'title': 'Video',
+          'artist': 'Channel',
+        }),
+        onPlaying: () {},
+        onEnded: () => advances++,
+        autoplay: false,
+        alwaysNotifyEnded: true,
+      );
+      addTearDown(session.dispose);
+      session.bindPlayer(920);
+      await _flush();
+      await _nativeEvent(channelName, 'ended');
+      expect(advances, 1);
+    },
+  );
+
+  testWidgets(
+    'Non-selectable comment timestamp text avoids EditableText and still seeks',
+    (tester) async {
+      final seeks = <int>[];
+      const text = '0:21 하이라이트 구간';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              width: 340,
+              child: VideoTimestampText(
+                text: text,
+                selectable: false,
+                onSeek: seeks.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(EditableText), findsNothing);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.byType(RichText),
+      );
+      final box = paragraph
+          .getBoxesForSelection(
+            const TextSelection(baseOffset: 0, extentOffset: 4),
+          )
+          .first;
+      await tester.tapAt(paragraph.localToGlobal(box.toRect().center));
+      await tester.pump();
+      expect(seeks, [21000]);
+    },
+  );
 }

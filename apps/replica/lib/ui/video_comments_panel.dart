@@ -799,6 +799,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
                 const SizedBox(height: 2),
                 VideoTimestampText(
                   text: comment.text,
+                  selectable: false,
                   onSeek: (position) =>
                       unawaited(widget.session.seekTo(position)),
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -1061,6 +1062,8 @@ class _CommentTreePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
     final paint = Paint()
       ..color = color
       ..strokeWidth = 1.25
@@ -1094,6 +1097,7 @@ class _CommentTreePainter extends CustomPainter {
         canvas.drawLine(Offset(sx, stemStartY), Offset(sx, size.height), paint);
       }
     }
+    canvas.restore();
   }
 
   @override
