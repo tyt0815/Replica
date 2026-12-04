@@ -28,6 +28,15 @@ class _VideoTimestampTextState extends State<VideoTimestampText> {
     r'(?<![\d:])\d{1,3}:[0-5]\d(?::[0-5]\d)?(?![\d:])|#[^\s#]+',
   );
 
+  List<InlineSpan>? _spans;
+  Brightness? _brightness;
+
+  @override
+  void didUpdateWidget(VideoTimestampText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _spans = null;
+  }
+
   void _clearRecognizers() {
     for (final recognizer in _recognizers) {
       recognizer.dispose();
@@ -41,8 +50,7 @@ class _VideoTimestampTextState extends State<VideoTimestampText> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
+  List<InlineSpan> _buildSpans(Brightness brightness) {
     _clearRecognizers();
     final spans = <InlineSpan>[];
     var end = 0;
@@ -62,7 +70,7 @@ class _VideoTimestampTextState extends State<VideoTimestampText> {
         TextSpan(
           text: text,
           style: TextStyle(
-            color: Theme.of(context).brightness == Brightness.dark
+            color: brightness == Brightness.dark
                 ? const Color(0xFF8AB4F8)
                 : const Color(0xFF0655BA),
           ),
@@ -74,7 +82,20 @@ class _VideoTimestampTextState extends State<VideoTimestampText> {
     if (end < widget.text.length) {
       spans.add(TextSpan(text: widget.text.substring(end)));
     }
-    final span = TextSpan(style: widget.style, children: spans);
+    return spans;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final brightness = Theme.of(context).brightness;
+    if (_brightness != brightness) {
+      _brightness = brightness;
+      _spans = null;
+    }
+    final span = TextSpan(
+      style: widget.style,
+      children: _spans ??= _buildSpans(brightness),
+    );
     if (!widget.selectable) {
       return Text.rich(
         span,

@@ -577,29 +577,27 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
         .toLowerCase();
   }
 
+  static final _mentionPattern = RegExp(r'^@([^\s]+)');
+
   List<({VideoComment reply, List<VideoComment> children})> _groupReplies(
     VideoComment root,
     List<VideoComment> replies,
   ) {
     final rootHandle = _normalizeHandle(root.author);
     final groups = <({VideoComment reply, List<VideoComment> children})>[];
-    final mentionPattern = RegExp(r'^@([^\s]+)');
+    final childrenByAuthor = <String, List<VideoComment>>{};
     for (final reply in replies) {
-      final match = mentionPattern.firstMatch(reply.text.trimLeft());
+      final match = _mentionPattern.firstMatch(reply.text.trimLeft());
       final mentioned = match != null ? _normalizeHandle(match.group(1)) : '';
-      ({VideoComment reply, List<VideoComment> children})? parent;
-      if (mentioned.isNotEmpty && mentioned != rootHandle) {
-        for (var i = groups.length - 1; i >= 0; i--) {
-          if (_normalizeHandle(groups[i].reply.author) == mentioned) {
-            parent = groups[i];
-            break;
-          }
-        }
-      }
-      if (parent != null) {
-        parent.children.add(reply);
+      final children = mentioned.isEmpty || mentioned == rootHandle
+          ? null
+          : childrenByAuthor[mentioned];
+      if (children != null) {
+        children.add(reply);
       } else {
-        groups.add((reply: reply, children: <VideoComment>[]));
+        final groupChildren = <VideoComment>[];
+        groups.add((reply: reply, children: groupChildren));
+        childrenByAuthor[_normalizeHandle(reply.author)] = groupChildren;
       }
     }
     return groups;
