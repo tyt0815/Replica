@@ -8385,26 +8385,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             ),
           )
         : null;
-    final List<Object> entries;
-    if (home && feed.shortsShelves.isNotEmpty) {
-      entries = <Object>[];
-      final shelvesByIndex =
-          <
-            int,
-            List<({int insertIndex, String title, List<TrackItem> items})>
-          >{};
-      for (final shelf in feed.shortsShelves) {
-        final clamped = shelf.insertIndex.clamp(0, feed.results.length);
-        shelvesByIndex.putIfAbsent(clamped, () => []).add(shelf);
-      }
-      for (var i = 0; i <= feed.results.length; i++) {
-        final shelves = shelvesByIndex[i];
-        if (shelves != null) entries.addAll(shelves);
-        if (i < feed.results.length) entries.add(feed.results[i]);
-      }
-    } else {
-      entries = feed.results;
-    }
+    final entries = home ? feed.homeEntries : feed.results;
     return ListView.builder(
       key: Key(
         accountPlaylist
@@ -10772,11 +10753,45 @@ final class _PlaylistStackEntry extends _TabStackEntry {
   final _VideoFeed feed;
 }
 
+typedef _ShortsShelf = ({int insertIndex, String title, List<TrackItem> items});
+
 class _VideoFeed {
   final scroll = ScrollController();
-  List<TrackItem> results = const [];
-  List<({int insertIndex, String title, List<TrackItem> items})> shortsShelves =
-      const [];
+  List<TrackItem> _results = const [];
+  List<_ShortsShelf> _shortsShelves = const [];
+  List<Object>? _homeEntries;
+
+  List<TrackItem> get results => _results;
+  set results(List<TrackItem> value) {
+    _results = value;
+    _homeEntries = null;
+  }
+
+  List<_ShortsShelf> get shortsShelves => _shortsShelves;
+  set shortsShelves(List<_ShortsShelf> value) {
+    _shortsShelves = value;
+    _homeEntries = null;
+  }
+
+  List<Object> get homeEntries {
+    if (_shortsShelves.isEmpty) return _results;
+    return _homeEntries ??= _mergeHomeEntries();
+  }
+
+  List<Object> _mergeHomeEntries() {
+    final shelvesByIndex = <int, List<_ShortsShelf>>{};
+    for (final shelf in _shortsShelves) {
+      final index = shelf.insertIndex.clamp(0, _results.length);
+      shelvesByIndex.putIfAbsent(index, () => []).add(shelf);
+    }
+    return [
+      for (var index = 0; index <= _results.length; index++) ...[
+        ...?shelvesByIndex[index],
+        if (index < _results.length) _results[index],
+      ],
+    ];
+  }
+
   String? continuation;
   final seenCursors = <String>{};
   String? error;
