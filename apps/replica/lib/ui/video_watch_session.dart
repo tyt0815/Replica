@@ -134,6 +134,7 @@ class VideoWatchSession extends ChangeNotifier {
   int _commentGeneration = 0;
   List<RelatedVideo> related = const [];
   final Map<String, String> relatedAvatars = {};
+  final Map<String, ValueNotifier<String?>> _relatedAvatarNotifiers = {};
   final Set<String> _pendingRelatedAvatars = {};
   bool loadingComments = false,
       updatingSubscription = false,
@@ -333,6 +334,14 @@ class VideoWatchSession extends ChangeNotifier {
     } catch (_) {}
   }
 
+  ValueListenable<String?> relatedAvatarListenable(String url) {
+    final target = url.trim();
+    return _relatedAvatarNotifiers.putIfAbsent(
+      target,
+      () => ValueNotifier<String?>(relatedAvatars[target]),
+    );
+  }
+
   void ensureRelatedAvatar(String? url) {
     final target = url?.trim();
     if (target == null ||
@@ -348,8 +357,12 @@ class VideoWatchSession extends ChangeNotifier {
           'url': target,
         });
         if (_disposed) return;
-        relatedAvatars[target] = (data['avatar'] as String?)?.trim() ?? '';
-        _notifyContent();
+        final resolved = (data['avatar'] as String?)?.trim() ?? '';
+        relatedAvatars[target] = resolved;
+        _relatedAvatarNotifiers
+                .putIfAbsent(target, () => ValueNotifier<String?>(null))
+                .value =
+            resolved;
       } catch (_) {
       } finally {
         _pendingRelatedAvatars.remove(target);
@@ -772,6 +785,10 @@ class VideoWatchSession extends ChangeNotifier {
     }
     _disposed = true;
     _requests.cancelAll();
+    for (final notifier in _relatedAvatarNotifiers.values) {
+      notifier.dispose();
+    }
+    _relatedAvatarNotifiers.clear();
     videoSurface.dispose();
     contentChanges.dispose();
     controlsChanges.dispose();

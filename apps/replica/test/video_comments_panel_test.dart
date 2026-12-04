@@ -473,4 +473,21 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Expanding 44 replies builds only visible reply rows lazily', (
+    tester,
+  ) async {
+    final thread = VideoReplyThread(null)
+      ..expanded = true
+      ..comments = [
+        for (var i = 0; i < 44; i++)
+          VideoComment(id: 'reply-$i', text: '답글 본문 $i', author: '@user$i'),
+      ];
+    final session = _session(_PanelCore())..replies['root'] = thread;
+    addTearDown(session.dispose);
+    await _mount(tester, session, height: 360);
+    expect(find.text('답글 본문 0'), findsOneWidget);
+    expect(find.text('답글 본문 43'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

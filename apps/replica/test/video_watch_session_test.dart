@@ -724,4 +724,32 @@ void main() {
       expect(seeks, [21000]);
     },
   );
+
+  test('ensureRelatedAvatar updates only its channel listenable without notifying contentChanges', () async {
+    final core = _SessionCore((request) async {
+      if (request['op'] == 'video_channel') {
+        return {'avatar': 'https://example.com/avatar.jpg'};
+      }
+      return {};
+    });
+    final session = _session(core);
+    addTearDown(session.dispose);
+    var contentNotifies = 0;
+    session.contentChanges.addListener(() => contentNotifies++);
+    final avatarListenable = session.relatedAvatarListenable('/channel/UC1');
+    final avatarValues = <String?>[];
+    avatarListenable.addListener(
+      () => avatarValues.add(avatarListenable.value),
+    );
+
+    session.ensureRelatedAvatar('/channel/UC1');
+    await _flush();
+
+    expect(contentNotifies, 0);
+    expect(avatarValues, ['https://example.com/avatar.jpg']);
+    expect(
+      session.relatedAvatars['/channel/UC1'],
+      'https://example.com/avatar.jpg',
+    );
+  });
 }

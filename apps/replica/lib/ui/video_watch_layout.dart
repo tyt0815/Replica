@@ -658,291 +658,317 @@ class _VideoWatchPaneState extends State<VideoWatchPane>
       final channelUrl = video.channelId != null && video.channelId!.isNotEmpty
           ? '/channel/${video.channelId}'
           : video.track.channelUrl;
-      return ListView(
+      final bottomPadding =
+          MediaQuery.viewPaddingOf(context).bottom +
+          14 +
+          (widget.playlistQueue != null ? 76 : 0);
+      return CustomScrollView(
         key: PageStorageKey('watch-details-${video.track.id}'),
         controller: _overviewScrollController,
-        padding: EdgeInsets.only(
-          bottom:
-              MediaQuery.viewPaddingOf(context).bottom +
-              14 +
-              (widget.playlistQueue != null ? 76 : 0),
-        ),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-            child: Text(
-              video.displayTitle,
-              key: const Key('video-title'),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontSize: ReplicaFontSize.videoTitle,
-                height: 1.22,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 2, 6, 0),
-            child: Row(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Flexible(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
                   child: Text(
-                    [...video.displayMetadata, ...video.tags].join('  '),
-                    maxLines: 1,
+                    video.displayTitle,
+                    key: const Key('video-title'),
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: caption,
-                  ),
-                ),
-                TextButton(
-                  key: const Key('video-details-more'),
-                  onPressed: () => _openPanel(VideoWatchPanel.details),
-                  style: TextButton.styleFrom(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    foregroundColor: theme.colorScheme.onSurface,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    minimumSize: const Size(40, 24),
-                    textStyle: const TextStyle(
-                      fontSize: ReplicaFontSize.meta,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  child: const Text('더보기'),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: channelUrl != null && widget.onOpenChannel != null
-                        ? () => widget.onOpenChannel!(
-                            channelUrl,
-                            video.displayChannel,
-                            video.avatar,
-                          )
-                        : null,
-                    child: Row(
-                      children: [
-                        VideoChannelAvatar(url: video.avatar, size: 32),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  video.displayChannel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: ReplicaFontSize.body,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              if (video.displaySubscribers?.isNotEmpty ==
-                                  true) ...[
-                                const SizedBox(width: 6),
-                                Text(video.displaySubscribers!, style: caption),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontSize: ReplicaFontSize.videoTitle,
+                      height: 1.22,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-                FilledButton.tonal(
-                  key: const Key('video-subscription'),
-                  style: FilledButton.styleFrom(
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    backgroundColor: video.subscribed == true
-                        ? theme.colorScheme.surfaceContainerHigh
-                        : null,
-                    foregroundColor: video.subscribed == true
-                        ? theme.colorScheme.onSurface
-                        : null,
-                    shape: const StadiumBorder(),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    minimumSize: const Size(50, 30),
-                    textStyle: const TextStyle(
-                      fontSize: ReplicaFontSize.action,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  onPressed:
-                      video.updatingSubscription || video.subscribed == null
-                      ? null
-                      : widget.onSubscribe,
-                  child: Text(video.subscribed == true ? '구독 취소' : '구독'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 34,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Material(
-                    color: theme.colorScheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(20),
-                    clipBehavior: Clip.antiAlias,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _VideoPill(
-                          tooltip: '좋아요',
-                          icon: video.rating == 'LIKE'
-                              ? Icons.thumb_up_rounded
-                              : Icons.thumb_up_outlined,
-                          label: video.displayedLikes ?? '좋아요',
-                          transparent: true,
-                          onTap: video.updatingRating || !video.canRate('LIKE')
-                              ? null
-                              : () => widget.onRate('LIKE'),
-                        ),
-                        SizedBox(
-                          height: 15,
-                          child: VerticalDivider(
-                            width: 1,
-                            color: theme.dividerColor,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: '싫어요',
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(
-                            width: 34,
-                            height: 34,
-                          ),
-                          onPressed:
-                              video.updatingRating || !video.canRate('DISLIKE')
-                              ? null
-                              : () => widget.onRate('DISLIKE'),
-                          icon: Icon(
-                            video.rating == 'DISLIKE'
-                                ? Icons.thumb_down_rounded
-                                : Icons.thumb_down_outlined,
-                            size: 17,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  _VideoPill(
-                    icon: Icons.reply_rounded,
-                    label: '공유',
-                    onTap: widget.onShare,
-                  ),
-                  const SizedBox(width: 6),
-                  _VideoPill(
-                    key: const Key('video-save-button'),
-                    icon: Icons.bookmark_border_rounded,
-                    label: '저장',
-                    onTap: widget.onSave,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Material(
-              color: theme.colorScheme.surfaceContainer,
-              borderRadius: BorderRadius.circular(12),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: const Key('video-comments-open'),
-                onTap: () => _openPanel(VideoWatchPanel.comments),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 6, 0),
+                  child: Row(
                     children: [
-                      Row(
-                        children: [
-                          const Text(
-                            '댓글',
-                            style: TextStyle(
-                              fontSize: ReplicaFontSize.bodyCompact,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(video.commentsCount ?? '', style: caption),
-                          const Spacer(),
-                          const Icon(Icons.unfold_more_rounded, size: 16),
-                        ],
+                      Flexible(
+                        child: Text(
+                          [...video.displayMetadata, ...video.tags].join('  '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: caption,
+                        ),
                       ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          VideoChannelAvatar(
-                            url: video.comments.firstOrNull?.avatar,
-                            size: 22,
+                      TextButton(
+                        key: const Key('video-details-more'),
+                        onPressed: () => _openPanel(VideoWatchPanel.details),
+                        style: TextButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          foregroundColor: theme.colorScheme.onSurface,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: const Size(40, 24),
+                          textStyle: const TextStyle(
+                            fontSize: ReplicaFontSize.meta,
+                            fontWeight: FontWeight.w600,
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              video.comments.firstOrNull?.text ??
-                                  (video.loadingComments
-                                      ? '댓글을 불러오는 중입니다.'
-                                      : '댓글 보기'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontSize: ReplicaFontSize.meta,
-                              ),
-                            ),
-                          ),
-                        ],
+                        ),
+                        child: const Text('더보기'),
                       ),
                     ],
                   ),
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap:
+                              channelUrl != null && widget.onOpenChannel != null
+                              ? () => widget.onOpenChannel!(
+                                  channelUrl,
+                                  video.displayChannel,
+                                  video.avatar,
+                                )
+                              : null,
+                          child: Row(
+                            children: [
+                              VideoChannelAvatar(url: video.avatar, size: 32),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        video.displayChannel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: ReplicaFontSize.body,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    if (video.displaySubscribers?.isNotEmpty ==
+                                        true) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        video.displaySubscribers!,
+                                        style: caption,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonal(
+                        key: const Key('video-subscription'),
+                        style: FilledButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          backgroundColor: video.subscribed == true
+                              ? theme.colorScheme.surfaceContainerHigh
+                              : null,
+                          foregroundColor: video.subscribed == true
+                              ? theme.colorScheme.onSurface
+                              : null,
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          minimumSize: const Size(50, 30),
+                          textStyle: const TextStyle(
+                            fontSize: ReplicaFontSize.action,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed:
+                            video.updatingSubscription ||
+                                video.subscribed == null
+                            ? null
+                            : widget.onSubscribe,
+                        child: Text(video.subscribed == true ? '구독 취소' : '구독'),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 34,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        Material(
+                          color: theme.colorScheme.surfaceContainer,
+                          borderRadius: BorderRadius.circular(20),
+                          clipBehavior: Clip.antiAlias,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _VideoPill(
+                                tooltip: '좋아요',
+                                icon: video.rating == 'LIKE'
+                                    ? Icons.thumb_up_rounded
+                                    : Icons.thumb_up_outlined,
+                                label: video.displayedLikes ?? '좋아요',
+                                transparent: true,
+                                onTap:
+                                    video.updatingRating ||
+                                        !video.canRate('LIKE')
+                                    ? null
+                                    : () => widget.onRate('LIKE'),
+                              ),
+                              SizedBox(
+                                height: 15,
+                                child: VerticalDivider(
+                                  width: 1,
+                                  color: theme.dividerColor,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: '싫어요',
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 34,
+                                  height: 34,
+                                ),
+                                onPressed:
+                                    video.updatingRating ||
+                                        !video.canRate('DISLIKE')
+                                    ? null
+                                    : () => widget.onRate('DISLIKE'),
+                                icon: Icon(
+                                  video.rating == 'DISLIKE'
+                                      ? Icons.thumb_down_rounded
+                                      : Icons.thumb_down_outlined,
+                                  size: 17,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        _VideoPill(
+                          icon: Icons.reply_rounded,
+                          label: '공유',
+                          onTap: widget.onShare,
+                        ),
+                        const SizedBox(width: 6),
+                        _VideoPill(
+                          key: const Key('video-save-button'),
+                          icon: Icons.bookmark_border_rounded,
+                          label: '저장',
+                          onTap: widget.onSave,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  child: Material(
+                    color: theme.colorScheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const Key('video-comments-open'),
+                      onTap: () => _openPanel(VideoWatchPanel.comments),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Text(
+                                  '댓글',
+                                  style: TextStyle(
+                                    fontSize: ReplicaFontSize.bodyCompact,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(width: 5),
+                                Text(video.commentsCount ?? '', style: caption),
+                                const Spacer(),
+                                const Icon(Icons.unfold_more_rounded, size: 16),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                VideoChannelAvatar(
+                                  url: video.comments.firstOrNull?.avatar,
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    video.comments.firstOrNull?.text ??
+                                        (video.loadingComments
+                                            ? '댓글을 불러오는 중입니다.'
+                                            : '댓글 보기'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontSize: ReplicaFontSize.meta,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          for (final item in video.related)
-            Builder(
-              builder: (_) {
-                final avatar =
-                    item.track.channelAvatar ??
-                    video.relatedAvatars[item.track.channelUrl];
-                if (avatar == null && item.track.channelUrl != null) {
-                  video.ensureRelatedAvatar(item.track.channelUrl);
-                }
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: VideoFeedCard(
-                    track: item.track,
-                    channelAvatar: avatar,
-                    line1: item.line1,
-                    line2: item.line2,
-                    onTap: () => widget.onSelectVideo(item.track),
-                    onChannelTap:
-                        item.track.channelUrl != null &&
-                            widget.onOpenChannel != null
-                        ? () => widget.onOpenChannel!(
-                            item.track.channelUrl!,
-                            item.track.artist,
-                            avatar,
-                          )
-                        : null,
-                  ),
-                );
-              },
-            ),
+          SliverList.builder(
+            itemCount: video.related.length,
+            itemBuilder: (context, index) {
+              final item = video.related[index];
+              Widget buildCard(String? avatar) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: VideoFeedCard(
+                  track: item.track,
+                  channelAvatar: avatar,
+                  line1: item.line1,
+                  line2: item.line2,
+                  onTap: () => widget.onSelectVideo(item.track),
+                  onChannelTap:
+                      item.track.channelUrl != null &&
+                          widget.onOpenChannel != null
+                      ? () => widget.onOpenChannel!(
+                          item.track.channelUrl!,
+                          item.track.artist,
+                          avatar,
+                        )
+                      : null,
+                ),
+              );
+              final directAvatar = item.track.channelAvatar;
+              final relatedChannelUrl = item.track.channelUrl?.trim();
+              if ((directAvatar != null && directAvatar.isNotEmpty) ||
+                  relatedChannelUrl == null ||
+                  relatedChannelUrl.isEmpty) {
+                return buildCard(directAvatar);
+              }
+              final avatarListenable = video.relatedAvatarListenable(
+                relatedChannelUrl,
+              );
+              if (avatarListenable.value == null) {
+                video.ensureRelatedAvatar(relatedChannelUrl);
+              }
+              return ValueListenableBuilder<String?>(
+                valueListenable: avatarListenable,
+                builder: (_, avatar, _) => buildCard(avatar),
+              );
+            },
+          ),
+          SliverToBoxAdapter(child: SizedBox(height: bottomPadding)),
         ],
       );
     },

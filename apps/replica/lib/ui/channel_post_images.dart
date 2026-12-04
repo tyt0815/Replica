@@ -12,6 +12,8 @@ class ChannelPostImages extends StatefulWidget {
 class _ChannelPostImagesState extends State<ChannelPostImages> {
   ImageStream? _imageStream;
   late final ImageStreamListener _imageListener;
+  String? _resolvedUrl;
+  int? _resolvedDecodeWidth;
   double _aspectRatio = 1;
   int _index = 0;
 
@@ -33,7 +35,6 @@ class _ChannelPostImagesState extends State<ChannelPostImages> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _resolveImage();
     _index = PageStorage.maybeOf(context)?.readState(context) as int? ?? 0;
   }
 
@@ -42,17 +43,26 @@ class _ChannelPostImagesState extends State<ChannelPostImages> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.images.firstOrNull != widget.images.firstOrNull) {
       _aspectRatio = 1;
-      _resolveImage();
+      _resolvedUrl = null;
+      _resolvedDecodeWidth = null;
+      _imageStream?.removeListener(_imageListener);
+      _imageStream = null;
     }
     if (_index >= widget.images.length) _index = 0;
   }
 
-  void _resolveImage() {
+  ImageProvider _imageProvider(String url, int decodeWidth) =>
+      ResizeImage(NetworkImage(url), width: decodeWidth);
+
+  void _ensureResolved(BuildContext context, String url, int decodeWidth) {
+    if (_resolvedUrl == url && _resolvedDecodeWidth == decodeWidth) return;
+    _resolvedUrl = url;
+    _resolvedDecodeWidth = decodeWidth;
     _imageStream?.removeListener(_imageListener);
-    final url = widget.images.firstOrNull;
-    _imageStream = url == null
-        ? null
-        : NetworkImage(url).resolve(createLocalImageConfiguration(context));
+    _imageStream = _imageProvider(
+      url,
+      decodeWidth,
+    ).resolve(createLocalImageConfiguration(context));
     _imageStream?.addListener(_imageListener);
   }
 
@@ -64,12 +74,11 @@ class _ChannelPostImagesState extends State<ChannelPostImages> {
 
   Widget _image(String url, int decodeWidth) => ClipRRect(
     borderRadius: BorderRadius.circular(10),
-    child: Image.network(
-      url,
+    child: Image(
+      image: _imageProvider(url, decodeWidth),
       fit: BoxFit.contain,
       width: double.infinity,
       height: double.infinity,
-      cacheWidth: decodeWidth,
       filterQuality: FilterQuality.low,
       gaplessPlayback: true,
       errorBuilder: (_, _, _) =>
@@ -91,6 +100,7 @@ class _ChannelPostImagesState extends State<ChannelPostImages> {
           128,
           2048,
         );
+        _ensureResolved(context, widget.images.first, decodeWidth);
         return SizedBox(
           height: imageWidth / _aspectRatio,
           child: widget.images.length == 1

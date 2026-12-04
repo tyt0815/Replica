@@ -324,209 +324,27 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
             color: theme.colorScheme.outlineVariant,
           ),
           Expanded(
-            child: ListView.builder(
-              key: const Key('video-comments-list'),
-              controller: _scroll,
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              itemCount: session.comments.length + 1,
-              itemBuilder: (context, index) {
-                if (index == session.comments.length) return _footer();
-                final comment = session.comments[index];
-                final thread = session.replies[comment.id];
-                final hasReplyToggle =
-                    comment.repliesContinuation != null ||
-                    comment.replyCount.isNotEmpty ||
-                    thread != null;
-                final expanded = thread?.expanded == true;
-                final groups = expanded
-                    ? _groupReplies(comment, thread!.comments)
-                    : const <
-                        ({VideoComment reply, List<VideoComment> children})
-                      >[];
-                final hasLoadMoreOrError =
-                    expanded &&
-                    (thread!.error != null ||
-                        (thread.continuation != null && !thread.loading));
-                final hasChildren = hasReplyToggle || expanded;
-                final treeColor = Color.alphaBlend(
-                  theme.colorScheme.onSurface.withValues(alpha: 0.16),
-                  theme.scaffoldBackgroundColor,
-                );
-                return Column(
-                  key: ValueKey('video-comment-${comment.id}'),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _CommentTreeNode(
-                      color: treeColor,
-                      stemX: hasChildren ? _rootStemX : null,
-                      stemStartY: 36,
-                      child: _commentRow(comment, root: comment),
-                    ),
-                    if (!expanded && hasReplyToggle)
-                      _CommentTreeNode(
-                        color: treeColor,
-                        branchX: _rootStemX,
-                        branchEndX: _depth1ContentLeft - 4,
-                        branchY: 18,
-                        continueBranch: false,
-                        child: Padding(
-                          padding: const EdgeInsets.only(
-                            left: _depth1ContentLeft,
-                            right: 12,
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: _replyToggleButton(
-                              comment: comment,
-                              expanded: false,
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (expanded) ...[
-                      for (var i = 0; i < groups.length; i++) ...[
-                        () {
-                          final group = groups[i];
-                          final hasFollowingDepth1 =
-                              i < groups.length - 1 ||
-                              thread!.loading ||
-                              hasLoadMoreOrError ||
-                              hasReplyToggle;
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              _CommentTreeNode(
-                                color: treeColor,
-                                branchX: _rootStemX,
-                                branchEndX: _depth1ContentLeft - 4,
-                                branchY: 16,
-                                continueBranch: hasFollowingDepth1,
-                                stemX: group.children.isNotEmpty
-                                    ? _depth1StemX
-                                    : null,
-                                stemStartY: 30,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(
-                                    left: _depth1ContentLeft - 12,
-                                  ),
-                                  child: _commentRow(
-                                    group.reply,
-                                    root: comment,
-                                    isReply: true,
-                                  ),
-                                ),
-                              ),
-                              for (var j = 0; j < group.children.length; j++)
-                                _CommentTreeNode(
-                                  color: treeColor,
-                                  passThroughXs: hasFollowingDepth1
-                                      ? const [_rootStemX]
-                                      : const [],
-                                  branchX: _depth1StemX,
-                                  branchEndX: _depth2ContentLeft - 4,
-                                  branchY: 16,
-                                  continueBranch: j < group.children.length - 1,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(
-                                      left: _depth2ContentLeft - 12,
-                                    ),
-                                    child: _commentRow(
-                                      group.children[j],
-                                      root: comment,
-                                      isReply: true,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          );
-                        }(),
-                      ],
-                      if (thread!.loading)
-                        _CommentTreeNode(
-                          color: treeColor,
-                          branchX: _rootStemX,
-                          branchEndX: _depth1ContentLeft - 4,
-                          branchY: 18,
-                          continueBranch: hasLoadMoreOrError || hasReplyToggle,
-                          child: const Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              _depth1ContentLeft,
-                              8,
-                              12,
-                              8,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (hasLoadMoreOrError)
-                        _CommentTreeNode(
-                          color: treeColor,
-                          branchX: _rootStemX,
-                          branchEndX: _depth1ContentLeft - 4,
-                          branchY: 18,
-                          continueBranch: hasReplyToggle,
-                          child: Padding(
-                            padding: const EdgeInsets.only(
-                              left: _depth1ContentLeft,
-                              right: 12,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: TextButton(
-                                style: TextButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 4,
-                                  ),
-                                  minimumSize: const Size(0, 36),
-                                  tapTargetSize:
-                                      MaterialTapTargetSize.shrinkWrap,
-                                ),
-                                onPressed: () =>
-                                    unawaited(session.loadReplies(comment)),
-                                child: Text(
-                                  thread.error != null
-                                      ? '답글을 불러오지 못했습니다. 다시 시도'
-                                      : '답글 더보기',
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (hasReplyToggle)
-                        _CommentTreeNode(
-                          color: treeColor,
-                          branchX: _rootStemX,
-                          branchEndX: _depth1ContentLeft - 4,
-                          branchY: 18,
-                          continueBranch: false,
-                          child: Padding(
-                            padding: const EdgeInsets.only(
-                              left: _depth1ContentLeft,
-                              right: 12,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: _replyToggleButton(
-                                comment: comment,
-                                expanded: true,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                    const SizedBox(height: 10),
-                  ],
-                );
-              },
-            ),
+            child: () {
+              final entries = _flattenCommentEntries(session);
+              final treeColor = Color.alphaBlend(
+                theme.colorScheme.onSurface.withValues(alpha: 0.16),
+                theme.scaffoldBackgroundColor,
+              );
+              return ListView.builder(
+                key: const Key('video-comments-list'),
+                controller: _scroll,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                itemCount: entries.length + 1,
+                itemBuilder: (context, index) {
+                  if (index == entries.length) return _footer();
+                  return _buildCommentEntry(
+                    entries[index],
+                    session: session,
+                    treeColor: treeColor,
+                  );
+                },
+              );
+            }(),
           ),
           if (_actionError case final error?)
             Padding(
@@ -548,6 +366,197 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
   static const double _depth1ContentLeft = 44;
   static const double _depth1StemX = 54;
   static const double _depth2ContentLeft = 72;
+
+  List<_CommentListEntry> _flattenCommentEntries(VideoWatchSession session) {
+    final entries = <_CommentListEntry>[];
+    for (final comment in session.comments) {
+      final thread = session.replies[comment.id];
+      final hasReplyToggle =
+          comment.repliesContinuation != null ||
+          comment.replyCount.isNotEmpty ||
+          thread != null;
+      final expanded = thread?.expanded == true;
+      final hasChildren = hasReplyToggle || expanded;
+      final blockStart = entries.length;
+      entries.add(
+        _RootCommentEntry(comment: comment, hasChildren: hasChildren),
+      );
+      if (!expanded && hasReplyToggle) {
+        entries.add(_ReplyToggleEntry(comment: comment, expanded: false));
+      } else if (expanded) {
+        final groups = _groupReplies(comment, thread!.comments);
+        final hasLoadMoreOrError =
+            thread.error != null ||
+            (thread.continuation != null && !thread.loading);
+        for (var i = 0; i < groups.length; i++) {
+          final group = groups[i];
+          final hasFollowingDepth1 =
+              i < groups.length - 1 ||
+              thread.loading ||
+              hasLoadMoreOrError ||
+              hasReplyToggle;
+          entries.add(
+            _ReplyEntry(
+              reply: group.reply,
+              root: comment,
+              isDepth2: false,
+              hasFollowingDepth1: hasFollowingDepth1,
+              hasChildren: group.children.isNotEmpty,
+              continueBranch: hasFollowingDepth1,
+            ),
+          );
+          for (var j = 0; j < group.children.length; j++) {
+            entries.add(
+              _ReplyEntry(
+                reply: group.children[j],
+                root: comment,
+                isDepth2: true,
+                hasFollowingDepth1: hasFollowingDepth1,
+                hasChildren: false,
+                continueBranch: j < group.children.length - 1,
+              ),
+            );
+          }
+        }
+        if (thread.loading) {
+          entries.add(
+            _ReplyLoadingEntry(
+              comment: comment,
+              continueBranch: hasLoadMoreOrError || hasReplyToggle,
+            ),
+          );
+        }
+        if (hasLoadMoreOrError) {
+          entries.add(
+            _ReplyLoadMoreEntry(
+              comment: comment,
+              hasError: thread.error != null,
+              continueBranch: hasReplyToggle,
+            ),
+          );
+        }
+        if (hasReplyToggle) {
+          entries.add(_ReplyToggleEntry(comment: comment, expanded: true));
+        }
+      }
+      if (entries.length > blockStart) {
+        entries[entries.length - 1].isLastInBlock = true;
+      }
+    }
+    return entries;
+  }
+
+  Widget _buildCommentEntry(
+    _CommentListEntry entry, {
+    required VideoWatchSession session,
+    required Color treeColor,
+  }) {
+    final Widget row = switch (entry) {
+      _RootCommentEntry(:final comment, :final hasChildren) => _CommentTreeNode(
+        key: ValueKey('video-comment-${comment.id}'),
+        color: treeColor,
+        stemX: hasChildren ? _rootStemX : null,
+        stemStartY: 36,
+        child: _commentRow(comment, root: comment),
+      ),
+      _ReplyToggleEntry(:final comment, :final expanded) => _CommentTreeNode(
+        color: treeColor,
+        branchX: _rootStemX,
+        branchEndX: _depth1ContentLeft - 4,
+        branchY: 18,
+        continueBranch: false,
+        child: Padding(
+          padding: const EdgeInsets.only(left: _depth1ContentLeft, right: 12),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: _replyToggleButton(comment: comment, expanded: expanded),
+          ),
+        ),
+      ),
+      _ReplyEntry(
+        :final reply,
+        :final root,
+        :final isDepth2,
+        :final hasFollowingDepth1,
+        :final hasChildren,
+        :final continueBranch,
+      ) =>
+        isDepth2
+            ? _CommentTreeNode(
+                color: treeColor,
+                passThroughXs: hasFollowingDepth1
+                    ? const [_rootStemX]
+                    : const [],
+                branchX: _depth1StemX,
+                branchEndX: _depth2ContentLeft - 4,
+                branchY: 16,
+                continueBranch: continueBranch,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: _depth2ContentLeft - 12),
+                  child: _commentRow(reply, root: root, isReply: true),
+                ),
+              )
+            : _CommentTreeNode(
+                color: treeColor,
+                branchX: _rootStemX,
+                branchEndX: _depth1ContentLeft - 4,
+                branchY: 16,
+                continueBranch: continueBranch,
+                stemX: hasChildren ? _depth1StemX : null,
+                stemStartY: 30,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: _depth1ContentLeft - 12),
+                  child: _commentRow(reply, root: root, isReply: true),
+                ),
+              ),
+      _ReplyLoadingEntry(:final continueBranch) => _CommentTreeNode(
+        color: treeColor,
+        branchX: _rootStemX,
+        branchEndX: _depth1ContentLeft - 4,
+        branchY: 18,
+        continueBranch: continueBranch,
+        child: const Padding(
+          padding: EdgeInsets.fromLTRB(_depth1ContentLeft, 8, 12, 8),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ),
+      ),
+      _ReplyLoadMoreEntry(
+        :final comment,
+        :final hasError,
+        :final continueBranch,
+      ) =>
+        _CommentTreeNode(
+          color: treeColor,
+          branchX: _rootStemX,
+          branchEndX: _depth1ContentLeft - 4,
+          branchY: 18,
+          continueBranch: continueBranch,
+          child: Padding(
+            padding: const EdgeInsets.only(left: _depth1ContentLeft, right: 12),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => unawaited(session.loadReplies(comment)),
+                child: Text(hasError ? '답글을 불러오지 못했습니다. 다시 시도' : '답글 더보기'),
+              ),
+            ),
+          ),
+        ),
+    };
+    if (!entry.isLastInBlock) return row;
+    return Padding(padding: const EdgeInsets.only(bottom: 10), child: row);
+  }
 
   Widget _replyToggleButton({
     required VideoComment comment,
@@ -999,6 +1008,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
 
 class _CommentTreeNode extends StatelessWidget {
   const _CommentTreeNode({
+    super.key,
     required this.color,
     required this.child,
     this.passThroughXs = const [],
@@ -1123,4 +1133,54 @@ class _CommentTreePainter extends CustomPainter {
       stemX != old.stemX ||
       stemStartY != old.stemStartY ||
       passThroughXs.length != old.passThroughXs.length;
+}
+
+sealed class _CommentListEntry {
+  bool isLastInBlock = false;
+}
+
+final class _RootCommentEntry extends _CommentListEntry {
+  _RootCommentEntry({required this.comment, required this.hasChildren});
+  final VideoComment comment;
+  final bool hasChildren;
+}
+
+final class _ReplyToggleEntry extends _CommentListEntry {
+  _ReplyToggleEntry({required this.comment, required this.expanded});
+  final VideoComment comment;
+  final bool expanded;
+}
+
+final class _ReplyEntry extends _CommentListEntry {
+  _ReplyEntry({
+    required this.reply,
+    required this.root,
+    required this.isDepth2,
+    required this.hasFollowingDepth1,
+    required this.hasChildren,
+    required this.continueBranch,
+  });
+  final VideoComment reply;
+  final VideoComment root;
+  final bool isDepth2;
+  final bool hasFollowingDepth1;
+  final bool hasChildren;
+  final bool continueBranch;
+}
+
+final class _ReplyLoadingEntry extends _CommentListEntry {
+  _ReplyLoadingEntry({required this.comment, required this.continueBranch});
+  final VideoComment comment;
+  final bool continueBranch;
+}
+
+final class _ReplyLoadMoreEntry extends _CommentListEntry {
+  _ReplyLoadMoreEntry({
+    required this.comment,
+    required this.hasError,
+    required this.continueBranch,
+  });
+  final VideoComment comment;
+  final bool hasError;
+  final bool continueBranch;
 }

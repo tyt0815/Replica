@@ -9336,9 +9336,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               imageUrl: track.thumbnail,
               title: track.title,
               subtitle: '${track.artist} • ${track.duration}',
-              isDownloaded: _downloadedTracks.any(
-                (item) => item.id == track.id,
-              ),
+              isDownloaded: _downloadManager.library[track.id] != null,
               highlighted: _activeTrack?.id == track.id,
               trailing: _isTrackDownloading(track.id)
                   ? _buildTrackDownloadProgressIndicator(track.id)
