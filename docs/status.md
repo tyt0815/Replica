@@ -1,5 +1,13 @@
 # 개발 상태
 
+## 0.27.2 배포 결과
+
+- [v0.27.2](https://github.com/tyt0815/Replica/releases/tag/v0.27.2)을 최신 정식 릴리스로 게시했다. 태그 커밋은 `d4a444f`, 앱 버전은 `0.27.2+77`이다.
+- [replica_music_app.dart](../apps/replica/lib/ui/replica_music_app.dart), [video_watch_session.dart](../apps/replica/lib/ui/video_watch_session.dart), [video_timestamp_text.dart](../apps/replica/lib/ui/video_timestamp_text.dart), [video_comments_panel.dart](../apps/replica/lib/ui/video_comments_panel.dart): 음악·채널 탭 재생목록 전환 투명화 수정, 재생목록 자동 넘김 및 미디어 세션 이전/다음 이동 시 PiP 유지, 재생목록 영상 이어보기 설정 무관 자동 다음 영상 이동, 음악 트랙 목록·재생창 세로 `...` 메뉴 `채널 열기` 추가, 댓글 목록 `Text.rich` 전환 및 트리 페인터 클리핑으로 스크롤 렌더링 깨짐을 수정했다.
+- `./scripts/release-android.ps1` 종료 코드 0으로 포맷(62개 파일)·정적 분석·Flutter 테스트 107개·Release 빌드·서명·패키지 검사·태그(`v0.27.2`) 푸시·릴리스 게시·게시 전후 첨부물 다운로드 SHA-256 대조를 완료했다.
+- 첨부물은 `Replica-0.27.2-release.apk`(26.9MB)와 `Replica-0.27.2-release.apk.sha256`이다. 게시 후 내려받은 APK의 SHA-256은 `11fd0103bb11b6ed1a5d36d1807565b070b778a063330e8b2bb7b54579263aeb`로 일치했다.
+- 미검증 항목: 연결된 Android 기기가 없어 Fold8 커버·내부 세로·가로 실기기 재현, 기존 설치본 위 업데이트 설치 및 앱 내 GitHub Release 업데이트 흐름은 미검증이다.
+
 ## 0.27.2 음악 화면 성능 개선
 
 - 재생 대기열이 교체될 때 총시간을 계산한다. 모든 곡 화면의 다운로드 중 목록은 보관함 인덱스를 조회한다.
