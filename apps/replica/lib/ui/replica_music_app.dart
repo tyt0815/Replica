@@ -643,6 +643,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _musicPlaylistFeed.scroll.dispose();
     _settingsScrollController.dispose();
     _myPageScrollController.dispose();
+    for (final notifier in _channelAvatars.values) {
+      notifier.dispose();
+    }
+    _channelAvatars.clear();
     super.dispose();
   }
 
@@ -1717,7 +1721,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       });
       final avatar = (data['avatar'] as String?)?.trim() ?? '';
       if (!mounted) return;
-      _channelAvatars[target]?.value = avatar;
+      _channelAvatars
+              .putIfAbsent(target, () => ValueNotifier<String?>(null))
+              .value =
+          avatar;
     } catch (_) {
     } finally {
       _pendingChannelAvatars.remove(target);
@@ -4503,7 +4510,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                       : Flexible(
                           child: ListView.builder(
                             shrinkWrap: true,
-                            itemExtent: 64,
+                            itemExtent:
+                                (MediaQuery.textScalerOf(dialogContext)
+                                                .scale(15.5) *
+                                            1.45 +
+                                        20.0)
+                                    .clamp(64.0, double.infinity),
                             padding: const EdgeInsets.symmetric(vertical: 4),
                             itemCount: playlists.length,
                             itemBuilder: (_, index) {

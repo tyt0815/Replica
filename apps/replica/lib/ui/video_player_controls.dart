@@ -166,6 +166,11 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
     if (fraction >= 0.35 && fraction <= 0.65) {
       _singleTapTimer?.cancel();
       _singleTapTimer = null;
+      if (_seekDirection != 0) {
+        _feedbackTimer?.cancel();
+        _seekDirection = 0;
+        _seekAccumulatedSeconds = 0;
+      }
       _toggleControls();
       return;
     }
