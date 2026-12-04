@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -663,11 +662,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return File('$dir${Platform.pathSeparator}video_watch_progress.json');
   }
 
-  void _loadVideoWatchProgress() {
+  Future<void>? _videoProgressLoad;
+
+  Future<void> _loadVideoWatchProgress() async {
     final file = _videoWatchProgressFile();
-    if (file == null || !file.existsSync()) return;
+    if (file == null) return;
     try {
-      final raw = jsonDecode(file.readAsStringSync());
+      final raw = await _jsonStore.read(file);
+      if (!mounted) return;
       if (raw is! Map<String, dynamic>) return;
       final loaded =
           <
@@ -690,9 +692,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           );
         }
       }
-      _videoWatchProgress = loaded;
+      final newest = loaded.entries.toList()
+        ..sort((a, b) => b.value.updatedAt.compareTo(a.value.updatedAt));
+      _videoWatchProgress = Map.fromEntries(newest.take(500).toList().reversed);
       _videoWatchedPercents.value = {
-        for (final entry in loaded.entries) entry.key: entry.value.percent,
+        for (final entry in _videoWatchProgress.entries)
+          entry.key: entry.value.percent,
       };
     } catch (_) {}
   }
@@ -700,11 +705,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Future<void> _saveVideoWatchProgress() async {
     final file = _videoWatchProgressFile();
     if (file == null) return;
-    final entries = _videoWatchProgress.entries.toList()
-      ..sort((a, b) => b.value.updatedAt.compareTo(a.value.updatedAt));
-    final trimmed = entries.take(500);
     await _writeJsonFileAtomic(file, {
-      for (final e in trimmed)
+      for (final e in _videoWatchProgress.entries)
         e.key: {
           'position_ms': e.value.positionMs,
           'duration_ms': e.value.durationMs,
@@ -732,7 +734,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final rawPercent = ended
         ? 100
         : ((positionMs * 100) / durationMs).round().clamp(1, 100);
-    final prev = _videoWatchProgress[videoId];
+    final prev = _videoWatchProgress.remove(videoId);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     _videoWatchProgress[videoId] = (
       positionMs: ended ? durationMs : positionMs.clamp(0, durationMs),
@@ -740,9 +742,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       percent: rawPercent,
       updatedAt: nowMs,
     );
+    final evicted = _videoWatchProgress.length > 500
+        ? _videoWatchProgress.keys.first
+        : null;
+    if (evicted != null) _videoWatchProgress.remove(evicted);
     if (prev == null || prev.percent != rawPercent) {
       final nextPercents = Map<String, int>.of(_videoWatchedPercents.value)
         ..[videoId] = rawPercent;
+      if (evicted != null) nextPercents.remove(evicted);
       _videoWatchedPercents.value = nextPercents;
     }
     if (flush) {
@@ -1239,7 +1246,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (!mounted) return;
       _env = env;
       await _loadAppSettings();
-      _loadVideoWatchProgress();
+      _videoProgressLoad = _loadVideoWatchProgress();
     } catch (_) {
     } finally {
       if (mounted) setState(() => _initialUiReady = true);
@@ -1908,6 +1915,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final openGeneration = ++_videoOpenGeneration;
     if (_video?.track.id != track.id) {
       final onWifi = await _adapters.isWifiConnected();
+      await _videoProgressLoad;
       if (!mounted || openGeneration != _videoOpenGeneration) return;
       final preferredQuality = onWifi ? _wifiVideoQuality : _mobileVideoQuality;
       final autoplay = _videoAutoplay;

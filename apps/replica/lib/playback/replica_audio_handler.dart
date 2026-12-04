@@ -581,6 +581,7 @@ class ReplicaPlaybackController {
     int initialPositionMs = 0,
     int recoveryHops = 0,
     bool resetShufflePool = false,
+    int? queueIndex,
   }) async {
     final seq = ++_requestSeq;
     _prefetchTimer?.cancel();
@@ -600,17 +601,22 @@ class ReplicaPlaybackController {
         queue.isNotEmpty &&
         !identical(queue, _queue) &&
         (queue.length != _queue.length ||
-            !List<bool>.generate(
-              queue.length,
-              (i) => queue[i].id == _queue[i].id,
-            ).every((e) => e));
+            queue.indexed.any((entry) => entry.$2.id != _queue[entry.$1].id));
 
     final resolvedQueue = queue != null && queue.isNotEmpty
-        ? List<TrackItem>.unmodifiable(queue)
+        ? (identical(queue, _queue)
+              ? _queue
+              : List<TrackItem>.unmodifiable(queue))
         : (_queue.any((t) => t.id == track.id)
               ? _queue
               : List<TrackItem>.unmodifiable([track]));
-    final resolvedIndex = resolvedQueue.indexWhere((t) => t.id == track.id);
+    final resolvedIndex =
+        queueIndex != null &&
+            queueIndex >= 0 &&
+            queueIndex < resolvedQueue.length &&
+            identical(resolvedQueue[queueIndex], track)
+        ? queueIndex
+        : resolvedQueue.indexWhere((t) => t.id == track.id);
 
     _queue = resolvedQueue;
     _queueIndex = resolvedIndex >= 0 ? resolvedIndex : 0;
@@ -703,11 +709,15 @@ class ReplicaPlaybackController {
         return;
       }
 
-      final updated = track.copyWith(filePath: filePath, isDownloaded: true);
+      final updated = track.isDownloaded && track.filePath == filePath
+          ? track
+          : track.copyWith(filePath: filePath, isDownloaded: true);
       _activeTrack = updated;
-      _queue = _queue
-          .map((t) => t.id == updated.id ? updated : t)
-          .toList(growable: false);
+      if (!identical(_queue[_queueIndex], updated)) {
+        _queue = List.unmodifiable(
+          _queue.map((t) => t.id == updated.id ? updated : t),
+        );
+      }
       _durationMs = loadedDuration?.inMilliseconds ?? _durationMs;
       _positionMs = initialPositionMs;
       _isLoading = false;
@@ -891,7 +901,7 @@ class ReplicaPlaybackController {
       if (_shuffleEnabled && _queueIndex >= 0) {
         _shuffleHistory.add(_queueIndex);
       }
-      await playTrack(_queue[upNextIdx], queue: _queue);
+      await playTrack(_queue[upNextIdx], queue: _queue, queueIndex: upNextIdx);
       return;
     }
     if (_shuffleEnabled && _queue.length > 1) {
@@ -902,7 +912,11 @@ class ReplicaPlaybackController {
         if (_queueIndex >= 0) {
           _shuffleHistory.add(_queueIndex);
         }
-        await playTrack(_queue[nextIndex], queue: _queue);
+        await playTrack(
+          _queue[nextIndex],
+          queue: _queue,
+          queueIndex: nextIndex,
+        );
         return;
       }
       _isPlaying = false;
@@ -912,11 +926,15 @@ class ReplicaPlaybackController {
     }
     if (_queue.length > 1 && _queueIndex >= 0) {
       if (_queueIndex < _queue.length - 1) {
-        await playTrack(_queue[_queueIndex + 1], queue: _queue);
+        await playTrack(
+          _queue[_queueIndex + 1],
+          queue: _queue,
+          queueIndex: _queueIndex + 1,
+        );
         return;
       }
       if (_repeatMode == PlaybackRepeatMode.all) {
-        await playTrack(_queue.first, queue: _queue);
+        await playTrack(_queue.first, queue: _queue, queueIndex: 0);
         return;
       }
     }
@@ -983,7 +1001,7 @@ class ReplicaPlaybackController {
       if (_shuffleEnabled && _queueIndex >= 0) {
         _shuffleHistory.add(_queueIndex);
       }
-      await playTrack(_queue[upNextIdx], queue: _queue);
+      await playTrack(_queue[upNextIdx], queue: _queue, queueIndex: upNextIdx);
       return;
     }
     if (_shuffleEnabled) {
@@ -992,12 +1010,16 @@ class ReplicaPlaybackController {
         if (_queueIndex >= 0) {
           _shuffleHistory.add(_queueIndex);
         }
-        await playTrack(_queue[nextIndex], queue: _queue);
+        await playTrack(
+          _queue[nextIndex],
+          queue: _queue,
+          queueIndex: nextIndex,
+        );
         return;
       }
     }
     final nextIndex = (_queueIndex + 1) % _queue.length;
-    await playTrack(_queue[nextIndex], queue: _queue);
+    await playTrack(_queue[nextIndex], queue: _queue, queueIndex: nextIndex);
   }
 
   Future<void> skipToPrevious() async {
@@ -1016,11 +1038,11 @@ class ReplicaPlaybackController {
         0,
         _queue.length - 1,
       );
-      await playTrack(_queue[prevIndex], queue: _queue);
+      await playTrack(_queue[prevIndex], queue: _queue, queueIndex: prevIndex);
       return;
     }
     final prevIndex = (_queueIndex - 1 + _queue.length) % _queue.length;
-    await playTrack(_queue[prevIndex], queue: _queue);
+    await playTrack(_queue[prevIndex], queue: _queue, queueIndex: prevIndex);
   }
 
   void _cancelPendingPlayback() {
