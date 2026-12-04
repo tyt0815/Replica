@@ -100,6 +100,28 @@ void main() {
         .setMockMethodCallHandler(channel, null);
   });
 
+  testWidgets('Seek preview survives native progress until release', (
+    tester,
+  ) async {
+    final fixture = (await tester.runAsync(createSession))!;
+    addTearDown(fixture.session.dispose);
+    fixture.session.updatePlaybackState({'playing': false});
+    await tester.pumpWidget(viewport(fixture.session));
+    final finder = find.byKey(const Key('video-seek-slider'));
+    final slider = tester.widget<Slider>(finder);
+    slider.onChangeStart!(6000);
+    slider.onChanged!(12000);
+    fixture.session.updatePlaybackState({'positionMs': 7000});
+    await tester.pump();
+    expect(tester.widget<Slider>(finder).value, 12000);
+    expect(find.text('0:12 / 0:30'), findsOneWidget);
+    final seeks = fixture.calls.where((call) => call.method == 'seek');
+    expect(seeks, isEmpty);
+    slider.onChangeEnd!(12000);
+    await tester.pump();
+    expect(seeks.single.arguments['positionMs'], 12000);
+  });
+
   for (final fullscreen in [false, true]) {
     testWidgets(
       'Paused video disables auto-hide but allows tap toggle (fullscreen: $fullscreen)',

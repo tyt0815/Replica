@@ -47,7 +47,8 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
   bool _draggingMinimize = false;
   bool _draggingFullscreen = false;
   late final AnimationController _fsDragController;
-  double? _dragPosition;
+  final ValueNotifier<double?> _dragPosition = ValueNotifier<double?>(null);
+  late Listenable _progressListenable;
   bool _wasPlaying = false;
   int _seekDirection = 0;
   int _seekAccumulatedSeconds = 0;
@@ -67,6 +68,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
     );
     _wasPlaying = widget.session.playing;
     _controlsVisible = !_wasPlaying;
+    _progressListenable = Listenable.merge([widget.session, _dragPosition]);
     widget.session.addListener(_onSessionChanged);
   }
 
@@ -79,7 +81,8 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
       widget.session.addListener(_onSessionChanged);
       _wasPlaying = widget.session.playing;
       _controlsVisible = !_wasPlaying;
-      _dragPosition = null;
+      _dragPosition.value = null;
+      _progressListenable = Listenable.merge([widget.session, _dragPosition]);
       _seekDirection = 0;
       _seekAccumulatedSeconds = 0;
       _hideTimer?.cancel();
@@ -116,7 +119,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
     if (!_controlsVisible ||
         !widget.session.playing ||
         _sheetOpen ||
-        _dragPosition != null ||
+        _dragPosition.value != null ||
         _holdOriginalSpeed != null) {
       return;
     }
@@ -378,6 +381,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
     _hideTimer?.cancel();
     _feedbackTimer?.cancel();
     _singleTapTimer?.cancel();
+    _dragPosition.dispose();
     _fsDragController.dispose();
     super.dispose();
   }
@@ -405,13 +409,16 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                 .toList(growable: false)
           : const <double>[];
       final seekBar = ListenableBuilder(
-        listenable: session,
+        listenable: _progressListenable,
         builder: (context, _) {
           final maxPosition = session.durationMs > 0
               ? session.durationMs.toDouble()
               : 1.0;
-          final position = (_dragPosition ?? session.positionMs.toDouble())
-              .clamp(0.0, maxPosition);
+          final position =
+              (_dragPosition.value ?? session.positionMs.toDouble()).clamp(
+                0.0,
+                maxPosition,
+              );
           return SizedBox(
             height: 30,
             child: SliderTheme(
@@ -444,15 +451,15 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                     ? null
                     : (value) {
                         _hideTimer?.cancel();
-                        setState(() => _dragPosition = value);
+                        _dragPosition.value = value;
                       },
                 onChanged: !session.seekable
                     ? null
-                    : (value) => setState(() => _dragPosition = value),
+                    : (value) => _dragPosition.value = value,
                 onChangeEnd: !session.seekable
                     ? null
                     : (value) {
-                        setState(() => _dragPosition = null);
+                        _dragPosition.value = null;
                         unawaited(session.seekTo(value.round()));
                         _armHideTimer();
                       },
@@ -692,10 +699,10 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           child: Center(
                             child: ListenableBuilder(
-                              listenable: session,
+                              listenable: _progressListenable,
                               builder: (context, _) {
                                 final position =
-                                    _dragPosition?.round() ??
+                                    _dragPosition.value?.round() ??
                                     session.positionMs;
                                 final durationLabel = session.durationMs > 0
                                     ? videoClock(session.durationMs)

@@ -18,11 +18,33 @@ import 'video_feed_card.dart';
 
 typedef _ChannelTab = ({String title, String? url, bool home, bool selected});
 typedef _ChannelChip = ({String title, String? token, bool selected});
-typedef _ChannelSection = ({
-  String? title,
-  String layout,
-  List<Map<String, dynamic>> items,
-});
+
+class _ChannelSection {
+  _ChannelSection({
+    required this.title,
+    required this.layout,
+    required this.items,
+  });
+
+  final String? title;
+  final String layout;
+  final List<Map<String, dynamic>> items;
+  late final List<TrackItem?> _itemTracks = List<TrackItem?>.filled(
+    items.length,
+    null,
+  );
+  List<TrackItem>? _videoTracks;
+
+  TrackItem trackAt(int index) =>
+      _itemTracks[index] ??= TrackItem.fromCoreJson(items[index]);
+
+  List<TrackItem> get videoTracks =>
+      _videoTracks ??= List<TrackItem>.unmodifiable([
+        for (var i = 0; i < items.length; i++)
+          if ((items[i]['kind'] as String? ?? 'video') == 'video') trackAt(i),
+      ]);
+}
+
 typedef _ChannelPost = ({
   String id,
   String author,
@@ -409,7 +431,7 @@ class _ChannelPageState extends State<ChannelPage> {
     final sectionsParsed = (data['sections'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
         .map(
-          (s) => (
+          (s) => _ChannelSection(
             title: s['title'] as String?,
             layout: '${s['layout'] ?? 'list'}',
             items: (s['items'] as List<dynamic>? ?? const [])
@@ -756,15 +778,7 @@ class _ChannelPageState extends State<ChannelPage> {
                               : null,
                         );
                       }
-                      final track = TrackItem.fromCoreJson(item);
-                      final sectionTracks = section.items
-                          .where(
-                            (entry) =>
-                                (entry['kind'] as String? ?? 'video') ==
-                                'video',
-                          )
-                          .map(TrackItem.fromCoreJson)
-                          .toList(growable: false);
+                      final track = section.trackAt(index);
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: VideoFeedCard(
@@ -784,7 +798,7 @@ class _ChannelPageState extends State<ChannelPage> {
                                       onTap: () => widget.onVideoMenu!(
                                         anchorContext,
                                         track,
-                                        sectionTracks,
+                                        section.videoTracks,
                                       ),
                                       child: SizedBox(
                                         width: 36,
@@ -824,10 +838,7 @@ class _ChannelPageState extends State<ChannelPage> {
         : width >= 520
         ? 4
         : 3;
-    final tracks = section.items
-        .where((item) => (item['kind'] as String? ?? 'video') == 'video')
-        .map(TrackItem.fromCoreJson)
-        .toList(growable: false);
+    final tracks = section.videoTracks;
     return SliverGrid(
       key: const Key('channel-shorts-grid'),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
