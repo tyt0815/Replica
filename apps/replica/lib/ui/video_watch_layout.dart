@@ -64,12 +64,27 @@ class _InlineVideoSurfaceState extends State<InlineVideoSurface> {
     VideoWatchSession session,
   ) async {
     try {
+      final settings = await session.playbackSettings;
+      if (!mounted || _viewId != viewId) return;
+      if (settings != null) {
+        session.preferredQuality = settings.$1;
+        session.initialPositionMs = settings.$2;
+      }
       await _hostChannel.invokeMethod<Object?>('create', {
         'view_id': viewId,
         'video_id': session.track.id,
         if (session.preferredQuality != null)
           'preferred_quality': session.preferredQuality,
       });
+      if (mounted &&
+          _viewId == viewId &&
+          _lastWidthDp > 0 &&
+          _lastHeightDp > 0) {
+        await session.command('setViewport', {
+          'widthDp': _lastWidthDp,
+          'heightDp': _lastHeightDp,
+        });
+      }
     } on MissingPluginException {
       return;
     } on PlatformException {

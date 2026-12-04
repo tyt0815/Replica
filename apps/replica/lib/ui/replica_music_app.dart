@@ -160,7 +160,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   double? _mediaSwapStartValue;
   double? _splitSwapStartValue;
   static const double _musicDockMinWidth = 186.0;
-  int _videoOpenGeneration = 0;
+
   StreamSubscription<bool>? _pipSubscription;
   _MediaWindow _preferredMedia = _MediaWindow.music;
   VideoWatchSession? _video;
@@ -1692,7 +1692,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 : 2) ||
         !feed.scroll.hasClients ||
         !feed.scroll.position.hasContentDimensions ||
-        feed.scroll.position.extentAfter > 180 ||
+        feed.scroll.position.extentAfter >
+            feed.scroll.position.viewportDimension ||
         feed.loading ||
         feed.error != null ||
         feed.continuation == null) {
@@ -1912,12 +1913,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     FocusManager.instance.primaryFocus?.unfocus();
     _videoPlaylistQueue = playlistQueue;
-    final openGeneration = ++_videoOpenGeneration;
+
     if (_video?.track.id != track.id) {
-      final onWifi = await _adapters.isWifiConnected();
-      await _videoProgressLoad;
-      if (!mounted || openGeneration != _videoOpenGeneration) return;
-      final preferredQuality = onWifi ? _wifiVideoQuality : _mobileVideoQuality;
       final autoplay = _videoAutoplay;
       _detachVideoMediaListeners();
       _video?.dispose();
@@ -1927,8 +1924,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         track,
         autoplay: autoplay,
         alwaysNotifyEnded: playlistQueue != null,
-        preferredQuality: preferredQuality,
-        initialPositionMs: _resumePositionFor(track.id),
+        preparePlayback: () async {
+          final onWifi = await _adapters.isWifiConnected();
+          await _videoProgressLoad;
+          return (
+            onWifi ? _wifiVideoQuality : _mobileVideoQuality,
+            _resumePositionFor(track.id),
+          );
+        },
         onProgressChanged: _recordVideoWatchProgress,
         onAutoplayChanged: (value) {
           _videoAutoplay = value;
@@ -4390,53 +4393,54 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     List<PlaylistItem> readEligiblePlaylists() => _visiblePlaylists;
 
     var playlists = readEligiblePlaylists();
-    final initialChecked = <String>{
-      for (final pl in playlists)
-        if (pl.tracks.any((t) => t.id == track.id)) pl.id,
-    };
-    final selectedIds = Set<String>.of(initialChecked);
+    final initialChecked = <String>{};
+    final selectedIds = <String>{};
+    final inspected = <String>{};
     final userToggledIds = <String>{};
     var dialogOpen = true;
     void Function(VoidCallback)? dialogSetState;
 
-    final unloadedRemote = playlists
-        .where(
-          (p) =>
-              p.isRemote &&
-              p.tracks.isEmpty &&
-              !_loadedRemotePlaylistIds.contains(p.id),
-        )
-        .toList(growable: false);
-    if (unloadedRemote.isNotEmpty && _webSession != null) {
-      for (final pl in unloadedRemote) {
-        unawaited(
-          _loadPlaylistTracks(pl).then((_) {
-            if (!mounted || !dialogOpen || gen != _sessionGeneration) {
-              return;
-            }
-            final refreshed = readEligiblePlaylists();
-            PlaylistItem? updatedPl;
-            for (final item in refreshed) {
-              if (item.id == pl.id) {
-                updatedPl = item;
-                break;
+    void inspect(PlaylistItem pl) {
+      if (!inspected.add(pl.id)) return;
+      if (pl.tracks.any((t) => t.id == track.id)) {
+        initialChecked.add(pl.id);
+        selectedIds.add(pl.id);
+      }
+      if (pl.isRemote &&
+          pl.tracks.isEmpty &&
+          !_loadedRemotePlaylistIds.contains(pl.id) &&
+          _webSession != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !dialogOpen) return;
+          unawaited(
+            _loadPlaylistTracks(pl).then((_) {
+              if (!mounted || !dialogOpen || gen != _sessionGeneration) {
+                return;
               }
-            }
-            if (updatedPl == null) {
-              return;
-            }
-            final contains = updatedPl.tracks.any((t) => t.id == track.id);
-            dialogSetState?.call(() {
-              playlists = refreshed;
-              if (contains) {
-                initialChecked.add(pl.id);
-                if (!userToggledIds.contains(pl.id)) {
-                  selectedIds.add(pl.id);
+              final refreshed = readEligiblePlaylists();
+              PlaylistItem? updatedPl;
+              for (final item in refreshed) {
+                if (item.id == pl.id) {
+                  updatedPl = item;
+                  break;
                 }
               }
-            });
-          }),
-        );
+              if (updatedPl == null) {
+                return;
+              }
+              final contains = updatedPl.tracks.any((t) => t.id == track.id);
+              dialogSetState?.call(() {
+                playlists = refreshed;
+                if (contains) {
+                  initialChecked.add(pl.id);
+                  if (!userToggledIds.contains(pl.id)) {
+                    selectedIds.add(pl.id);
+                  }
+                }
+              });
+            }),
+          );
+        });
       }
     }
 
@@ -4457,194 +4461,175 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 18, 10, 6),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '저장 위치',
-                                    style: theme.textTheme.titleLarge?.copyWith(
-                                      fontSize: ReplicaFontSize.sheetTitle,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.3,
-                                    ),
-                                  ),
-                                ),
-                                IconButton(
-                                  tooltip: '닫기',
-                                  onPressed: () =>
-                                      Navigator.of(dialogContext).pop(false),
-                                  icon: const Icon(Icons.close_rounded),
-                                ),
-                              ],
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 18, 10, 6),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '저장 위치',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontSize: ReplicaFontSize.sheetTitle,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.3,
                             ),
                           ),
-                          playlists.isEmpty
-                              ? Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                    vertical: 28,
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      '저장할 음악 재생목록이 없습니다.\n아래에서 새 음악 재생목록을 만들어 주세요.',
-                                      textAlign: TextAlign.center,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ),
-                                )
-                              : ListView.builder(
-                                  shrinkWrap: true,
-                                  physics: const NeverScrollableScrollPhysics(),
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
-                                  ),
-                                  itemCount: playlists.length,
-                                  itemBuilder: (_, index) {
-                                    final pl = playlists[index];
-                                    final checked = selectedIds.contains(pl.id);
-                                    return InkWell(
-                                      key: Key('playlist-check-row-${pl.id}'),
-                                      onTap: () {
-                                        userToggledIds.add(pl.id);
-                                        setDialogState(() {
-                                          if (!selectedIds.remove(pl.id)) {
-                                            selectedIds.add(pl.id);
-                                          }
-                                        });
-                                      },
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 20,
-                                          vertical: 10,
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            _CoverBox(
-                                              color: pl.coverColor,
-                                              size: 44,
-                                              radius: 8,
-                                              imageUrl:
-                                                  pl.tracks.isNotEmpty &&
-                                                      pl
-                                                          .tracks
-                                                          .first
-                                                          .thumbnail
-                                                          .isNotEmpty
-                                                  ? pl.tracks.first.thumbnail
-                                                  : pl.thumbnail,
-                                            ),
-                                            const SizedBox(width: 14),
-                                            Expanded(
-                                              child: Text(
-                                                _cachedDisplayPlaylistTitle(
-                                                  pl.remoteTitle,
-                                                ),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme.textTheme.bodyLarge
-                                                    ?.copyWith(
-                                                      fontSize: 15.5,
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Icon(
-                                              checked
-                                                  ? Icons.check_box_rounded
-                                                  : Icons
-                                                        .check_box_outline_blank_rounded,
-                                              key: Key(
-                                                'playlist-check-${pl.id}',
-                                              ),
-                                              size: 24,
-                                              color: checked
-                                                  ? replicaAccentColor
-                                                  : theme
-                                                        .colorScheme
-                                                        .onSurfaceVariant,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-                            child: Material(
-                              color: pillColor,
-                              borderRadius: BorderRadius.circular(999),
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                key: const Key('save-dialog-create-playlist'),
-                                onTap: () async {
-                                  final beforeIds = playlists
-                                      .map((p) => p.id)
-                                      .toSet();
-                                  await _showCreatePlaylistDialog(
-                                    dialogContext,
-                                    fromNowPlaying: fromNowPlaying,
-                                  );
-                                  if (!dialogOpen) {
-                                    return;
-                                  }
-                                  final refreshed = readEligiblePlaylists();
-                                  final newlyCreated = refreshed
-                                      .where((p) => !beforeIds.contains(p.id))
-                                      .toList();
+                        ),
+                        IconButton(
+                          tooltip: '닫기',
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(false),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                  playlists.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 28,
+                          ),
+                          child: Center(
+                            child: Text(
+                              '저장할 음악 재생목록이 없습니다.\n아래에서 새 음악 재생목록을 만들어 주세요.',
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        )
+                      : Flexible(
+                          child: ListView.builder(
+                            shrinkWrap: true,
+                            itemExtent: 64,
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            itemCount: playlists.length,
+                            itemBuilder: (_, index) {
+                              final pl = playlists[index];
+                              inspect(pl);
+                              final checked = selectedIds.contains(pl.id);
+                              return InkWell(
+                                key: Key('playlist-check-row-${pl.id}'),
+                                onTap: () {
+                                  userToggledIds.add(pl.id);
                                   setDialogState(() {
-                                    playlists = refreshed;
-                                    for (final created in newlyCreated) {
-                                      userToggledIds.add(created.id);
-                                      selectedIds.add(created.id);
+                                    if (!selectedIds.remove(pl.id)) {
+                                      selectedIds.add(pl.id);
                                     }
                                   });
                                 },
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
-                                    vertical: 12,
+                                    horizontal: 20,
+                                    vertical: 10,
                                   ),
                                   child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      Icon(
-                                        Icons.add_rounded,
-                                        size: 20,
-                                        color: theme.colorScheme.onSurface,
+                                      _CoverBox(
+                                        color: pl.coverColor,
+                                        size: 44,
+                                        radius: 8,
+                                        imageUrl:
+                                            pl.tracks.isNotEmpty &&
+                                                pl
+                                                    .tracks
+                                                    .first
+                                                    .thumbnail
+                                                    .isNotEmpty
+                                            ? pl.tracks.first.thumbnail
+                                            : pl.thumbnail,
                                       ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        '새 음악 재생목록',
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
+                                      const SizedBox(width: 14),
+                                      Expanded(
+                                        child: Text(
+                                          _cachedDisplayPlaylistTitle(
+                                            pl.remoteTitle,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodyLarge
+                                              ?.copyWith(
+                                                fontSize: 15.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Icon(
+                                        checked
+                                            ? Icons.check_box_rounded
+                                            : Icons
+                                                  .check_box_outline_blank_rounded,
+                                        key: Key('playlist-check-${pl.id}'),
+                                        size: 24,
+                                        color: checked
+                                            ? replicaAccentColor
+                                            : theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
                                       ),
                                     ],
                                   ),
                                 ),
-                              ),
-                            ),
+                              );
+                            },
                           ),
-                        ],
+                        ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                    child: Material(
+                      color: pillColor,
+                      borderRadius: BorderRadius.circular(999),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const Key('save-dialog-create-playlist'),
+                        onTap: () async {
+                          final beforeIds = playlists.map((p) => p.id).toSet();
+                          await _showCreatePlaylistDialog(
+                            dialogContext,
+                            fromNowPlaying: fromNowPlaying,
+                          );
+                          if (!dialogOpen) {
+                            return;
+                          }
+                          final refreshed = readEligiblePlaylists();
+                          final newlyCreated = refreshed
+                              .where((p) => !beforeIds.contains(p.id))
+                              .toList();
+                          setDialogState(() {
+                            playlists = refreshed;
+                            for (final created in newlyCreated) {
+                              userToggledIds.add(created.id);
+                              selectedIds.add(created.id);
+                            }
+                          });
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                size: 20,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '새 음악 재생목록',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
+
                   ReplicaWindowActionBar(
                     actions: [
                       ReplicaWindowAction(

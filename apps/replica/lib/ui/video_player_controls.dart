@@ -162,6 +162,13 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
 
   void _handleSurfaceTapUp(TapUpDetails details, double width) {
     if (_holdOriginalSpeed != null) return;
+    final fraction = details.localPosition.dx / width;
+    if (fraction >= 0.35 && fraction <= 0.65) {
+      _singleTapTimer?.cancel();
+      _singleTapTimer = null;
+      _toggleControls();
+      return;
+    }
     final side = details.localPosition.dx < width / 2 ? -1 : 1;
     if (_seekDirection != 0 && side == _seekDirection) {
       _singleTapTimer?.cancel();

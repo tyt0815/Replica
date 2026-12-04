@@ -59,6 +59,7 @@ class VideoWatchSession extends ChangeNotifier {
     this.autoplay = true,
     this.alwaysNotifyEnded = false,
     this.onAutoplayChanged,
+    this.preparePlayback,
     this.preferredQuality,
     this.initialPositionMs,
     this.onProgressChanged,
@@ -70,8 +71,11 @@ class VideoWatchSession extends ChangeNotifier {
   final VoidCallback onPlaying;
   final VoidCallback? onEnded;
   final ValueChanged<bool>? onAutoplayChanged;
-  final String? preferredQuality;
-  final int? initialPositionMs;
+  final Future<(String?, int?)> Function()? preparePlayback;
+  late final Future<(String?, int?)>? playbackSettings = preparePlayback
+      ?.call();
+  String? preferredQuality;
+  int? initialPositionMs;
   final void Function(
     String videoId,
     int positionMs,
