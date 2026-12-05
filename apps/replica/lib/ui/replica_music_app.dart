@@ -1333,13 +1333,23 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     isRemote: false,
   );
 
-  List<PlaylistItem> get _visiblePlaylists => _rawPlaylists
-      .where(
-        (item) =>
-            !_isHistoryPlaylist(item) &&
-            widget.core.isReplicaPlaylist(item.remoteTitle),
-      )
-      .toList(growable: false);
+  (List<PlaylistItem>, ReplicaMusicCoreBridge)? _visiblePlaylistInputs;
+  List<PlaylistItem> _filteredPlaylists = const [];
+
+  List<PlaylistItem> get _visiblePlaylists {
+    final inputs = (_rawPlaylists, widget.core);
+    if (_visiblePlaylistInputs != inputs) {
+      _filteredPlaylists = List.unmodifiable(
+        _rawPlaylists.where(
+          (item) =>
+              !_isHistoryPlaylist(item) &&
+              widget.core.isReplicaPlaylist(item.remoteTitle),
+        ),
+      );
+      _visiblePlaylistInputs = inputs;
+    }
+    return _filteredPlaylists;
+  }
 
   PlaylistItem? get _selectedPlaylist {
     if (_selectedPlaylistId == null) {
@@ -9544,12 +9554,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Flexible(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
+                    child: CustomScrollView(
+                      shrinkWrap: true,
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: Padding(
                             padding: const EdgeInsets.fromLTRB(20, 18, 10, 6),
                             child: Row(
                               children: [
@@ -9572,75 +9581,74 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                               ],
                             ),
                           ),
-                          playlists.isEmpty
-                              ? Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 20,
-                                    vertical: 28,
+                        ),
+                        if (playlists.isEmpty)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 28,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '저장할 음악 재생목록이 없습니다.\n아래에서 새 음악 재생목록을 만들어 주세요.',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
                                   ),
-                                  child: Center(
-                                    child: Text(
-                                      '저장할 음악 재생목록이 없습니다.\n아래에서 새 음악 재생목록을 만들어 주세요.',
-                                      textAlign: TextAlign.center,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            color: theme
-                                                .colorScheme
-                                                .onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          SliverPadding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            sliver: SliverList.builder(
+                              itemCount: playlists.length,
+                              itemBuilder: (_, index) {
+                                final pl = playlists[index];
+                                final checked = selectedIds.contains(pl.id);
+                                return InkWell(
+                                  key: Key('playlist-check-row-${pl.id}'),
+                                  onTap: () {
+                                    setDialogState(() {
+                                      if (!selectedIds.remove(pl.id)) {
+                                        selectedIds.add(pl.id);
+                                      }
+                                    });
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 8,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        _playlistSelectionIcon(
+                                          context,
+                                          checked,
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(
+                                            _displayTitleForPlaylist(pl),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodyLarge
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                ),
                                           ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                )
-                              : ListView.builder(
-                                  shrinkWrap: true,
-                                  physics: const NeverScrollableScrollPhysics(),
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
-                                  ),
-                                  itemCount: playlists.length,
-                                  itemBuilder: (_, index) {
-                                    final pl = playlists[index];
-                                    final checked = selectedIds.contains(pl.id);
-                                    return InkWell(
-                                      key: Key('playlist-check-row-${pl.id}'),
-                                      onTap: () {
-                                        setDialogState(() {
-                                          if (!selectedIds.remove(pl.id)) {
-                                            selectedIds.add(pl.id);
-                                          }
-                                        });
-                                      },
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
-                                          vertical: 8,
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            _playlistSelectionIcon(
-                                              context,
-                                              checked,
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Text(
-                                                _displayTitleForPlaylist(pl),
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme.textTheme.bodyLarge
-                                                    ?.copyWith(
-                                                      fontWeight:
-                                                          FontWeight.w600,
-                                                    ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                          Padding(
+                                );
+                              },
+                            ),
+                          ),
+                        SliverToBoxAdapter(
+                          child: Padding(
                             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                             child: Material(
                               color: theme.colorScheme.surfaceContainerHighest
@@ -9691,8 +9699,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                               ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                   ReplicaWindowActionBar(

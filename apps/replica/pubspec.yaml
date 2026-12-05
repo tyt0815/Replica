@@ -1,7 +1,7 @@
 name: replica
 description: Replica 음악 및 영상 플레이어
 publish_to: none
-version: 0.27.11+86
+version: 0.27.12+87
 
 environment:
   sdk: ^3.13.7

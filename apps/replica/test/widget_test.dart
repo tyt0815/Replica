@@ -170,6 +170,16 @@ class _FakeMediaCore extends _FakeUpdateCore {
   }
 }
 
+class _CountingPlaylistCore extends _FakeMediaCore {
+  int playlistChecks = 0;
+
+  @override
+  bool isReplicaPlaylist(String rawTitle) {
+    playlistChecks++;
+    return super.isReplicaPlaylist(rawTitle);
+  }
+}
+
 class _FakeUpdateCore extends ReplicaMusicCoreBridge {
   UpdateDownloadProgress mockProgress = const UpdateDownloadProgress(
     downloadedBytes: 0,
@@ -602,6 +612,64 @@ void main() {
         find.byKey(const Key('all-subscribed-toggle-UC24')),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'Playlist selection reuses the filter and scrolls to later destinations',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      final dir = Directory.systemTemp.createTempSync('replica-playlist-edit-');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = TestJsonStore();
+      final cache = File(
+        '${dir.path}${Platform.pathSeparator}playlists_cache.json',
+      );
+      await store.write(cache, [
+        for (var i = 0; i < 32; i++)
+          {'id': 'local-$i', 'remote_title': '목록 $i.rm', 'is_remote': false},
+      ]);
+      final core = _CountingPlaylistCore();
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          jsonStore: store,
+          core: core,
+          adapters: _FakeMediaAdapters(dataDir: dir.path),
+          audioEngine: _FakeAudioEngine(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final checks = core.playlistChecks;
+      expect(checks, greaterThanOrEqualTo(32));
+      await tester.tap(find.byKey(const Key('playlist-tile-all-songs')));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.text('First Track'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('playlist-edit-add-to-playlist')));
+      await tester.pumpAndSettle();
+      final destination = find.byKey(const Key('playlist-check-row-local-31'));
+      expect(destination, findsNothing);
+      final dialog = find.byKey(const Key('add-tracks-to-playlist-dialog'));
+      await tester.scrollUntilVisible(
+        destination,
+        180,
+        scrollable: find.descendant(
+          of: dialog,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.tap(destination);
+      await tester.pumpAndSettle();
+      expect(core.playlistChecks, checks);
+      await tester.tap(find.byKey(const Key('save-dialog-confirm')));
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      expect(core.playlistChecks, greaterThan(checks));
+      final saved = (await store.read(cache)) as List<dynamic>;
+      final target = saved.singleWhere((item) => item['id'] == 'local-31');
+      expect(target['tracks'].single['video_id'], 'track-1');
     },
   );
 
