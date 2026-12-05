@@ -56,6 +56,6 @@ Windows에서는 저장소 루트에서 `./scripts/check-android.ps1`을 실행�
 
 배포 키가 없는 개발 환경에서는 `./scripts/check-android.ps1 -Mode debug`를 사용합니다. Release 빌드는 기본적으로 사용자 홈의 `.replica-signing/key.properties`를 읽습니다. 다른 위치는 `REPLICA_SIGNING_PROPERTIES`로 지정합니다. 이 파일의 필드는 `storeFile`, `storePassword`, `keyAlias`, `keyPassword`입니다. 키 파일 경로는 설정 파일 기준입니다. 키와 설정 파일은 함께 비공개로 백업해야 다음 버전에 같은 서명을 사용할 수 있습니다.
 
-배포 환경에서 검증할 커밋을 main에 푸시한 뒤 `./scripts/release-android.ps1 -NotesFile <한국어-릴리스-노트-경로>`를 실행합니다. GitHub CLI 인증이 필요합니다. 스크립트는 버전 태그와 초안을 만들고 APK와 체크섬을 올립니다. 첨부물 검증 후 게시하고 게시본을 다시 내려받아 확인합니다. [릴리스 작업](AGENTS.md#릴리스-작업)
+배포 환경에서 검증할 커밋을 main에 푸시한 뒤 `./scripts/release-android.ps1 -NotesFile <한국어-릴리스-노트-경로>`를 실행합니다. Git 자격 증명 관리자의 기존 GitHub HTTPS 인증을 사용하므로 GitHub CLI는 필요하지 않습니다. 해당 인증에는 저장소 릴리스 쓰기 권한이 필요합니다. 스크립트는 GitHub API로 버전 태그와 초안을 만들고 APK와 체크섬을 올립니다. 첨부물 검증 후 게시하고 게시본을 다시 내려받아 확인합니다. [릴리스 작업](AGENTS.md#릴리스-작업)
 
 [작업 지침](AGENTS.md) · [개발 상태](docs/status.md) · [YMusicV4](https://github.com/ymusic-io/YMusicV4) · [라이선스](LICENSE)

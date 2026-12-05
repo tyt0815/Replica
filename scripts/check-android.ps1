@@ -14,6 +14,20 @@ if ($toolDir -and !(Get-Command flutter -ErrorAction SilentlyContinue)) {
     $env:PUB_CACHE = "$toolDir/pub-cache"
     if (Test-Path "$toolDir/mingw64/bin") { $env:MINGW_HOME = "$toolDir/mingw64" }
 }
+$toolComponents = @{
+    JAVA_HOME = 'jdk-21'
+    ANDROID_HOME = 'android-sdk'
+    ANDROID_NDK_ROOT = 'android-sdk/ndk/28.2.13676358'
+    MINGW_HOME = 'mingw64'
+}
+foreach ($name in $toolComponents.Keys) {
+    $configured = [Environment]::GetEnvironmentVariable($name)
+    if ($configured -and (Test-Path -LiteralPath $configured)) { continue }
+    $component = $toolComponents[$name]
+    $candidate = @("$root/.tools/$component", "$root/../ReplicaMusic/.tools/$component") |
+        Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if ($candidate) { [Environment]::SetEnvironmentVariable($name, (Resolve-Path -LiteralPath $candidate).Path) }
+}
 if (!(Get-Command cmake -ErrorAction SilentlyContinue)) {
     $cmakeDir = @(
         "$env:ANDROID_HOME/cmake/*/bin",
