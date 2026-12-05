@@ -1819,7 +1819,23 @@ void main() {
       final handle = find.byKey(const Key('split-divider-handle'));
       expect(handle, findsOneWidget);
       expect(initialLeftPane.width, closeTo(840 - 8 - 400, 1));
-      await tester.drag(handle, const Offset(-40, 0));
+      final resize = await tester.startGesture(tester.getCenter(handle));
+      await resize.moveBy(const Offset(-20, 0));
+      await tester.pump();
+      final appDuringResize = tester.widget<MaterialApp>(
+        find.byType(MaterialApp),
+      );
+      await resize.moveBy(const Offset(-20, 0));
+      await tester.pump();
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)),
+        same(appDuringResize),
+      );
+      expect(
+        tester.getRect(pane).width,
+        closeTo(initialLeftPane.width - 40, 1),
+      );
+      await resize.up();
       await tester.pumpAndSettle();
       expect(
         tester.getRect(pane).width,

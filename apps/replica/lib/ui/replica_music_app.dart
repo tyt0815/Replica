@@ -193,7 +193,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   static const double _splitDividerGap = 8.0;
   static const double _defaultSplitWorkspaceWidth = 400.0;
   static const double _minSplitPaneWidth = 260.0;
-  double _splitWorkspaceWidth = _defaultSplitWorkspaceWidth;
+  final _splitWidth = ValueNotifier<double>(_defaultSplitWorkspaceWidth);
+  double get _splitWorkspaceWidth => _splitWidth.value;
   bool _isResizingSplit = false;
   double _splitResizeStartWidth = _defaultSplitWorkspaceWidth;
   double _splitResizeStartGlobalX = 0.0;
@@ -603,6 +604,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   @override
   void dispose() {
+    _splitWidth.dispose();
     _releaseFirstFrame();
     WidgetsBinding.instance.removeObserver(this);
     _pipSubscription?.cancel();
@@ -806,7 +808,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           if (rawSplitWidth != null &&
               rawSplitWidth.isFinite &&
               rawSplitWidth >= _minSplitPaneWidth) {
-            _splitWorkspaceWidth = rawSplitWidth;
+            _splitWidth.value = rawSplitWidth;
           }
           final favCountries = raw['favorite_music_countries'];
           if (favCountries is List) {
@@ -1309,7 +1311,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   final Map<String, String> _displayTitleCache = {};
-  final Set<String> _pendingHeroPalettes = {};
+  final _playlistDurations = Expando<String>();
 
   String _cachedDisplayPlaylistTitle(String remoteTitle) {
     return _displayTitleCache.putIfAbsent(
@@ -2913,7 +2915,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             : _splitResizeStartWidth - dx;
         final next = rawNext.clamp(_minSplitPaneWidth, maxWorkspace);
         if ((next - _splitWorkspaceWidth).abs() >= 0.5) {
-          setState(() => _splitWorkspaceWidth = next);
+          _splitWidth.value = next;
         }
       },
       onHorizontalDragEnd: (_) {
@@ -4145,35 +4147,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
-  CoverPalette _resolvePlaylistHeroPalette(
-    String imageUrl,
-    String? itemId,
-    Color fallbackColor,
-  ) {
-    final trimmed = imageUrl.trim();
-    if (!trimmed.startsWith('https://')) {
-      return CoverPalette.fromBase(fallbackColor);
-    }
-    final key = (itemId != null && itemId.isNotEmpty) ? itemId : trimmed;
-    final cached = ThumbnailCache.instance.lookupPaletteSync(key);
-    if (cached != null) {
-      return cached;
-    }
-    if (_pendingHeroPalettes.add(key)) {
-      unawaited(
-        ThumbnailCache.instance
-            .extractPalette(url: trimmed, itemId: itemId, cacheKey: key)
-            .then((palette) {
-              _pendingHeroPalettes.remove(key);
-              if (palette != null && mounted) {
-                setState(() {});
-              }
-            }),
-      );
-    }
-    return CoverPalette.fromBase(fallbackColor);
-  }
-
   Future<void> _showPlaylistSettingsDialog(PlaylistItem playlist) async {
     final originalName = _displayTitleForPlaylist(playlist);
     final canRename =
@@ -5221,12 +5194,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           final isSplitMode = _isSplitLayout(MediaQuery.sizeOf(context));
           final visiblePlaylists = _visiblePlaylists;
           final halfWidth = constraints.maxWidth / 2;
-          final splitWorkspaceWidth = _effectiveSplitWorkspaceWidth(
-            constraints.maxWidth,
-          );
-          final splitPlayerWidth =
-              (constraints.maxWidth - splitCenterGap - splitWorkspaceWidth)
-                  .clamp(0.0, constraints.maxWidth);
           const nowPlayingSplitRadius = 5.0;
 
           final video = _video;
@@ -5247,7 +5214,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               !_showAllPlaylists &&
               _tabIndex == 1;
 
-          final mainWorkspaceContent = Column(
+          Widget buildWorkspace() => Column(
             key: _workspaceKey,
             children: [
               if (_isUpdatingApp)
@@ -5347,8 +5314,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   if (isSplitMode)
                     Builder(
                       builder: (context) {
-                        final splitTravel = (splitPlayerWidth + splitCenterGap)
-                            .clamp(120.0, double.infinity);
+                        double splitTravel() =>
+                            (constraints.maxWidth -
+                                    _effectiveSplitWorkspaceWidth(
+                                      constraints.maxWidth,
+                                    ))
+                                .clamp(120.0, double.infinity);
                         late final splitPipDock = _buildMediaDock(
                           context,
                           split: true,
@@ -5369,7 +5340,15 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                               color: Theme.of(context).scaffoldBackgroundColor,
                               child: Stack(
                                 children: [
-                                  Positioned.fill(child: mainWorkspaceContent),
+                                  Positioned.fill(
+                                    child: video != null && !showVideoWindow
+                                        ? ValueListenableBuilder<double>(
+                                            valueListenable: _splitWidth,
+                                            builder: (_, _, _) =>
+                                                buildWorkspace(),
+                                          )
+                                        : buildWorkspace(),
+                                  ),
                                   Positioned(
                                     left: _dockHorizontalMargin,
                                     right: _dockHorizontalMargin,
@@ -5437,7 +5416,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                                           ? 1.0
                                                           : 0.0);
                                                   _splitSwapController.value =
-                                                      (start - dx / splitTravel)
+                                                      (start -
+                                                              dx /
+                                                                  splitTravel())
                                                           .clamp(0.0, 1.0);
                                                 },
                                                 onHorizontalDragEnd:
@@ -5549,8 +5530,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           ),
                         );
                         return AnimatedBuilder(
-                          animation: _splitSwapController,
+                          animation: Listenable.merge([
+                            _splitSwapController,
+                            _splitWidth,
+                          ]),
                           builder: (context, _) {
+                            final splitWorkspaceWidth =
+                                _effectiveSplitWorkspaceWidth(
+                                  constraints.maxWidth,
+                                );
+                            final splitPlayerWidth =
+                                constraints.maxWidth -
+                                splitCenterGap -
+                                splitWorkspaceWidth;
                             final t = _splitSwapController.value;
                             final workspaceLeft = ui.lerpDouble(
                               splitPlayerWidth + splitCenterGap,
@@ -5630,9 +5622,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                         return Stack(
                           children: [
                             Positioned.fill(
-                              child: RepaintBoundary(
-                                child: mainWorkspaceContent,
-                              ),
+                              child: RepaintBoundary(child: buildWorkspace()),
                             ),
                             if (isWideLandscape) ...[
                               Positioned(
@@ -6813,11 +6803,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final heroThumb = playlist.thumbnail.isNotEmpty
         ? playlist.thumbnail
         : (feed.results.firstOrNull?.thumbnail ?? '');
-    final heroPalette = _resolvePlaylistHeroPalette(
-      heroThumb,
-      playlist.id,
-      const Color(0xFF423A36),
-    );
     const heroRadius = _thumbnailRadius;
     final countLabel = playlist.itemCount.isNotEmpty
         ? (playlist.itemCount.contains('동영상') ||
@@ -6850,31 +6835,44 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
-                child: DecoratedBox(
-                  key: const Key('account-playlist-hero'),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [heroPalette.mainColor, heroPalette.deepColor],
+                child: _PlaylistHeroPalette(
+                  heroThumb,
+                  playlist.id,
+                  const Color(0xFF423A36),
+                  builder: (heroPalette) => DecoratedBox(
+                    key: const Key('account-playlist-hero'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [heroPalette.mainColor, heroPalette.deepColor],
+                      ),
                     ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 62, 16, 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(heroRadius),
-                          child: AspectRatio(
-                            aspectRatio: 16 / 9,
-                            child: heroThumb.isNotEmpty
-                                ? CachedCoverImage(
-                                    imageUrl: heroThumb,
-                                    itemId: playlist.id,
-                                    highRes: true,
-                                    fit: BoxFit.cover,
-                                    fallback: ColoredBox(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 62, 16, 18),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(heroRadius),
+                            child: AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: heroThumb.isNotEmpty
+                                  ? CachedCoverImage(
+                                      imageUrl: heroThumb,
+                                      itemId: playlist.id,
+                                      highRes: true,
+                                      fit: BoxFit.cover,
+                                      fallback: ColoredBox(
+                                        color: heroPalette.deepColor,
+                                        child: const Icon(
+                                          Icons.playlist_play_rounded,
+                                          size: 56,
+                                          color: Colors.white54,
+                                        ),
+                                      ),
+                                    )
+                                  : ColoredBox(
                                       color: heroPalette.deepColor,
                                       child: const Icon(
                                         Icons.playlist_play_rounded,
@@ -6882,100 +6880,92 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                         color: Colors.white54,
                                       ),
                                     ),
-                                  )
-                                : ColoredBox(
-                                    color: heroPalette.deepColor,
-                                    child: const Icon(
-                                      Icons.playlist_play_rounded,
-                                      size: 56,
-                                      color: Colors.white54,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            playlist.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: ReplicaFontSize.displayTitle,
+                              fontWeight: FontWeight.w800,
+                              height: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            metaParts.join(' • '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.85),
+                              fontSize: ReplicaFontSize.meta,
+                              height: 1.3,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: FilledButton.icon(
+                                  key: const Key('account-playlist-play-all'),
+                                  onPressed: feed.results.isEmpty
+                                      ? null
+                                      : () => unawaited(
+                                          _openAccountPlaylistVideo(
+                                            playlist,
+                                            feed.results,
+                                            0,
+                                          ),
+                                        ),
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: Colors.white.withValues(
+                                      alpha: 0.22,
+                                    ),
+                                    foregroundColor: Colors.white,
+                                    disabledBackgroundColor: Colors.white
+                                        .withValues(alpha: 0.12),
+                                    disabledForegroundColor: Colors.white54,
+                                    minimumSize: const Size(0, 44),
+                                    shape: const StadiumBorder(),
+                                    side: BorderSide.none,
+                                    textStyle: const TextStyle(
+                                      fontSize: ReplicaFontSize.body,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Text(
-                          playlist.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: ReplicaFontSize.displayTitle,
-                            fontWeight: FontWeight.w800,
-                            height: 1.2,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          metaParts.join(' • '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.85),
-                            fontSize: ReplicaFontSize.meta,
-                            height: 1.3,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: FilledButton.icon(
-                                key: const Key('account-playlist-play-all'),
-                                onPressed: feed.results.isEmpty
-                                    ? null
-                                    : () => unawaited(
-                                        _openAccountPlaylistVideo(
-                                          playlist,
-                                          feed.results,
-                                          0,
-                                        ),
-                                      ),
-                                style: FilledButton.styleFrom(
+                                  icon: const Icon(
+                                    Icons.play_arrow_rounded,
+                                    size: 22,
+                                  ),
+                                  label: const Text('모두 재생'),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              IconButton(
+                                tooltip: 'YouTube에서 보기',
+                                onPressed: () => unawaited(
+                                  _videoAction(
+                                    () => _adapters.openExternalUrl(
+                                      'https://www.youtube.com${playlist.url}',
+                                    ),
+                                  ),
+                                ),
+                                style: IconButton.styleFrom(
                                   backgroundColor: Colors.white.withValues(
-                                    alpha: 0.22,
+                                    alpha: 0.18,
                                   ),
                                   foregroundColor: Colors.white,
-                                  disabledBackgroundColor: Colors.white
-                                      .withValues(alpha: 0.12),
-                                  disabledForegroundColor: Colors.white54,
-                                  minimumSize: const Size(0, 44),
-                                  shape: const StadiumBorder(),
-                                  side: BorderSide.none,
-                                  textStyle: const TextStyle(
-                                    fontSize: ReplicaFontSize.body,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                  minimumSize: const Size.square(44),
                                 ),
-                                icon: const Icon(
-                                  Icons.play_arrow_rounded,
-                                  size: 22,
-                                ),
-                                label: const Text('모두 재생'),
+                                icon: const Icon(Icons.share_rounded, size: 20),
                               ),
-                            ),
-                            const SizedBox(width: 10),
-                            IconButton(
-                              tooltip: 'YouTube에서 보기',
-                              onPressed: () => unawaited(
-                                _videoAction(
-                                  () => _adapters.openExternalUrl(
-                                    'https://www.youtube.com${playlist.url}',
-                                  ),
-                                ),
-                              ),
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.white.withValues(
-                                  alpha: 0.18,
-                                ),
-                                foregroundColor: Colors.white,
-                                minimumSize: const Size.square(44),
-                              ),
-                              icon: const Icon(Icons.share_rounded, size: 20),
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -9924,11 +9914,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             : paneWidth.clamp(240.0, 560.0);
         final heroHeight = squareSize;
         final heroDecodeHeight = (squareSize * dpr).round().clamp(480, 1440);
-        final heroPalette = _resolvePlaylistHeroPalette(
-          heroImageUrl,
-          heroItemId,
-          playlist.coverColor,
-        );
 
         Widget buildHeroInfoColumn({required bool centered}) {
           return Column(
@@ -9952,7 +9937,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               ),
               const SizedBox(height: 4),
               Text(
-                '${playlist.tracks.length}곡 · ${formatTotalTracksDuration(playlist.tracks)}',
+                '${playlist.tracks.length}곡 · ${_playlistDurations[playlist.tracks] ??= formatTotalTracksDuration(playlist.tracks)}',
                 key: const Key('detail-playlist-summary'),
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.8),
@@ -10069,156 +10054,169 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 slivers: [
                   SliverToBoxAdapter(
                     child: RepaintBoundary(
-                      child: SizedBox(
-                        height: heroHeight,
-                        child: isWideHero
-                            ? Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.centerLeft,
-                                        end: Alignment.centerRight,
-                                        colors: [
-                                          heroPalette.mainColor,
-                                          heroPalette.mainColor,
-                                          heroPalette.deepColor,
-                                        ],
-                                        stops: const [0.0, 0.50, 1.0],
+                      child: _PlaylistHeroPalette(
+                        heroImageUrl,
+                        heroItemId,
+                        playlist.coverColor,
+                        builder: (heroPalette) => SizedBox(
+                          height: heroHeight,
+                          child: isWideHero
+                              ? Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.centerLeft,
+                                          end: Alignment.centerRight,
+                                          colors: [
+                                            heroPalette.mainColor,
+                                            heroPalette.mainColor,
+                                            heroPalette.deepColor,
+                                          ],
+                                          stops: const [0.0, 0.50, 1.0],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  Positioned(
-                                    top: 0,
-                                    left: 0,
-                                    width: squareSize,
-                                    height: squareSize,
-                                    child: Stack(
-                                      fit: StackFit.expand,
-                                      children: [
-                                        CachedCoverImage(
-                                          imageUrl: heroImageUrl,
-                                          itemId: heroItemId,
-                                          highRes: true,
-                                          decodeHeight: heroDecodeHeight,
-                                          filterQuality: FilterQuality.medium,
-                                          fit: BoxFit.cover,
-                                          alignment: Alignment.center,
-                                          fallback: Container(
-                                            color: playlist.coverColor,
+                                    Positioned(
+                                      top: 0,
+                                      left: 0,
+                                      width: squareSize,
+                                      height: squareSize,
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: [
+                                          CachedCoverImage(
+                                            imageUrl: heroImageUrl,
+                                            itemId: heroItemId,
+                                            highRes: true,
+                                            decodeHeight: heroDecodeHeight,
+                                            filterQuality: FilterQuality.medium,
+                                            fit: BoxFit.cover,
                                             alignment: Alignment.center,
-                                            child: Icon(
-                                              Icons.music_note,
-                                              size: 88,
-                                              color: Colors.white.withValues(
-                                                alpha: 0.35,
+                                            fallback: Container(
+                                              color: playlist.coverColor,
+                                              alignment: Alignment.center,
+                                              child: Icon(
+                                                Icons.music_note,
+                                                size: 88,
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.35,
+                                                ),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                        DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            gradient: LinearGradient(
-                                              begin: Alignment.centerLeft,
-                                              end: Alignment.centerRight,
-                                              colors: [
-                                                Colors.transparent,
-                                                heroPalette.mainColor
-                                                    .withValues(alpha: 0.0),
-                                                heroPalette.mainColor
-                                                    .withValues(alpha: 0.55),
-                                                heroPalette.mainColor
-                                                    .withValues(alpha: 0.90),
-                                                heroPalette.mainColor,
-                                              ],
-                                              stops: const [
-                                                0.0,
-                                                0.55,
-                                                0.76,
-                                                0.90,
-                                                1.0,
-                                              ],
+                                          DecoratedBox(
+                                            decoration: BoxDecoration(
+                                              gradient: LinearGradient(
+                                                begin: Alignment.centerLeft,
+                                                end: Alignment.centerRight,
+                                                colors: [
+                                                  Colors.transparent,
+                                                  heroPalette.mainColor
+                                                      .withValues(alpha: 0.0),
+                                                  heroPalette.mainColor
+                                                      .withValues(alpha: 0.55),
+                                                  heroPalette.mainColor
+                                                      .withValues(alpha: 0.90),
+                                                  heroPalette.mainColor,
+                                                ],
+                                                stops: const [
+                                                  0.0,
+                                                  0.55,
+                                                  0.76,
+                                                  0.90,
+                                                  1.0,
+                                                ],
+                                              ),
                                             ),
                                           ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: [
-                                          Colors.transparent,
-                                          Colors.transparent,
-                                          Colors.black.withValues(alpha: 0.22),
                                         ],
-                                        stops: const [0.0, 0.55, 1.0],
                                       ),
                                     ),
-                                  ),
-                                  Positioned(
-                                    top: topInset + 56,
-                                    left: squareSize + 18,
-                                    right: 24,
-                                    bottom: 20,
-                                    child: Align(
-                                      alignment: Alignment.bottomLeft,
-                                      child: buildHeroInfoColumn(
-                                        centered: false,
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            Colors.transparent,
+                                            Colors.transparent,
+                                            Colors.black.withValues(
+                                              alpha: 0.22,
+                                            ),
+                                          ],
+                                          stops: const [0.0, 0.55, 1.0],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
-                              )
-                            : Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  CachedCoverImage(
-                                    imageUrl: heroImageUrl,
-                                    itemId: heroItemId,
-                                    highRes: true,
-                                    decodeHeight: heroDecodeHeight,
-                                    filterQuality: FilterQuality.medium,
-                                    fit: BoxFit.cover,
-                                    alignment: Alignment.center,
-                                    fallback: Container(
-                                      color: playlist.coverColor,
+                                    Positioned(
+                                      top: topInset + 56,
+                                      left: squareSize + 18,
+                                      right: 24,
+                                      bottom: 20,
+                                      child: Align(
+                                        alignment: Alignment.bottomLeft,
+                                        child: buildHeroInfoColumn(
+                                          centered: false,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    CachedCoverImage(
+                                      imageUrl: heroImageUrl,
+                                      itemId: heroItemId,
+                                      highRes: true,
+                                      decodeHeight: heroDecodeHeight,
+                                      filterQuality: FilterQuality.medium,
+                                      fit: BoxFit.cover,
                                       alignment: Alignment.center,
-                                      child: Icon(
-                                        Icons.music_note,
-                                        size: 88,
-                                        color: Colors.white.withValues(
-                                          alpha: 0.35,
+                                      fallback: Container(
+                                        color: playlist.coverColor,
+                                        alignment: Alignment.center,
+                                        child: Icon(
+                                          Icons.music_note,
+                                          size: 88,
+                                          color: Colors.white.withValues(
+                                            alpha: 0.35,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  DecoratedBox(
-                                    decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topCenter,
-                                        end: Alignment.bottomCenter,
-                                        colors: [
-                                          Colors.transparent,
-                                          Colors.black.withValues(alpha: 0.0),
-                                          Colors.black.withValues(alpha: 0.48),
-                                          Colors.black.withValues(alpha: 0.75),
-                                        ],
-                                        stops: const [0.0, 0.50, 0.76, 1.0],
+                                    DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topCenter,
+                                          end: Alignment.bottomCenter,
+                                          colors: [
+                                            Colors.transparent,
+                                            Colors.black.withValues(alpha: 0.0),
+                                            Colors.black.withValues(
+                                              alpha: 0.48,
+                                            ),
+                                            Colors.black.withValues(
+                                              alpha: 0.75,
+                                            ),
+                                          ],
+                                          stops: const [0.0, 0.50, 0.76, 1.0],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                  Positioned(
-                                    left: 16,
-                                    right: 16,
-                                    bottom: 18,
-                                    child: buildHeroInfoColumn(centered: true),
-                                  ),
-                                ],
-                              ),
+                                    Positioned(
+                                      left: 16,
+                                      right: 16,
+                                      bottom: 18,
+                                      child: buildHeroInfoColumn(
+                                        centered: true,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                        ),
                       ),
                     ),
                   ),
@@ -11358,4 +11356,43 @@ class _CoverBox extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PlaylistHeroPalette extends StatefulWidget {
+  _PlaylistHeroPalette(
+    this.url,
+    this.itemId,
+    this.fallback, {
+    required this.builder,
+  }) : super(key: ValueKey((url, itemId)));
+  final String url;
+  final String? itemId;
+  final Color fallback;
+  final Widget Function(CoverPalette) builder;
+  @override
+  State<_PlaylistHeroPalette> createState() => _PlaylistHeroPaletteState();
+}
+
+class _PlaylistHeroPaletteState extends State<_PlaylistHeroPalette> {
+  CoverPalette? palette;
+  @override
+  void initState() {
+    super.initState();
+    final url = widget.url.trim();
+    if (!url.startsWith('https://')) return;
+    final key = 'playlist:${widget.itemId ?? ''}:$url';
+    final cache = ThumbnailCache.instance;
+    palette = cache.lookupPaletteSync(key);
+    if (palette == null) {
+      cache.extractPalette(url: url, itemId: widget.itemId, cacheKey: key).then(
+        (value) {
+          if (mounted && value != null) setState(() => palette = value);
+        },
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(palette ?? CoverPalette.fromBase(widget.fallback));
 }
