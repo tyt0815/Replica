@@ -5192,7 +5192,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               constraints.maxWidth > constraints.maxHeight;
           final splitCenterGap = _splitDividerGap;
           final isSplitMode = _isSplitLayout(MediaQuery.sizeOf(context));
-          final visiblePlaylists = _visiblePlaylists;
           final halfWidth = constraints.maxWidth / 2;
           const nowPlayingSplitRadius = 5.0;
 
@@ -5231,7 +5230,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   builders: [
                     (context) => _buildMyPageNavigator(context),
                     (context) =>
-                        _buildLibraryNavigator(context, visiblePlaylists),
+                        _buildLibraryNavigator(context, _visiblePlaylists),
                     (context) => _wrapWithChannelNavigator(
                       context,
                       tabIndex: 2,
@@ -7993,94 +7992,101 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         buttonKey: const Key('all-subscriptions-back'),
         tooltip: '뒤로',
         onBack: () => setState(() => _showAllSubscriptions = false),
-        child: ListView(
+        child: ListView.builder(
           key: const Key('all-subscriptions-page'),
           padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-          children: [
-            _buildTabHeader(context, theme, '모든 구독 채널', reserveBackSpace: true),
-            if (_subscribedChannels.isEmpty)
-              const Padding(
+          itemCount:
+              1 +
+              (_subscribedChannels.isEmpty ? 1 : _subscribedChannels.length),
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return _buildTabHeader(
+                context,
+                theme,
+                '모든 구독 채널',
+                reserveBackSpace: true,
+              );
+            }
+            if (_subscribedChannels.isEmpty) {
+              return const Padding(
                 padding: EdgeInsets.all(24),
                 child: Text('구독한 채널이 없습니다.', textAlign: TextAlign.center),
-              )
-            else
-              for (final channel in _subscribedChannels)
-                ListTile(
-                  key: ValueKey('all-subscribed-channel-${channel.id}'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 2,
-                  ),
-                  leading: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      VideoChannelAvatar(url: channel.avatar, size: 44),
-                      if (channel.isLive)
-                        Positioned(
-                          right: 0,
-                          bottom: 0,
-                          child: Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: replicaAccentColor,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: theme.scaffoldBackgroundColor,
-                                width: 2,
-                              ),
-                            ),
+              );
+            }
+            final channel = _subscribedChannels[index - 1];
+            return ListTile(
+              key: ValueKey('all-subscribed-channel-${channel.id}'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 2,
+              ),
+              leading: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  VideoChannelAvatar(url: channel.avatar, size: 44),
+                  if (channel.isLive)
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: replicaAccentColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: theme.scaffoldBackgroundColor,
+                            width: 2,
                           ),
                         ),
-                    ],
-                  ),
-                  title: Text(
-                    channel.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-                  trailing: Builder(
-                    builder: (context) {
-                      final subscribed = !_unsubscribedChannelIds.contains(
-                        channel.id,
-                      );
-                      final busy = _updatingSubscriptionChannelIds.contains(
-                        channel.id,
-                      );
-                      return FilledButton.tonal(
-                        key: ValueKey('all-subscribed-toggle-${channel.id}'),
-                        style: FilledButton.styleFrom(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          backgroundColor: subscribed
-                              ? theme.colorScheme.surfaceContainerHigh
-                              : null,
-                          foregroundColor: subscribed
-                              ? theme.colorScheme.onSurface
-                              : null,
-                          shape: const StadiumBorder(),
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          minimumSize: const Size(64, 34),
-                        ),
-                        onPressed: busy
-                            ? null
-                            : () => unawaited(
-                                _toggleSubscriptionForChannel(channel.id),
-                              ),
-                        child: Text(subscribed ? '구독 취소' : '구독'),
-                      );
-                    },
-                  ),
-                  onTap: () => _openChannelPage(
-                    channel.url,
-                    channel.title,
-                    channel.avatar,
-                  ),
+                ],
+              ),
+              title: Text(
+                channel.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
                 ),
-          ],
+              ),
+              trailing: Builder(
+                builder: (context) {
+                  final subscribed = !_unsubscribedChannelIds.contains(
+                    channel.id,
+                  );
+                  final busy = _updatingSubscriptionChannelIds.contains(
+                    channel.id,
+                  );
+                  return FilledButton.tonal(
+                    key: ValueKey('all-subscribed-toggle-${channel.id}'),
+                    style: FilledButton.styleFrom(
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      backgroundColor: subscribed
+                          ? theme.colorScheme.surfaceContainerHigh
+                          : null,
+                      foregroundColor: subscribed
+                          ? theme.colorScheme.onSurface
+                          : null,
+                      shape: const StadiumBorder(),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      minimumSize: const Size(64, 34),
+                    ),
+                    onPressed: busy
+                        ? null
+                        : () => unawaited(
+                            _toggleSubscriptionForChannel(channel.id),
+                          ),
+                    child: Text(subscribed ? '구독 취소' : '구독'),
+                  );
+                },
+              ),
+              onTap: () =>
+                  _openChannelPage(channel.url, channel.title, channel.avatar),
+            );
+          },
         ),
       );
     }
@@ -9261,7 +9267,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     onPlaylistMenu: (anchorContext, playlist) => unawaited(
       _openPlaylistCardMenu(anchorContext, _toAccountPlaylist(playlist)),
     ),
-    onSong: (track, _) => unawaited(_openVideo(track)),
+    onSong: (track) => unawaited(_openVideo(track)),
   );
 
   Widget _buildMusicPlaylistPage(

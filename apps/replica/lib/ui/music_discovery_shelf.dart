@@ -19,7 +19,7 @@ class MusicDiscoveryShelf extends StatelessWidget {
   final ValueChanged<MusicFeedPlaylist> onPlaylist;
   final void Function(BuildContext anchorContext, MusicFeedPlaylist playlist)?
   onPlaylistMenu;
-  final void Function(TrackItem, List<TrackItem>) onSong;
+  final ValueChanged<TrackItem> onSong;
 
   String _formatCount(String raw) {
     final trimmed = raw.trim();
@@ -35,10 +35,6 @@ class MusicDiscoveryShelf extends StatelessWidget {
     final decodeHeight = (99 * MediaQuery.devicePixelRatioOf(context))
         .round()
         .clamp(128, 360);
-    final queue = [
-      for (final entry in section.entries)
-        if (entry is MusicFeedSong) entry.track,
-    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -69,7 +65,7 @@ class MusicDiscoveryShelf extends StatelessWidget {
                   track.title,
                   track.thumbnail,
                   track.artist,
-                  () => onSong(track, queue),
+                  () => onSong(track),
                 ),
                 MusicFeedPlaylist() => (
                   entry.id,

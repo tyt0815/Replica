@@ -557,6 +557,54 @@ void main() {
     },
   );
 
+  testWidgets(
+    'All subscriptions shows the header and scrolls to later channels',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 840);
+      addTearDown(tester.view.reset);
+      final core = _FakeWatchableMusicCore();
+      core.pendingSubscriptions = Completer<Map<String, dynamic>>()
+        ..complete({
+          'channels': [
+            for (var i = 1; i <= 24; i++)
+              {'id': 'UC$i', 'title': '채널 $i', 'url': '/channel/UC$i'},
+          ],
+          'tracks': [],
+        });
+      await tester.pumpWidget(
+        ReplicaMusicApp(
+          jsonStore: TestJsonStore(),
+          core: core,
+          adapters: _FakeLoggedInAdapters(),
+          audioEngine: _FakeAudioEngine(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.subscriptions_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('subscriptions-all-button')));
+      await tester.pumpAndSettle();
+      expect(find.text('모든 구독 채널'), findsOneWidget);
+      final list = find.byKey(const Key('all-subscriptions-page'));
+      final last = find.byKey(const Key('all-subscribed-channel-UC24'));
+      expect(last, findsNothing);
+      await tester.scrollUntilVisible(
+        last,
+        350,
+        scrollable: find.descendant(
+          of: list,
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(last, findsOneWidget);
+      expect(
+        find.byKey(const Key('all-subscribed-toggle-UC24')),
+        findsOneWidget,
+      );
+    },
+  );
+
   testWidgets('Main tabs display pull-to-refresh below their headers', (
     tester,
   ) async {
