@@ -9,16 +9,20 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
 import android.graphics.drawable.Icon
+import android.hardware.SensorManager
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Rational
+import android.view.OrientationEventListener
+import android.view.Surface
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -71,6 +75,8 @@ class MainActivity : AudioServiceActivity() {
     private var inlineVideoHost: InlineVideoHost? = null
     private var previousVideoOrientation: Int? = null
     private var previousVideoCutoutMode: Int? = null
+    private var videoFullscreenLandscape = false
+    private var landscapeOrientationListener: OrientationEventListener? = null
     private var volumeChannel: MethodChannel? = null
     private var volumeObserver: ContentObserver? = null
     private var volumeReceiver: BroadcastReceiver? = null
@@ -246,9 +252,10 @@ class MainActivity : AudioServiceActivity() {
                             window.attributes = attributes
                         }
                         val portrait = call.argument<Boolean>("portrait") == true
-                        if (!portrait) {
-                            if (previousVideoOrientation == null) previousVideoOrientation = requestedOrientation
-                            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        if (portrait) {
+                            exitLandscapeFullscreen()
+                        } else {
+                            enterLandscapeFullscreen()
                         }
                         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                         controller.hide(systemBars)
@@ -261,8 +268,7 @@ class MainActivity : AudioServiceActivity() {
                             }
                             previousVideoCutoutMode = null
                         }
-                        previousVideoOrientation?.let { requestedOrientation = it }
-                        previousVideoOrientation = null
+                        exitLandscapeFullscreen()
                         controller.show(systemBars)
                     }
                     result.success(null)
@@ -521,9 +527,81 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun currentDisplayRotation(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay.rotation
+        }
+
+    private fun ensureLandscapeOrientationListener(): OrientationEventListener {
+        return landscapeOrientationListener ?: object : OrientationEventListener(
+            this,
+            SensorManager.SENSOR_DELAY_NORMAL,
+        ) {
+            override fun onOrientationChanged(orientation: Int) {
+                if (!videoFullscreenLandscape || inPipMode) return
+                val naturalLandscape = FullscreenLandscapeOrientation.isNaturalLandscape(
+                    displayRotation = currentDisplayRotation(),
+                    configOrientation = resources.configuration.orientation,
+                )
+                val target = FullscreenLandscapeOrientation.resolveFromSensor(
+                    sensorDegrees = orientation,
+                    naturalLandscape = naturalLandscape,
+                ) ?: return
+                if (requestedOrientation != target) {
+                    requestedOrientation = target
+                }
+            }
+        }.also { landscapeOrientationListener = it }
+    }
+
+    private fun syncLandscapeOrientationListener() {
+        val listener = landscapeOrientationListener
+        if (videoFullscreenLandscape && !inPipMode) {
+            val active = listener ?: ensureLandscapeOrientationListener()
+            if (active.canDetectOrientation()) {
+                active.enable()
+            }
+        } else {
+            listener?.disable()
+        }
+    }
+
+    private fun enterLandscapeFullscreen() {
+        if (previousVideoOrientation == null) {
+            previousVideoOrientation = requestedOrientation
+        }
+        videoFullscreenLandscape = true
+        val listener = ensureLandscapeOrientationListener()
+        requestedOrientation = if (listener.canDetectOrientation()) {
+            FullscreenLandscapeOrientation.initialOrientation(
+                displayRotation = currentDisplayRotation(),
+                configOrientation = resources.configuration.orientation,
+            )
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+        syncLandscapeOrientationListener()
+    }
+
+    private fun exitLandscapeFullscreen() {
+        videoFullscreenLandscape = false
+        landscapeOrientationListener?.disable()
+        previousVideoOrientation?.let { requestedOrientation = it }
+        previousVideoOrientation = null
+    }
+
     override fun onResume() {
         super.onResume()
         suppressPipOnLeave = false
+        syncLandscapeOrientationListener()
+    }
+
+    override fun onPause() {
+        landscapeOrientationListener?.disable()
+        super.onPause()
     }
 
     override fun onUserLeaveHint() {
@@ -547,10 +625,13 @@ class MainActivity : AudioServiceActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPipMode = isInPictureInPictureMode
+        syncLandscapeOrientationListener()
         videoChannel?.invokeMethod("pipChanged", isInPictureInPictureMode)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        landscapeOrientationListener?.disable()
+        landscapeOrientationListener = null
         pipReceiver?.let {
             try {
                 unregisterReceiver(it)
@@ -587,6 +668,8 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        landscapeOrientationListener?.disable()
+        landscapeOrientationListener = null
         backendScope.cancel()
         backendScope.launch(NonCancellable) {
             try {

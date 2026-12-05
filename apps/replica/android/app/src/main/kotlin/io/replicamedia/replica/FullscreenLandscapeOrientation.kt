@@ -1,0 +1,57 @@
+package io.replicamedia.replica
+
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.view.OrientationEventListener
+import android.view.Surface
+
+internal object FullscreenLandscapeOrientation {
+    private const val HALF_BAND_DEGREES = 35
+
+    fun isNaturalLandscape(displayRotation: Int, configOrientation: Int): Boolean =
+        when (displayRotation) {
+            Surface.ROTATION_0, Surface.ROTATION_180 ->
+                configOrientation == Configuration.ORIENTATION_LANDSCAPE
+            Surface.ROTATION_90, Surface.ROTATION_270 ->
+                configOrientation == Configuration.ORIENTATION_PORTRAIT
+            else -> false
+        }
+
+    fun initialOrientation(displayRotation: Int, configOrientation: Int): Int {
+        val naturalLandscape = isNaturalLandscape(displayRotation, configOrientation)
+        val isReverseLandscape = if (naturalLandscape) {
+            displayRotation == Surface.ROTATION_180
+        } else {
+            displayRotation == Surface.ROTATION_270
+        }
+        return if (isReverseLandscape) {
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+    }
+
+    fun resolveFromSensor(sensorDegrees: Int, naturalLandscape: Boolean): Int? {
+        if (sensorDegrees == OrientationEventListener.ORIENTATION_UNKNOWN || sensorDegrees < 0) {
+            return null
+        }
+        val normalized = ((sensorDegrees % 360) + 360) % 360
+        return if (naturalLandscape) {
+            when {
+                normalized >= 360 - HALF_BAND_DEGREES || normalized <= HALF_BAND_DEGREES ->
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                normalized in (180 - HALF_BAND_DEGREES)..(180 + HALF_BAND_DEGREES) ->
+                    ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                else -> null
+            }
+        } else {
+            when (normalized) {
+                in (270 - HALF_BAND_DEGREES)..(270 + HALF_BAND_DEGREES) ->
+                    ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                in (90 - HALF_BAND_DEGREES)..(90 + HALF_BAND_DEGREES) ->
+                    ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                else -> null
+            }
+        }
+    }
+}

@@ -77,6 +77,7 @@ dependencies {
     implementation("io.ymusic:quickjs")
     implementation("io.ymusic:kmp-http-core")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    testImplementation(kotlin("test-junit"))
 }
 
 flutter {
