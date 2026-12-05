@@ -191,6 +191,7 @@ class VideoFeedCard extends StatelessWidget {
     required this.onTap,
     this.onChannelTap,
     this.channelAvatar,
+    this.channelAvatarListenable,
     this.line1,
     this.line2,
     this.trailing,
@@ -198,6 +199,7 @@ class VideoFeedCard extends StatelessWidget {
 
   final TrackItem track;
   final String? channelAvatar;
+  final ValueListenable<String?>? channelAvatarListenable;
   final String? line1;
   final String? line2;
   final VoidCallback onTap;
@@ -244,6 +246,12 @@ class VideoFeedCard extends StatelessWidget {
     final avatarUrl = (channelAvatar != null && channelAvatar!.isNotEmpty)
         ? channelAvatar
         : track.channelAvatar;
+    Widget buildAvatar(String? url) => VideoChannelAvatar(
+      key: ValueKey('video-avatar-${track.id}'),
+      url: url,
+      size: 36,
+      isLive: isLive,
+    );
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
@@ -355,12 +363,13 @@ class VideoFeedCard extends StatelessWidget {
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: onChannelTap,
-                    child: VideoChannelAvatar(
-                      key: ValueKey('video-avatar-${track.id}'),
-                      url: avatarUrl,
-                      size: 36,
-                      isLive: isLive,
-                    ),
+                    child: channelAvatarListenable == null
+                        ? buildAvatar(avatarUrl)
+                        : ValueListenableBuilder<String?>(
+                            valueListenable: channelAvatarListenable!,
+                            builder: (_, url, _) =>
+                                buildAvatar(url ?? avatarUrl),
+                          ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(

@@ -141,11 +141,27 @@ void main() {
       expect(session.qualities, same(qualities));
       expect(session.captionTracks, same(captions));
       expect(session.captionLines, ['자막']);
+      var textUpdates = 0;
+      session.captionText.addListener(() => textUpdates++);
+      session.updatePlaybackState({
+        'captionLines': [
+          {'text': '다음 줄'},
+        ],
+      });
+      session.updatePlaybackState({
+        'captionLines': [
+          {'text': '다음 줄'},
+        ],
+      });
+      expect(textUpdates, 1);
+      expect(controls, 0);
+      expect(progress, 2);
       session.updatePlaybackState({'buffering': true});
       expect(controls, 1);
       session.updatePlaybackState({'captionLines': <Object>[]});
       expect(session.captionLines, isEmpty);
-      expect(controls, 2);
+      expect(textUpdates, 2);
+      expect(controls, 1);
     },
   );
 

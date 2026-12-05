@@ -8403,17 +8403,29 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           return _buildHomeShortsShelf(context, entry);
         }
         final track = entry as TrackItem;
-        Widget buildCard(String? channelAvatar) => Padding(
+        final url = track.channelUrl?.trim();
+        ValueNotifier<String?>? avatar;
+        if (track.channelAvatar?.isNotEmpty != true &&
+            url != null &&
+            url.isNotEmpty) {
+          avatar = _channelAvatars.putIfAbsent(
+            url,
+            () => ValueNotifier<String?>(null),
+          );
+          if (avatar.value == null) unawaited(_ensureChannelAvatar(url));
+        }
+        return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: VideoFeedCard(
             key: ValueKey('video-card-${track.id}'),
             track: track,
-            channelAvatar: channelAvatar,
+            channelAvatarListenable: avatar,
             line1: track.videoLine1,
             line2: track.videoLine2,
             onTap: () => _openVideo(track),
-            onChannelTap: () =>
-                unawaited(_openChannelForTrack(track, channelAvatar)),
+            onChannelTap: () => unawaited(
+              _openChannelForTrack(track, avatar?.value ?? track.channelAvatar),
+            ),
             trailing: _isTrackDownloading(track.id)
                 ? _buildTrackDownloadProgressIndicator(track.id)
                 : _buildTrackContextMenuButton(
@@ -8423,21 +8435,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     fromSearch: true,
                   ),
           ),
-        );
-        final url = track.channelUrl?.trim();
-        if (track.channelAvatar?.isNotEmpty == true ||
-            url == null ||
-            url.isEmpty) {
-          return buildCard(track.channelAvatar);
-        }
-        final avatar = _channelAvatars.putIfAbsent(
-          url,
-          () => ValueNotifier<String?>(null),
-        );
-        if (avatar.value == null) unawaited(_ensureChannelAvatar(url));
-        return ValueListenableBuilder<String?>(
-          valueListenable: avatar,
-          builder: (_, value, _) => buildCard(value),
         );
       },
     );

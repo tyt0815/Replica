@@ -331,6 +331,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
   Future<void> _openChapters() async {
     final session = widget.session;
     if (session.chapters.isEmpty) return;
+    final currentChapter = session.currentChapter;
     _hideTimer?.cancel();
     _sheetOpen = true;
     await showReplicaWindow<void>(
@@ -359,7 +360,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                       ? videoClock(chapter.startMs)
                       : chapter.title,
                 ),
-                selected: chapter == session.currentChapter,
+                selected: chapter == currentChapter,
                 onTap: () {
                   unawaited(session.seekTo(chapter.startMs));
                   Navigator.pop(windowContext);
@@ -545,41 +546,44 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                   ),
                 ),
               ),
-            if (session.captionsEnabled && session.captionLines.isNotEmpty)
+            if (session.captionsEnabled)
               Positioned(
                 left: 12,
                 right: 12,
                 bottom: showControls ? (widget.fullscreen ? 112 : 70) : 14,
                 child: IgnorePointer(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final line in session.captionLines)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.72),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
+                  child: ValueListenableBuilder<List<String>>(
+                    valueListenable: session.captionText,
+                    builder: (_, lines, _) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final line in lines)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(3),
                               ),
-                              child: Text(
-                                line,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: widget.fullscreen ? 20 : 14,
-                                  height: 1.25,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                child: Text(
+                                  line,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: widget.fullscreen ? 20 : 14,
+                                    height: 1.25,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

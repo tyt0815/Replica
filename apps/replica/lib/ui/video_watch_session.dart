@@ -33,7 +33,6 @@ class VideoWatchSession extends ChangeNotifier {
       captionsEnabled,
       captionId,
       captionTracks,
-      captionLines,
       playbackError,
       autoplay,
       chapters,
@@ -111,7 +110,9 @@ class VideoWatchSession extends ChangeNotifier {
   bool captionsEnabled = false;
   String? captionId;
   List<VideoCaptionTrack> captionTracks = const [];
-  List<String> captionLines = const [];
+  final _captionText = ValueNotifier<List<String>>(const []);
+  ValueListenable<List<String>> get captionText => _captionText;
+  List<String> get captionLines => _captionText.value;
   String? playbackError, detailsError, commentsError;
   String? title, channelTitle, channelHandle, channelId, subscribers;
   bool? subscribed;
@@ -624,7 +625,14 @@ class VideoWatchSession extends ChangeNotifier {
     if (_disposed) return;
     final updateQualities = state.containsKey('qualities');
     final updateCaptions = state.containsKey('captionTracks');
-    final updateLines = state.containsKey('captionLines');
+    if (state.containsKey('captionLines')) {
+      final next = rows(state['captionLines'])
+          .map((item) => '${item['text'] ?? ''}')
+          .where((text) => text.isNotEmpty)
+          .toList();
+      if (!listEquals(captionLines, next)) _captionText.value = next;
+      if (state.length == 1) return;
+    }
     _playerState.addAll(state);
     state = _playerState;
     final wasPlaying = playing;
@@ -661,13 +669,6 @@ class VideoWatchSession extends ChangeNotifier {
           )
           .toList();
       if (!listEquals(captionTracks, next)) captionTracks = next;
-    }
-    if (updateLines) {
-      final next = rows(state['captionLines'])
-          .map((item) => '${item['text'] ?? ''}')
-          .where((text) => text.isNotEmpty)
-          .toList();
-      if (!listEquals(captionLines, next)) captionLines = next;
     }
     final rawTextureId = state['textureId'];
     final rawAspect = state['videoAspect'];
@@ -791,6 +792,7 @@ class VideoWatchSession extends ChangeNotifier {
     _relatedAvatarNotifiers.clear();
     videoSurface.dispose();
     contentChanges.dispose();
+    _captionText.dispose();
     controlsChanges.dispose();
     _player?.setMethodCallHandler(null);
     super.dispose();

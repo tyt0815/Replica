@@ -122,6 +122,31 @@ void main() {
     expect(seeks.single.arguments['positionMs'], 12000);
   });
 
+  testWidgets('Caption cues update independently of playback controls', (
+    tester,
+  ) async {
+    final fixture = (await tester.runAsync(createSession))!;
+    final session = fixture.session;
+    addTearDown(session.dispose);
+    session.updatePlaybackState({'playing': false, 'captionsEnabled': true});
+    await tester.pumpWidget(viewport(session));
+    final button = find.byType(VideoPlaybackButton);
+    final original = tester.widget(button);
+    for (final cue in ['첫 줄', '다음 줄']) {
+      session.updatePlaybackState({
+        'captionLines': [
+          {'text': cue},
+        ],
+      });
+      await tester.pump();
+      expect(find.text(cue), findsOneWidget);
+      expect(tester.widget(button), same(original));
+    }
+    session.updatePlaybackState({'captionLines': <Object>[]});
+    await tester.pump();
+    expect(find.text('다음 줄'), findsNothing);
+  });
+
   for (final fullscreen in [false, true]) {
     testWidgets(
       'Paused video disables auto-hide but allows tap toggle (fullscreen: $fullscreen)',

@@ -106,6 +106,8 @@ void main() {
     'Live VideoFeedCard renders bottom-left live badge, live avatar ring, and channel tap',
     (tester) async {
       var channelTapped = false;
+      final avatar = ValueNotifier<String?>(null);
+      addTearDown(avatar.dispose);
       const liveTrack = TrackItem(
         id: 'live1234567',
         title: '[LIVE] 테스트 방송',
@@ -119,6 +121,7 @@ void main() {
           home: Scaffold(
             body: VideoFeedCard(
               track: liveTrack,
+              channelAvatarListenable: avatar,
               line2: '744명 시청 중',
               onTap: () {},
               onChannelTap: () => channelTapped = true,
@@ -136,6 +139,14 @@ void main() {
       expect(tester.getRect(photo), tester.getRect(ring).deflate(2));
       expect(find.text('라이브'), findsNWidgets(2));
       expect(find.byIcon(Icons.sensors_rounded), findsOneWidget);
+      final title = tester.widget<Text>(find.text(liveTrack.title));
+      avatar.value = 'https://example.org/avatar.jpg';
+      await tester.pump();
+      expect(tester.widget<Text>(find.text(liveTrack.title)), same(title));
+      expect(
+        tester.widget<VideoChannelAvatar>(find.byType(VideoChannelAvatar)).url,
+        avatar.value,
+      );
 
       await tester.tap(find.byKey(const ValueKey('video-avatar-live1234567')));
       expect(channelTapped, isTrue);
