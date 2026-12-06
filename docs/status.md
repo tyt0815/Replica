@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.27.13 전체화면 가로모드 180도 회전 지원
+
+- [FullscreenLandscapeOrientation.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientation.kt), [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): 전체화면 가로모드에서 `OrientationEventListener`로 가속도 센서 각도를 감지해 `SCREEN_ORIENTATION_LANDSCAPE`와 `SCREEN_ORIENTATION_REVERSE_LANDSCAPE`를 전환한다. 기기 회전 잠금 설정과 무관하게 180도 가로 회전이 동작한다.
+- [FullscreenLandscapeOrientationTest.kt](apps/replica/android/app/src/test/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientationTest.kt): 기본 방향 판별, 초기 가로 방향 유지, 세로형·가로형 기기 180도 회전 판정 단위 테스트 4건을 추가했고 `:app:testDebugUnitTest`를 통과했다.
+- 앱 버전을 `0.27.13+88`로 올리고 [0.27.13 릴리스 노트](docs/releases/0.27.13.md)를 작성했다. 내부 데이터 형식 변경은 없다.
+- 연결된 Android 기기가 없어 실기기 180도 회전, Fold8 커버·내부 세로·가로, 기존 앱 위 업데이트 설치와 앱 내 업데이트 흐름은 미검증이다.
+
 ## 0.27.12 배포 자동화
 
 - `scripts/release-android.ps1`이 Git 자격 증명 관리자의 기존 GitHub HTTPS 인증과 REST API로 초안 생성, APK·체크섬 업로드, 게시 전후 다운로드 검증과 최신 릴리스 확인을 수행한다. GitHub CLI 의존성을 제거했다. 기존 정식 릴리스의 덮어쓰기는 거부한다.
