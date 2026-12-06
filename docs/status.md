@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.27.15 홈 피드 새로고침 버그 수정
+
+- [ReplicaBackend.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt), [InnertubeSupplement.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt): `home_feed` 요청의 `refresh` 값을 `fetchHomeFeed`로 전달하고, 새로고침 시 `GET https://www.youtube.com/?hl=ko&gl=KR`(`Cache-Control: no-cache`)의 `ytInitialData`를 파싱해 최신 홈 피드를 반환하도록 수정했다. 실패 시에도 `visitorData`를 생략한 `no-cache` `browse` 요청으로 폴백한다.
+- [InnertubeSupplementTest.kt](apps/replica/android/replica-backend/src/test/kotlin/io/replicamedia/replica/backend/InnertubeSupplementTest.kt) 단위 테스트를 추가해 `:replica-backend:test` 통과를 확인했다.
+- 앱 버전을 `0.27.15+90`으로 올리고 [0.27.15 릴리스 노트](docs/releases/0.27.15.md)를 작성했다.
+- 연결된 Android 기기가 없어 실기기 홈 피드 새로고침, 기존 앱 위 업데이트 설치와 앱 내 업데이트 흐름은 미검증이다.
+
 ## 0.27.14 성능 조사 항목 일괄 최적화
 
 - [performance-investigation.md](performance-investigation.md)의 1~5절 개선 항목을 적용했다: 홈 피드 중복 병합 생략·카드 메타데이터 캐시·아바타 동시성 제한, 댓글 `overscroll: false`·목록 평탄화 캐시, 이어보기 최초 `startPositionMs` 전달, 원격 재생목록 첫 페이지 즉시 재생, 영상 저장 시트 즉시 표시·중복 탭 방지, M4A 표지 병행 조회, `_bootstrap` 오류 로그 지연 초기화, 채널 구독 요청 키 분리·프리페치 확대·탭 복사 제거, 추천 국가 메모리 캐시, 대기열 44dp `decodeHeight`·작은 커버 제공 URL 우선, 댓글 조회 시 미디어 세션 재발행 생략, 영상 현재 위치 파일(`video_watch_position.json`) 분리.
