@@ -27,7 +27,8 @@ class PlaybackPersistence {
   Timer? _saveTimer;
   final JsonFileStore _store;
   PersistedPlaybackState? _pending;
-  List<TrackItem>? _savedQueue;
+  PersistedPlaybackState? _savedState;
+  String? _savedPath;
   String? _queueRevision;
   Future<void> _writes = Future<void>.value();
 
@@ -115,7 +116,10 @@ class PlaybackPersistence {
       return Future<void>.value();
     }
     final result = _writes.then((_) async {
-      if (!identical(_savedQueue, state.queue)) {
+      final previous = _savedState;
+      if (previous == null ||
+          _savedPath != file.path ||
+          !identical(previous.queue, state.queue)) {
         final revision = DateTime.now().microsecondsSinceEpoch.toString();
         await _store.write(file, {
           'queue': state.queue.map((t) => t.toCoreJson()).toList(),
@@ -123,19 +127,22 @@ class PlaybackPersistence {
           'position_ms': state.positionMs,
           'queue_revision': revision,
         });
-        _savedQueue = state.queue;
+        _savedPath = file.path;
         _queueRevision = revision;
+      } else if (previous.queueIndex != state.queueIndex ||
+          previous.positionMs != state.positionMs) {
+        await _store.write(
+          File(
+            '${file.parent.path}${Platform.pathSeparator}playback_position.json',
+          ),
+          {
+            'queue_revision': _queueRevision,
+            'queue_index': state.queueIndex,
+            'position_ms': state.positionMs,
+          },
+        );
       }
-      await _store.write(
-        File(
-          '${file.parent.path}${Platform.pathSeparator}playback_position.json',
-        ),
-        {
-          'queue_revision': _queueRevision,
-          'queue_index': state.queueIndex,
-          'position_ms': state.positionMs,
-        },
-      );
+      _savedState = state;
     });
     _writes = result.catchError((Object _) {});
     return _writes;

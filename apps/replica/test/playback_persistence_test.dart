@@ -23,6 +23,35 @@ class _Store extends JsonFileStore {
 }
 
 void main() {
+  test(
+    'Duplicate flushes skip writes only within the same directory',
+    () async {
+      final store = _Store();
+      var dir = 'first';
+      final persistence = PlaybackPersistence(
+        getDataDir: () => dir,
+        store: store,
+      );
+      addTearDown(persistence.dispose);
+      final state = PersistedPlaybackState(
+        queue: [
+          TrackItem.fromCoreJson({'video_id': 'one'}),
+        ],
+        queueIndex: 0,
+        positionMs: 1000,
+      );
+      await Future.wait([
+        persistence.saveNow(state),
+        persistence.saveNow(state),
+      ]);
+      expect(store.writes, ['playback_state.json']);
+      dir = 'second';
+      await persistence.saveNow(state);
+      expect(store.writes, ['playback_state.json', 'playback_state.json']);
+      expect((await persistence.load())?.positionMs, 1000);
+    },
+  );
+
   testWidgets(
     'Continuous position events are saved without rewriting the queue',
     (tester) async {
@@ -51,7 +80,7 @@ void main() {
       );
       expect(
         store.writes.where((path) => path == 'playback_position.json'),
-        hasLength(2),
+        hasLength(1),
       );
       final restored = await persistence.load();
       expect(restored!.positionMs, 2400);

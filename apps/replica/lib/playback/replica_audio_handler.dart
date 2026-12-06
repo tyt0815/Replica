@@ -313,12 +313,22 @@ class ReplicaAudioServiceHandler extends BaseAudioHandler with SeekHandler {
     } else if (track.thumbnail.trim().startsWith('https://')) {
       artUri = Uri.tryParse(track.thumbnail.trim());
     }
+    final duration = durationMs > 0 ? Duration(milliseconds: durationMs) : null;
+    final current = mediaItem.value;
+    if (current != null &&
+        current.id == track.id &&
+        current.title == track.title &&
+        current.artist == track.artist &&
+        current.duration == duration &&
+        current.artUri == artUri) {
+      return;
+    }
     mediaItem.add(
       MediaItem(
         id: track.id,
         title: track.title,
         artist: track.artist,
-        duration: durationMs > 0 ? Duration(milliseconds: durationMs) : null,
+        duration: duration,
         artUri: artUri,
       ),
     );

@@ -24,6 +24,25 @@ TrackItem _track(String id) => TrackItem(
 );
 
 void main() {
+  test('Unchanged system media metadata keeps its published item', () {
+    final handler = ReplicaAudioServiceHandler();
+    handler.updateNowPlaying(track: _track('a'), durationMs: 0);
+    final initial = handler.mediaItem.value;
+    handler.updateNowPlaying(track: _track('a'), durationMs: 0);
+    expect(handler.mediaItem.value, same(initial));
+    handler.updateNowPlaying(track: _track('a'), durationMs: 1500);
+    expect(
+      handler.mediaItem.value?.duration,
+      const Duration(milliseconds: 1500),
+    );
+    handler.updateNowPlaying(
+      track: _track('a'),
+      durationMs: 1500,
+      localArtPath: 'cover.jpg',
+    );
+    expect(handler.mediaItem.value?.artUri, Uri.file('cover.jpg'));
+  });
+
   test('VideoFeedCard caches formatted subtitle parts per minute bucket', () {
     final t1 = DateTime.utc(2026, 12, 6, 9, 30, 5);
     final t2 = DateTime.utc(2026, 12, 6, 9, 30, 55);
