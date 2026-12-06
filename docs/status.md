@@ -5,6 +5,7 @@
 - [performance-investigation.md](performance-investigation.md)의 1~5절 개선 항목을 적용했다: 홈 피드 중복 병합 생략·카드 메타데이터 캐시·아바타 동시성 제한, 댓글 `overscroll: false`·목록 평탄화 캐시, 이어보기 최초 `startPositionMs` 전달, 원격 재생목록 첫 페이지 즉시 재생, 영상 저장 시트 즉시 표시·중복 탭 방지, M4A 표지 병행 조회, `_bootstrap` 오류 로그 지연 초기화, 채널 구독 요청 키 분리·프리페치 확대·탭 복사 제거, 추천 국가 메모리 캐시, 대기열 44dp `decodeHeight`·작은 커버 제공 URL 우선, 댓글 조회 시 미디어 세션 재발행 생략, 영상 현재 위치 파일(`video_watch_position.json`) 분리.
 - [performance_optimizations_test.dart](apps/replica/test/performance_optimizations_test.dart) 단위·위젯 테스트 5건을 추가해 `dart format`, `flutter analyze`, `flutter test`(118건) 및 `:replica-backend:test`, `:app:testDebugUnitTest` 통과를 확인했다.
 - 앱 버전을 `0.27.14+89`로 올리고 [0.27.14 릴리스 노트](docs/releases/0.27.14.md)를 작성했다.
+- `v0.27.14` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.14`, 커밋 `716e918`)를 게시했고 `Replica-0.27.14-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`fbc2b1e84bef15b48a6a6b298bdde531a91b2f87517ac0f9c64a2933f6fe11b9`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 프레임 시간 측정, 댓글 대각선 왜곡 실기기 재현, 기존 앱 위 업데이트 설치와 앱 내 업데이트 흐름은 미검증이다.
 
 ## 0.27.13 전체화면 가로모드 180도 회전 지원
