@@ -39,29 +39,40 @@ class _CompletingEngine extends NoopAudioEngineBackend {
   }
 }
 
-TrackItem _track(String id) => TrackItem(
+class _Downloads extends DownloadManager {
+  _Downloads()
+    : super(
+        core: TestBackend((_) async => const {}),
+        getStorageDir: () => '',
+        ensureStoragePermission: () async => true,
+      );
+
+  final prefetched = <String>[];
+
+  @override
+  void prefetchTrack(TrackItem track) => prefetched.add(track.id);
+}
+
+TrackItem _track(String id, {bool local = true}) => TrackItem(
   id: id,
   title: id,
   artist: '',
   duration: '1:00',
   thumbnail: '',
   coverColor: Colors.black,
-  filePath: '$id.m4a',
-  isDownloaded: true,
+  filePath: local ? '$id.m4a' : null,
+  isDownloaded: local,
 );
 
 void main() {
   late ReplicaPlaybackController controller;
   late _CompletingEngine engine;
   late List<String> played;
+  late _Downloads downloads;
   setUp(() async {
     engine = _CompletingEngine();
     played = [];
-    final downloads = DownloadManager(
-      core: TestBackend((_) async => const {}),
-      getStorageDir: () => '',
-      ensureStoragePermission: () async => true,
-    );
+    downloads = _Downloads();
     controller = ReplicaPlaybackController(
       downloadManager: downloads,
       persistence: PlaybackPersistence(getDataDir: () => ''),
@@ -73,6 +84,43 @@ void main() {
       await controller.dispose();
       downloads.dispose();
     });
+  });
+
+  testWidgets('Prefetch wraps the queue only for repeat all', (tester) async {
+    final last = _track('last');
+    await controller.playTrack(
+      last,
+      queue: [_track('first', local: false), last],
+    );
+    controller.cycleRepeatMode();
+    await tester.pump(const Duration(seconds: 2));
+    controller.cycleRepeatMode();
+    await tester.pump(const Duration(seconds: 2));
+    expect(downloads.prefetched, isEmpty);
+    controller.cycleRepeatMode();
+    await tester.pump(const Duration(seconds: 2));
+    expect(downloads.prefetched, ['first']);
+  });
+
+  testWidgets('Shuffle prefetch follows explicit play-next edits', (
+    tester,
+  ) async {
+    final current = _track('a');
+    await controller.playTrack(
+      current,
+      queue: [current, _track('b', local: false)],
+    );
+    controller.toggleShuffle();
+    await tester.pump(const Duration(seconds: 2));
+    expect(downloads.prefetched, isEmpty);
+    await controller.playNextInQueue(_track('c', local: false));
+    await controller.playNextInQueue(_track('d', local: false));
+    await controller.removeTrackFromQueueAndAdvance('d');
+    await tester.pump(const Duration(seconds: 2));
+    expect(downloads.prefetched, ['c']);
+    await controller.playNextInQueue(_track('local'));
+    await tester.pump(const Duration(seconds: 2));
+    expect(downloads.prefetched, ['c']);
   });
 
   test('Resume prepares the file again after a runtime player error', () async {

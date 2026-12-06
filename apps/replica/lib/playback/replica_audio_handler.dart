@@ -538,10 +538,10 @@ class ReplicaPlaybackController {
   }
 
   void _resetShufflePool({required int currentIndex}) {
-    _shuffleRemaining
-      ..clear()
-      ..addAll(List<int>.generate(_queue.length, (i) => i));
-    _shuffleRemaining.remove(currentIndex);
+    _shuffleRemaining.clear();
+    for (var i = 0; i < _queue.length; i++) {
+      if (i != currentIndex) _shuffleRemaining.add(i);
+    }
   }
 
   int? _pickNextShuffleIndex({required bool allowRefill}) {
@@ -558,8 +558,9 @@ class ReplicaPlaybackController {
     if (_shuffleRemaining.isEmpty) {
       return null;
     }
-    final list = _shuffleRemaining.toList(growable: false);
-    final chosen = list[_random.nextInt(list.length)];
+    final chosen = _shuffleRemaining.elementAt(
+      _random.nextInt(_shuffleRemaining.length),
+    );
     _shuffleRemaining.remove(chosen);
     return chosen;
   }
@@ -573,6 +574,7 @@ class ReplicaPlaybackController {
       _shuffleRemaining.clear();
     }
     _emitState();
+    _scheduleNextTrackPrefetch();
   }
 
   void cycleRepeatMode() {
@@ -588,6 +590,7 @@ class ReplicaPlaybackController {
         break;
     }
     _emitState();
+    _scheduleNextTrackPrefetch();
   }
 
   Future<void> playQueueShuffled(List<TrackItem> tracks) async {
@@ -802,13 +805,28 @@ class ReplicaPlaybackController {
     return null;
   }
 
+  TrackItem? _nextTrackForPrefetch() {
+    if (!_hasLoadedCurrentTrack ||
+        _queue.length <= 1 ||
+        _queueIndex < 0 ||
+        _repeatMode == PlaybackRepeatMode.one) {
+      return null;
+    }
+    if (_upNextTrackIds.isNotEmpty) {
+      return _queue.where((t) => t.id == _upNextTrackIds.first).firstOrNull;
+    }
+    if (_shuffleEnabled) return null;
+    if (_queueIndex + 1 < _queue.length) return _queue[_queueIndex + 1];
+    return _repeatMode == PlaybackRepeatMode.all ? _queue.first : null;
+  }
+
   void _scheduleNextTrackPrefetch() {
     _prefetchTimer?.cancel();
-    if (_shuffleEnabled || _queue.length <= 1 || _queueIndex < 0) {
+    final nextTrack = _nextTrackForPrefetch();
+    if (nextTrack == null ||
+        downloadManager.resolveLocalPath(nextTrack) != null) {
       return;
     }
-    final nextIndex = (_queueIndex + 1) % _queue.length;
-    final nextTrack = _queue[nextIndex];
     _prefetchTimer = Timer(const Duration(milliseconds: 1500), () {
       _prefetchingTrackId = nextTrack.id;
       downloadManager.prefetchTrack(nextTrack);
@@ -1186,6 +1204,7 @@ class ReplicaPlaybackController {
       }
       _emitState();
       _persistNow();
+      _scheduleNextTrackPrefetch();
       return;
     }
 
