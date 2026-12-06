@@ -5,6 +5,7 @@
 - [ReplicaBackend.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt), [InnertubeSupplement.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt): `home_feed` 요청의 `refresh` 값을 `fetchHomeFeed`로 전달하고, 새로고침 시 `GET https://www.youtube.com/?hl=ko&gl=KR`(`Cache-Control: no-cache`)의 `ytInitialData`를 파싱해 최신 홈 피드를 반환하도록 수정했다. 실패 시에도 `visitorData`를 생략한 `no-cache` `browse` 요청으로 폴백한다.
 - [InnertubeSupplementTest.kt](apps/replica/android/replica-backend/src/test/kotlin/io/replicamedia/replica/backend/InnertubeSupplementTest.kt) 단위 테스트를 추가해 `:replica-backend:test` 통과를 확인했다.
 - 앱 버전을 `0.27.15+90`으로 올리고 [0.27.15 릴리스 노트](docs/releases/0.27.15.md)를 작성했다.
+- `v0.27.15` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.15`, 커밋 `ae0382f`)를 게시했고 `Replica-0.27.15-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`7105add57d603e45c17b5ff5fabf0ec029b08da4f5270ea16e50f4bc9e928f48`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 홈 피드 새로고침, 기존 앱 위 업데이트 설치와 앱 내 업데이트 흐름은 미검증이다.
 
 ## 0.27.14 성능 조사 항목 일괄 최적화
