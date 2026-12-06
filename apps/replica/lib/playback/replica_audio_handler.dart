@@ -481,6 +481,11 @@ class ReplicaPlaybackController {
       unawaited(_handleTrackCompleted());
     });
     _errorSub = _engine.errorStream.listen((error) {
+      if (_hasLoadedCurrentTrack) {
+        _hasLoadedCurrentTrack = false;
+        _isPlaying = false;
+        _emitState();
+      }
       onError?.call('AudioEngine', error.toString(), null);
     });
 
@@ -899,9 +904,13 @@ class ReplicaPlaybackController {
       );
     }
     if (added.isEmpty) return;
-    final oldQueue = _queue;
-    _queue = List<TrackItem>.unmodifiable([...oldQueue, ...added]);
-    _remapShuffleIndices(oldQueue, _queue);
+    final firstAddedIndex = _queue.length;
+    _queue = List<TrackItem>.unmodifiable([..._queue, ...added]);
+    if (_shuffleEnabled) {
+      for (var i = firstAddedIndex; i < _queue.length; i++) {
+        _shuffleRemaining.add(i);
+      }
+    }
     _emitState();
     _persistNow();
     _scheduleNextTrackPrefetch();
@@ -968,7 +977,7 @@ class ReplicaPlaybackController {
       _persistNow();
       return;
     }
-    if (_queue.length > 1 && _queueIndex >= 0) {
+    if (_queue.isNotEmpty && _queueIndex >= 0) {
       if (_queueIndex < _queue.length - 1) {
         await playTrack(
           _queue[_queueIndex + 1],
