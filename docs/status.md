@@ -1,5 +1,13 @@
 # 개발 상태
 
+## 0.27.16 로컬 음악 중단 조사와 자동 재개 수정
+
+- 제보 증상은 로컬 음악 재생 중 Wi-Fi 연결이 끊기면 소리와 재생 시간이 함께 멈추며, 재생 위치를 옮기면 다시 재생되는 것이다. 연결된 Android 기기가 없어 이 증상을 직접 재현하지 못했다. Wi-Fi 해제를 구독해 음악을 정지하는 코드는 없으며, 로컬 파일은 YMusicV4 `LocalPlayer`에 전달한다.
+- `YMusicPlayerBackend`에서 일시적인 오디오 인터럽트가 시작되면 `pause()`가 자동 재개 플래그까지 지우는 오류를 발견했다. 시스템 인터럽트의 일시정지는 플래그를 보존하도록 수정했다. 사용자 일시정지·정지와 이어폰 분리는 자동 재개를 취소한다. 이 오류가 제보 증상의 원인인지는 확정하지 않았다.
+- `audio_interruption_test.dart`에서 재생 권한 복원, 사용자 일시정지·정지, 이어폰 분리, 영구 권한 손실, 기존 일시정지 상태를 검증하는 회귀 테스트 6개가 통과했다. 앱 버전은 `0.27.16+91`이며 내부 데이터 형식 변경은 없다.
+- `./scripts/check-android.ps1` 종료 코드 0을 확인했다. 의존성 복원, Dart 포맷 검사(64개 파일, 변경 없음), 정적 분석, Flutter 테스트 124개, Release 빌드, 배포 서명·패키지 ID·버전 검사를 통과했다. 산출물은 `dist/Replica-0.27.16-release.apk`와 `.sha256`이며 SHA-256은 `369f9fefdb954ac8d37d74e897ed5a3918223be2b9dca44acb585dd02dc47060`이다. `git diff --check`도 통과했다.
+- 다음 시작점은 실기기에서 저장된 곡 재생 중 Wi-Fi를 해제하고, 멈춘 순간의 오디오 포커스 이벤트·플레이어 상태·재생 위치를 수집하는 것이다. 블루투스 사용 여부는 아직 확인되지 않았다. Fold8 커버·내부 세로·가로, 접기·펼치기와 회전 전후 세션 유지, 실제 오디오 출력·화면 복귀·출력 중단은 미검증이다. 에뮬레이터로 대체한 기기 검증도 없다. GitHub Release는 게시하지 않았다.
+
 ## 0.27.15 홈 피드 새로고침 버그 수정
 
 - [ReplicaBackend.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt), [InnertubeSupplement.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt): `home_feed` 요청의 `refresh` 값을 `fetchHomeFeed`로 전달하고, 새로고침 시 `GET https://www.youtube.com/?hl=ko&gl=KR`(`Cache-Control: no-cache`)의 `ytInitialData`를 파싱해 최신 홈 피드를 반환하도록 수정했다. 실패 시에도 `visitorData`를 생략한 `no-cache` `browse` 요청으로 폴백한다.

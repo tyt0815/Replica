@@ -29,7 +29,11 @@ abstract class AudioEngineBackend {
 }
 
 class YMusicPlayerBackend implements AudioEngineBackend {
+  YMusicPlayerBackend({Future<AudioSession> Function()? getAudioSession})
+    : _getAudioSession = getAudioSession ?? (() => AudioSession.instance);
+
   static const _channel = MethodChannel('io.replicamedia.replica/player');
+  final Future<AudioSession> Function() _getAudioSession;
 
   final StreamController<bool> _playingController =
       StreamController<bool>.broadcast();
@@ -100,7 +104,7 @@ class YMusicPlayerBackend implements AudioEngineBackend {
       await _channel.invokeMethod<bool>('init');
     } catch (_) {}
     try {
-      final session = await AudioSession.instance;
+      final session = await _getAudioSession();
       await session.configure(const AudioSessionConfiguration.music());
       _interruptionSub = session.interruptionEventStream.listen((event) {
         if (event.begin) {
@@ -111,7 +115,7 @@ class YMusicPlayerBackend implements AudioEngineBackend {
             case AudioInterruptionType.unknown:
               if (_playing) {
                 _resumeAfterInterruption = true;
-                unawaited(pause());
+                unawaited(_pauseForInterruption());
               }
               break;
           }
@@ -154,7 +158,7 @@ class YMusicPlayerBackend implements AudioEngineBackend {
   Future<void> play() async {
     await initialize();
     try {
-      final session = await AudioSession.instance;
+      final session = await _getAudioSession();
       await session.setActive(true);
     } catch (_) {}
     await _channel.invokeMethod<bool>('play');
@@ -163,6 +167,10 @@ class YMusicPlayerBackend implements AudioEngineBackend {
   @override
   Future<void> pause() async {
     _resumeAfterInterruption = false;
+    await _pauseForInterruption();
+  }
+
+  Future<void> _pauseForInterruption() async {
     await _channel.invokeMethod<bool>('pause');
   }
 
