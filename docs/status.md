@@ -5,6 +5,7 @@
 - [FullscreenLandscapeOrientation.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientation.kt), [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): 전체화면 가로모드에서 `OrientationEventListener`로 가속도 센서 각도를 감지해 `SCREEN_ORIENTATION_LANDSCAPE`와 `SCREEN_ORIENTATION_REVERSE_LANDSCAPE`를 전환한다. 기기 회전 잠금 설정과 무관하게 180도 가로 회전이 동작한다.
 - [FullscreenLandscapeOrientationTest.kt](apps/replica/android/app/src/test/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientationTest.kt): 기본 방향 판별, 초기 가로 방향 유지, 세로형·가로형 기기 180도 회전 판정 단위 테스트 4건을 추가했고 `:app:testDebugUnitTest`를 통과했다.
 - 앱 버전을 `0.27.13+88`로 올리고 [0.27.13 릴리스 노트](docs/releases/0.27.13.md)를 작성했다. 내부 데이터 형식 변경은 없다.
+- `v0.27.13` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.13`, 커밋 `fc1030b`)를 게시했고 `Replica-0.27.13-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`299398775d00cd8d37c3991a1905b0728827e8886ad6529b41fccd27165db249`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 180도 회전, Fold8 커버·내부 세로·가로, 기존 앱 위 업데이트 설치와 앱 내 업데이트 흐름은 미검증이다.
 
 ## 0.27.12 배포 자동화
