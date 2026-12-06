@@ -50,6 +50,7 @@ class InnertubeSupplement(
         bodyFields: Map<String, kotlinx.serialization.json.JsonElement>,
         auth: JsonObject?,
         glOverride: String? = null,
+        bypassVisitorData: Boolean = false,
     ): JsonObject {
         val useAuth = glOverride.isNullOrBlank()
         val cookieHeader = if (useAuth) {
@@ -60,7 +61,7 @@ class InnertubeSupplement(
         }
         val clientVersion = auth?.get("client_version")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
             ?: "2.20250201.00.00"
-        val visitorData = if (useAuth) {
+        val visitorData = if (useAuth && !bypassVisitorData) {
             auth?.get("visitor_data")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
         } else {
             null
@@ -108,6 +109,10 @@ class InnertubeSupplement(
         }
         if (visitorData != null) {
             reqBuilder.header("X-Goog-Visitor-Id", visitorData)
+        }
+        if (bypassVisitorData) {
+            reqBuilder.header("Cache-Control", "no-cache")
+            reqBuilder.header("Pragma", "no-cache")
         }
         if (delegated != null) {
             reqBuilder.header("X-Goog-PageId", delegated)
@@ -359,13 +364,100 @@ class InnertubeSupplement(
     suspend fun fetchHomeFeed(
         continuation: String?,
         auth: JsonObject?,
+        refresh: Boolean = false,
     ): JsonObject {
+        if (refresh && continuation.isNullOrBlank()) {
+            val scraped = runCatching { fetchHomePageInitialData(auth) }.getOrNull()
+            if (scraped != null) {
+                val parsed = parseHomeFeedRoot(scraped)
+                val tracks = parsed["tracks"]?.asArr()
+                if (tracks != null && tracks.isNotEmpty()) {
+                    return parsed
+                }
+            }
+        }
         val fields = if (!continuation.isNullOrBlank()) {
             mapOf("continuation" to JsonPrimitive(continuation))
         } else {
             mapOf("browseId" to JsonPrimitive("FEwhat_to_watch"))
         }
-        val root = postInnertube("browse", fields, auth)
+        val root = postInnertube(
+            endpoint = "browse",
+            bodyFields = fields,
+            auth = auth,
+            bypassVisitorData = refresh && continuation.isNullOrBlank(),
+        )
+        return parseHomeFeedRoot(root)
+    }
+
+    private suspend fun fetchHomePageInitialData(auth: JsonObject?): JsonObject? {
+        val cookieHeader = auth?.get("cookie")?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+            ?: cookieProvider()
+        val reqBuilder = RequestBuilder()
+            .url("https://www.youtube.com/?hl=ko&gl=KR")
+            .get()
+            .header("User-Agent", DESKTOP_UA)
+            .header("Accept-Language", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7")
+            .header("Cache-Control", "no-cache")
+            .header("Pragma", "no-cache")
+        if (cookieHeader.isNotBlank()) {
+            reqBuilder.header("Cookie", cookieHeader)
+        }
+        val response = httpClient.execute(reqBuilder.build())
+        if (response.code !in 200..299) return null
+        val html = response.body.string()
+        val rawJson = extractAssignedJsonObject(html, "ytInitialData") ?: return null
+        return json.parseToJsonElement(rawJson).asObj()
+    }
+
+    internal fun extractAssignedJsonObject(html: String, variableName: String): String? {
+        val markers = listOf(
+            "var $variableName = ",
+            "window[\"$variableName\"] = ",
+            "$variableName = ",
+        )
+        var start = -1
+        for (marker in markers) {
+            val idx = html.indexOf(marker)
+            if (idx >= 0) {
+                val brace = html.indexOf('{', idx + marker.length)
+                if (brace >= 0 && brace - (idx + marker.length) <= 8) {
+                    start = brace
+                    break
+                }
+            }
+        }
+        if (start < 0) return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in start until html.length) {
+            val ch = html[i]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{' -> depth++
+                '}' -> {
+                    depth--
+                    if (depth == 0) {
+                        return html.substring(start, i + 1)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    internal fun parseHomeFeedRoot(root: JsonObject): JsonObject {
         val contents = extractHomeContents(root)
         val seenVideoIds = mutableSetOf<String>()
         val tracks = mutableListOf<JsonObject>()

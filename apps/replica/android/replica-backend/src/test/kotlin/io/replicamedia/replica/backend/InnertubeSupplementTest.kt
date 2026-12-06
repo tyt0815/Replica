@@ -101,4 +101,17 @@ class InnertubeSupplementTest {
         assertEquals("Hits of 2026", item["title"]!!.jsonPrimitive.content)
         assertEquals("/playlist?list=RDCLAK5uy_test_station", item["url"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun extractAssignedJsonObjectHandlesBracesInsideStrings() {
+        val supplement = InnertubeSupplement(KmpHttpClient.create {}) { "" }
+        val html = """<script>var ytInitialData = {"title":"a } ; { \"b\"","contents":{"richGridRenderer":{"contents":[{"richItemRenderer":{"content":{"videoRenderer":{"videoId":"dQw4w9WgXcQ","title":{"runs":[{"text":"Fresh Video"}]},"ownerText":{"runs":[{"text":"Channel X"}]}}}}}]}}};</script>"""
+        val extracted = supplement.extractAssignedJsonObject(html, "ytInitialData")
+        val root = Json.parseToJsonElement(extracted!!).jsonObject
+        val parsed = supplement.parseHomeFeedRoot(root)
+        val tracks = parsed["tracks"]!!.jsonArray
+        assertEquals(1, tracks.size)
+        assertEquals("dQw4w9WgXcQ", tracks[0].jsonObject["video_id"]?.jsonPrimitive?.content)
+        assertEquals("Fresh Video", tracks[0].jsonObject["title"]?.jsonPrimitive?.content)
+    }
 }

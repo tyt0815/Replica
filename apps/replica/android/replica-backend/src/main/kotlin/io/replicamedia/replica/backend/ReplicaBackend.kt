@@ -235,7 +235,11 @@ class ReplicaBackend(
             val refresh = req["refresh"]?.jsonPrimitive?.boolean == true
             val session = req["session"]?.jsonObject
             val supplement = runCatching {
-                innertube.fetchHomeFeed(continuation = continuation, auth = session)
+                innertube.fetchHomeFeed(
+                    continuation = continuation,
+                    auth = session,
+                    refresh = refresh,
+                )
             }.getOrNull()
             val supplementTracks = supplement?.get("tracks")?.jsonArray
             if (supplement != null && supplementTracks != null && supplementTracks.isNotEmpty()) {
