@@ -75,6 +75,7 @@ class VideoWatchSession extends ChangeNotifier {
       ?.call();
   String? preferredQuality;
   int? initialPositionMs;
+  int nativeStartPositionMs = 0;
   final void Function(
     String videoId,
     int positionMs,
@@ -688,6 +689,10 @@ class VideoWatchSession extends ChangeNotifier {
         if (initialPositionMs! >= 3000 &&
             initialPositionMs! < durationMs - 3000) {
           target = initialPositionMs!;
+        } else if (nativeStartPositionMs >= durationMs - 3000 &&
+            positionMs >= durationMs - 3000 &&
+            _pendingSeek == null) {
+          unawaited(seekTo(0));
         }
       } else {
         final serverPercent = track.watchedPercent ?? 0;

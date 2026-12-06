@@ -140,10 +140,18 @@ class _ChannelPageState extends State<ChannelPage> {
   late final _requests = BackendRequestScope(widget.core);
   final Map<String, _ChannelTabState> _tabStates = {};
   PageController? _pages;
-  List<_ChannelTab> get _pageTabs =>
-      _tabs.where((tab) => tab.url != null).toList(growable: false);
+  List<_ChannelTab> _tabs = const [];
+  List<_ChannelTab> _cachedPageTabs = const [];
+  List<_ChannelTab> get _pageTabs => _cachedPageTabs;
 
-  _ChannelTabState get _currentTabState => (
+  void _setTabs(List<_ChannelTab> tabs) {
+    _tabs = tabs;
+    _cachedPageTabs = tabs
+        .where((tab) => tab.url != null)
+        .toList(growable: false);
+  }
+
+  _ChannelTabState _snapshotCurrentTabState() => (
     chips: _chips,
     sections: _sections,
     posts: _posts,
@@ -157,7 +165,7 @@ class _ChannelPageState extends State<ChannelPage> {
     if (url == _activeTabUrl) return;
     final currentUrl = _activeTabUrl;
     if (currentUrl != null && (!_loading || _refreshing)) {
-      _tabStates[currentUrl] = _currentTabState;
+      _tabStates[currentUrl] = _snapshotCurrentTabState();
     }
     final cached = _tabStates[url];
     if (cached == null) {
@@ -210,7 +218,6 @@ class _ChannelPageState extends State<ChannelPage> {
   List<_ChannelPost> _posts = const [];
   final Set<String> _expandedPostIds = {};
 
-  List<_ChannelTab> _tabs = const [];
   String? _activeTabUrl;
   List<_ChannelChip> _chips = const [];
   List<_ChannelSection> _sections = const [];
@@ -253,7 +260,7 @@ class _ChannelPageState extends State<ChannelPage> {
       _postsParams = null;
       _posts = const [];
       _expandedPostIds.clear();
-      _tabs = const [];
+      _setTabs(const []);
       _activeTabUrl = widget.url;
       unawaited(_loadPage(url: widget.url, resetHeader: true));
     }
@@ -496,7 +503,7 @@ class _ChannelPageState extends State<ChannelPage> {
             selected: false,
           ));
         }
-        _tabs = mergedTabs;
+        _setTabs(mergedTabs);
         final selectedTab = tabsRaw.where((t) => t.selected).firstOrNull;
         if (_pages == null) {
           if (selectedTab?.url != null) _activeTabUrl = selectedTab!.url;
@@ -557,18 +564,20 @@ class _ChannelPageState extends State<ChannelPage> {
     if (id == null || current == null || _updatingSubscription) return;
     setState(() => _updatingSubscription = true);
     try {
-      await _requests.run('page', {
+      await _requests.run('subscribe', {
         'op': 'subscribe_video_channel',
         'channel_id': id,
         'subscribe': !current,
         if (widget.webSession != null) 'session': widget.webSession,
       });
-      if (mounted) {
+      if (mounted && _channelId == id) {
         setState(() => _subscribed = !current);
       }
     } catch (_) {
     } finally {
-      if (mounted) setState(() => _updatingSubscription = false);
+      if (mounted && _channelId == id) {
+        setState(() => _updatingSubscription = false);
+      }
     }
   }
 
@@ -620,19 +629,25 @@ class _ChannelPageState extends State<ChannelPage> {
   Widget _buildTabScroll(BuildContext context, String url) {
     final theme = Theme.of(context);
     final active = url == _activeTabUrl;
-    final state = active ? _currentTabState : _tabStates[url];
-    final chips = state?.chips ?? const <_ChannelChip>[];
-    final sections = state?.sections ?? const <_ChannelSection>[];
-    final posts = state?.posts ?? const <_ChannelPost>[];
+    final state = active ? null : _tabStates[url];
+    final chips = active ? _chips : (state?.chips ?? const <_ChannelChip>[]);
+    final sections = active
+        ? _sections
+        : (state?.sections ?? const <_ChannelSection>[]);
+    final posts = active ? _posts : (state?.posts ?? const <_ChannelPost>[]);
     final loading = active ? (_loading && !_refreshing) : state == null;
     final loadingMore = active && _loadingMore && !_refreshing;
-    final error = state?.error;
-    final emptyMessage = state?.emptyMessage;
+    final error = active ? _error : state?.error;
+    final emptyMessage = active ? _emptyMessage : state?.emptyMessage;
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
+        final threshold = (notification.metrics.viewportDimension * 0.85).clamp(
+          220.0,
+          960.0,
+        );
         if (active &&
             notification.depth == 0 &&
-            notification.metrics.extentAfter < 220 &&
+            notification.metrics.extentAfter < threshold &&
             !_loading &&
             !_loadingMore &&
             _error == null &&

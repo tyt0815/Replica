@@ -184,6 +184,50 @@ class VideoChannelAvatar extends StatelessWidget {
 
 class VideoFeedCard extends StatelessWidget {
   static final _metadataSeparator = RegExp(r'\s*[·•]\s*');
+  static final _subtitleCache =
+      <Object, ({List<String> parts, String subtitle})>{};
+  static const int _subtitleCacheLimit = 256;
+
+  static ({List<String> parts, String subtitle}) formatSubtitleParts({
+    required String artist,
+    String? line1,
+    String? line2,
+    required DateTime now,
+  }) {
+    final minuteBucket = now.millisecondsSinceEpoch ~/ 60000;
+    final key = (artist, line1, line2, minuteBucket);
+    final cached = _subtitleCache[key];
+    if (cached != null) return cached;
+    final artistTrimmed = artist.trim();
+    final parts =
+        [
+              (text: artist, allowBareViews: false),
+              if (line1 != null) (text: line1, allowBareViews: true),
+              if (line2 != null) (text: line2, allowBareViews: true),
+            ]
+            .expand(
+              (line) => line.text
+                  .split(_metadataSeparator)
+                  .map(
+                    (part) => formatVideoMetadata(
+                      part,
+                      now: now,
+                      viewsPrefix: '▷',
+                      allowBareViews:
+                          line.allowBareViews && part.trim() != artistTrimmed,
+                    ),
+                  ),
+            )
+            .where((part) => part.trim().isNotEmpty)
+            .toSet()
+            .toList(growable: false);
+    final result = (parts: parts, subtitle: parts.join('  '));
+    if (_subtitleCache.length >= _subtitleCacheLimit) {
+      _subtitleCache.remove(_subtitleCache.keys.first);
+    }
+    _subtitleCache[key] = result;
+    return result;
+  }
 
   const VideoFeedCard({
     super.key,
@@ -214,30 +258,14 @@ class VideoFeedCard extends StatelessWidget {
       fontSize: ReplicaFontSize.meta,
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final subtitleParts =
-        [
-              (text: track.artist, allowBareViews: false),
-              if (line1 != null) (text: line1!, allowBareViews: true),
-              if (line2 != null) (text: line2!, allowBareViews: true),
-            ]
-            .expand(
-              (line) => line.text
-                  .split(_metadataSeparator)
-                  .map(
-                    (part) => formatVideoMetadata(
-                      part,
-                      now: now,
-                      viewsPrefix: '▷',
-                      allowBareViews:
-                          line.allowBareViews &&
-                          part.trim() != track.artist.trim(),
-                    ),
-                  ),
-            )
-            .where((part) => part.trim().isNotEmpty)
-            .toSet()
-            .toList(growable: false);
-    final subtitle = subtitleParts.join('  ');
+    final formattedMeta = formatSubtitleParts(
+      artist: track.artist,
+      line1: line1,
+      line2: line2,
+      now: now,
+    );
+    final subtitleParts = formattedMeta.parts;
+    final subtitle = formattedMeta.subtitle;
     final isLive =
         track.isLive ||
         (track.duration.isEmpty &&

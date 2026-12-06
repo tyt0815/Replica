@@ -444,6 +444,13 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                                               item,
                                               fit: BoxFit.cover,
                                               highRes: false,
+                                              decodeHeight:
+                                                  (44 *
+                                                          MediaQuery.devicePixelRatioOf(
+                                                            context,
+                                                          ))
+                                                      .round()
+                                                      .clamp(64, 256),
                                             ),
                                           ),
                                         ),

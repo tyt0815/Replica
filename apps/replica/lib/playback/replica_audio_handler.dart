@@ -417,6 +417,7 @@ class ReplicaPlaybackController {
   int _positionMs = 0;
   int _durationMs = 0;
   int _requestSeq = 0;
+  int _queueGeneration = 0;
   String? _loadingTrackId;
   String? _prefetchingTrackId;
   bool _hasLoadedCurrentTrack = false;
@@ -437,6 +438,7 @@ class ReplicaPlaybackController {
   TrackItem? get activeTrack => _activeTrack;
   List<TrackItem> get queue => _queue;
   int get queueIndex => _queueIndex;
+  int get queueGeneration => _queueGeneration;
   bool get isPlaying => _isPlaying;
   bool get isLoading => _isLoading;
   bool get shuffleEnabled => _shuffleEnabled;
@@ -602,6 +604,9 @@ class ReplicaPlaybackController {
         !identical(queue, _queue) &&
         (queue.length != _queue.length ||
             queue.indexed.any((entry) => entry.$2.id != _queue[entry.$1].id));
+    if (isNewQueue) {
+      _queueGeneration++;
+    }
 
     final resolvedQueue = queue != null && queue.isNotEmpty
         ? (identical(queue, _queue)
@@ -858,6 +863,37 @@ class ReplicaPlaybackController {
     _upNextTrackIds.remove(resolvedTrack.id);
     _upNextTrackIds.insert(0, resolvedTrack.id);
     _remapShuffleIndices(oldQueue, _queue, includeNewIndex: insertIdx);
+    _emitState();
+    _persistNow();
+    _scheduleNextTrackPrefetch();
+  }
+
+  void appendTracksToQueue(
+    List<TrackItem> tracks, {
+    required int expectedQueueGeneration,
+  }) {
+    if (_disposed ||
+        expectedQueueGeneration != _queueGeneration ||
+        _activeTrack == null ||
+        _queue.isEmpty ||
+        tracks.isEmpty) {
+      return;
+    }
+    final existingIds = {for (final item in _queue) item.id};
+    final added = <TrackItem>[];
+    for (final track in tracks) {
+      if (track.id.isEmpty || !existingIds.add(track.id)) continue;
+      final localPath = downloadManager.resolveLocalPath(track);
+      added.add(
+        localPath != null
+            ? track.copyWith(filePath: localPath, isDownloaded: true)
+            : track,
+      );
+    }
+    if (added.isEmpty) return;
+    final oldQueue = _queue;
+    _queue = List<TrackItem>.unmodifiable([...oldQueue, ...added]);
+    _remapShuffleIndices(oldQueue, _queue);
     _emitState();
     _persistNow();
     _scheduleNextTrackPrefetch();

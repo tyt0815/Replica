@@ -39,7 +39,10 @@ import kmphttp.KmpHttpClient
 import kmphttp.RequestBuilder
 import kmphttp.asyncSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -1002,67 +1005,74 @@ class ReplicaBackend(
             val partFile = File(metaDir, "$videoId.${chosen.itag}.${System.nanoTime()}.$rawExt.part")
 
             temporaryFiles.add(partFile)
-            val downloadFile = LocalDownloadFile(partFile)
-            try {
-                SabrSession().download(
-                    client = httpClient,
-                    userAgent = resolved.spec.userAgent ?: YOUTUBE_USER_AGENT,
-                    spec = resolved.spec,
-                    audio = SabrTrack(chosen, downloadFile),
-                    progress = SabrProgress { audioDone, audioLen, _, _ ->
-                        trackProgress[videoId] = audioDone to audioLen
-                    },
-                )
-            } finally {
-                downloadFile.close()
-            }
-
             val resolvedArtist = artist.ifEmpty { resolved.artist.orEmpty() }
-            val readyFile = if (ff != null) {
-                val muxedFile = File(metaDir, "$videoId.${System.nanoTime()}.$ext.mux")
-                temporaryFiles.add(muxedFile)
-                val metadata = buildList {
-                    add("title" to title)
-                    if (resolvedArtist.isNotEmpty()) add("artist" to resolvedArtist)
-                }
-                val coverPath = if (!isOpusStream && thumbnail.isNotBlank()) {
-                    fetchThumbnail(thumbnail, cacheDirectory ?: metaDir, "${videoId}_sqsd")
+            val readyFile = coroutineScope {
+                val coverDeferred = if (ff != null && !isOpusStream && thumbnail.isNotBlank()) {
+                    async(Dispatchers.IO) {
+                        runCatching {
+                            fetchThumbnail(thumbnail, cacheDirectory ?: metaDir, "${videoId}_sqsd")
+                        }.getOrNull()
+                    }
                 } else null
+                val downloadFile = LocalDownloadFile(partFile)
                 try {
-                    muxSlots.withPermit {
-                        currentCoroutineContext().ensureActive()
-                        if (isOpusStream) {
-                            ff.toOpus(partFile.absolutePath, muxedFile.absolutePath, metadata)
-                        } else {
-                            try {
-                                ff.toM4a(
-                                    input = partFile.absolutePath,
-                                    output = muxedFile.absolutePath,
-                                    cover = coverPath,
-                                    metadata = metadata,
-                                )
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                muxedFile.delete()
-                                ff.toM4a(
-                                    input = partFile.absolutePath,
-                                    output = muxedFile.absolutePath,
-                                    cover = null,
-                                    metadata = metadata,
-                                )
+                    SabrSession().download(
+                        client = httpClient,
+                        userAgent = resolved.spec.userAgent ?: YOUTUBE_USER_AGENT,
+                        spec = resolved.spec,
+                        audio = SabrTrack(chosen, downloadFile),
+                        progress = SabrProgress { audioDone, audioLen, _, _ ->
+                            trackProgress[videoId] = audioDone to audioLen
+                        },
+                    )
+                } finally {
+                    downloadFile.close()
+                }
+
+                if (ff != null) {
+                    val muxedFile = File(metaDir, "$videoId.${System.nanoTime()}.$ext.mux")
+                    temporaryFiles.add(muxedFile)
+                    val metadata = buildList {
+                        add("title" to title)
+                        if (resolvedArtist.isNotEmpty()) add("artist" to resolvedArtist)
+                    }
+                    val coverPath = coverDeferred?.await()
+                    try {
+                        muxSlots.withPermit {
+                            currentCoroutineContext().ensureActive()
+                            if (isOpusStream) {
+                                ff.toOpus(partFile.absolutePath, muxedFile.absolutePath, metadata)
+                            } else {
+                                try {
+                                    ff.toM4a(
+                                        input = partFile.absolutePath,
+                                        output = muxedFile.absolutePath,
+                                        cover = coverPath,
+                                        metadata = metadata,
+                                    )
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    muxedFile.delete()
+                                    ff.toM4a(
+                                        input = partFile.absolutePath,
+                                        output = muxedFile.absolutePath,
+                                        cover = null,
+                                        metadata = metadata,
+                                    )
+                                }
                             }
                         }
+                        partFile.delete()
+                        muxedFile
+                    } catch (t: Throwable) {
+                        muxedFile.delete()
+                        partFile.delete()
+                        throw t
                     }
-                    partFile.delete()
-                    muxedFile
-                } catch (t: Throwable) {
-                    muxedFile.delete()
-                    partFile.delete()
-                    throw t
+                } else {
+                    partFile
                 }
-            } else {
-                partFile
             }
 
             currentCoroutineContext().ensureActive()

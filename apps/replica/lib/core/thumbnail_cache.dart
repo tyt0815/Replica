@@ -254,13 +254,20 @@ class ThumbnailCache {
         out.add('https://i.ytimg.com/vi/$videoId/hq720.jpg');
         out.add('https://i.ytimg.com/vi/$videoId/mqdefault.jpg');
         out.add('https://i.ytimg.com/vi/$videoId/sddefault.jpg');
+        if (!out.contains(trimmed)) {
+          out.add(trimmed);
+        }
       } else {
-        out.add('https://i.ytimg.com/vi/$videoId/hq720.jpg');
-        out.add('https://i.ytimg.com/vi/$videoId/mqdefault.jpg');
-        out.add('https://i.ytimg.com/vi/$videoId/maxresdefault.jpg');
-      }
-      if (!out.contains(trimmed)) {
         out.add(trimmed);
+        for (final fallback in [
+          'https://i.ytimg.com/vi/$videoId/mqdefault.jpg',
+          'https://i.ytimg.com/vi/$videoId/hq720.jpg',
+          'https://i.ytimg.com/vi/$videoId/sddefault.jpg',
+        ]) {
+          if (!out.contains(fallback)) {
+            out.add(fallback);
+          }
+        }
       }
       return out;
     }
@@ -269,12 +276,22 @@ class ThumbnailCache {
         trimmed.contains('ggpht.com')) {
       final sizeParam = highRes ? '=w1080-h1080-l90-rj' : '=w544-h544-l90-rj';
       final eqIndex = trimmed.indexOf('=');
-      if (eqIndex > 0) {
-        final upgraded = '${trimmed.substring(0, eqIndex)}$sizeParam';
-        out.add(upgraded);
-      }
-      if (!out.contains(trimmed)) {
+      if (highRes) {
+        if (eqIndex > 0) {
+          final upgraded = '${trimmed.substring(0, eqIndex)}$sizeParam';
+          out.add(upgraded);
+        }
+        if (!out.contains(trimmed)) {
+          out.add(trimmed);
+        }
+      } else {
         out.add(trimmed);
+        if (eqIndex > 0) {
+          final upgraded = '${trimmed.substring(0, eqIndex)}$sizeParam';
+          if (!out.contains(upgraded)) {
+            out.add(upgraded);
+          }
+        }
       }
       return out;
     }

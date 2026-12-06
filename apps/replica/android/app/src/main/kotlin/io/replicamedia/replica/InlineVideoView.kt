@@ -31,6 +31,7 @@ internal class InlineVideoView(
     private val players: VideoPlayerStore,
     private val textureRegistry: TextureRegistry,
     private val requestedDefaultQuality: String? = null,
+    private val initialStartPositionMs: Long = 0L,
     private val onKeepScreenOnChanged: (Boolean) -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
@@ -205,7 +206,7 @@ internal class InlineVideoView(
             loadStarted = true
             msePlayer.load(
                 source = PlayableItem.YtMedia(videoId = videoId),
-                startPositionMs = 0L,
+                startPositionMs = initialStartPositionMs,
                 playWhenReady = true,
                 config = config,
             )
@@ -379,6 +380,7 @@ internal class InlineVideoHost(
                     val viewId = call.argument<Number>("view_id")?.toInt()
                     val videoId = call.argument<String>("video_id").orEmpty()
                     val preferredQuality = call.argument<String>("preferred_quality")
+                    val startPositionMs = (call.argument<Number>("start_position_ms")?.toLong() ?: 0L).coerceAtLeast(0L)
                     if (viewId == null || !InlineVideoView.VIDEO_ID.matches(videoId)) {
                         result.error("invalid_args", "올바른 영상 ID가 필요합니다.", null)
                         return@setMethodCallHandler
@@ -392,6 +394,7 @@ internal class InlineVideoHost(
                         players = players,
                         textureRegistry = textureRegistry,
                         requestedDefaultQuality = preferredQuality,
+                        initialStartPositionMs = startPositionMs,
                         onKeepScreenOnChanged = onKeepScreenOnChanged,
                     )
                     controllers[viewId] = controller

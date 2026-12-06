@@ -33,6 +33,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
   VideoComment? _replyTo;
   String? _replyAuthor;
   String? _actionError;
+  List<_CommentListEntry>? _cachedEntries;
 
   @override
   void initState() {
@@ -74,6 +75,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
       _replyTo = widget.session.commentReplyTo;
       _replyAuthor = widget.session.commentReplyAuthor;
       _actionError = null;
+      _cachedEntries = null;
       _rating.clear();
       _text.text = widget.session.commentDraft;
       if (_scroll.hasClients) {
@@ -84,6 +86,7 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
 
   void _refresh() {
     if (!mounted) return;
+    _cachedEntries = null;
     setState(() {});
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeLoadMore());
   }
@@ -325,24 +328,30 @@ class _VideoCommentsPanelState extends State<VideoCommentsPanel> {
           ),
           Expanded(
             child: () {
-              final entries = _flattenCommentEntries(session);
+              final entries = _cachedEntries ??= _flattenCommentEntries(
+                session,
+              );
               final treeColor = Color.alphaBlend(
                 theme.colorScheme.onSurface.withValues(alpha: 0.16),
                 theme.scaffoldBackgroundColor,
               );
-              return ListView.builder(
-                key: const Key('video-comments-list'),
-                controller: _scroll,
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                itemCount: entries.length + 1,
-                itemBuilder: (context, index) {
-                  if (index == entries.length) return _footer();
-                  return _buildCommentEntry(
-                    entries[index],
-                    session: session,
-                    treeColor: treeColor,
-                  );
-                },
+              return ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context)
+                    .copyWith(overscroll: false),
+                child: ListView.builder(
+                  key: const Key('video-comments-list'),
+                  controller: _scroll,
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  itemCount: entries.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == entries.length) return _footer();
+                    return _buildCommentEntry(
+                      entries[index],
+                      session: session,
+                      treeColor: treeColor,
+                    );
+                  },
+                ),
               );
             }(),
           ),

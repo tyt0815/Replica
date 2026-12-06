@@ -70,11 +70,17 @@ class _InlineVideoSurfaceState extends State<InlineVideoSurface> {
         session.preferredQuality = settings.$1;
         session.initialPositionMs = settings.$2;
       }
+      final startPositionMs =
+          !session.track.isLive && (session.initialPositionMs ?? 0) >= 3000
+          ? session.initialPositionMs!
+          : 0;
+      session.nativeStartPositionMs = startPositionMs;
       await _hostChannel.invokeMethod<Object?>('create', {
         'view_id': viewId,
         'video_id': session.track.id,
         if (session.preferredQuality != null)
           'preferred_quality': session.preferredQuality,
+        if (startPositionMs > 0) 'start_position_ms': startPositionMs,
       });
       if (mounted &&
           _viewId == viewId &&

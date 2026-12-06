@@ -88,6 +88,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final _accountPlaylists = _AccountPlaylistFeed();
   final _accountPlaylistVideos = _VideoFeed();
   List<MusicFeedSection> _popularMusic = const [];
+  final Map<String, ({List<MusicFeedSection> sections, String? notice})>
+  _popularMusicByCountry = {};
+  static const int _maxCachedMusicCountries = 8;
   bool _popularMusicLoading = false;
   bool _popularMusicRefreshing = false;
   String? _popularMusicError;
@@ -201,6 +204,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final _watchHistoryFeed = _VideoFeed();
   final Map<String, ValueNotifier<String?>> _channelAvatars = {};
   final Set<String> _pendingChannelAvatars = {};
+  final List<String> _queuedChannelAvatars = [];
+  int _activeChannelAvatarRequests = 0;
+  static const int _maxConcurrentChannelAvatarRequests = 3;
   final Map<String, ({String url, String title, String? avatar})>
   _resolvedTrackChannels = {};
   String? _resolvingChannelVideoId;
@@ -230,6 +236,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   List<TrackItem> _downloadingTracks = const [];
   final Map<String, int> _syncingPlaylistCounts = {};
   final Map<String, Future<void>> _inFlightPlaylistLoads = {};
+  final Map<String, List<void Function(List<TrackItem>)>>
+  _playlistPageListeners = {};
+  bool _saveVideoSheetOpen = false;
   final Set<String> _loadedRemotePlaylistIds = {};
   final Set<String> _refreshingPlaylistIds = {};
   final Map<String, ({int done, int total})> _playlistDownloadProgress = {};
@@ -668,36 +677,70 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return File('$dir${Platform.pathSeparator}video_watch_progress.json');
   }
 
+  File? _videoWatchPositionFile() {
+    final dir = _env.effectiveDataDir;
+    if (dir.isEmpty) {
+      return null;
+    }
+    return File('$dir${Platform.pathSeparator}video_watch_position.json');
+  }
+
   Future<void>? _videoProgressLoad;
+  String? _pendingActiveVideoPositionId;
 
   Future<void> _loadVideoWatchProgress() async {
     final file = _videoWatchProgressFile();
     if (file == null) return;
     try {
-      final raw = await _jsonStore.read(file);
-      if (!mounted) return;
-      if (raw is! Map<String, dynamic>) return;
       final loaded =
           <
             String,
             ({int positionMs, int durationMs, int percent, int updatedAt})
           >{};
-      for (final entry in raw.entries) {
-        final v = entry.value;
-        if (v is! Map<String, dynamic>) continue;
-        final pos = (v['position_ms'] as num?)?.toInt() ?? 0;
-        final dur = (v['duration_ms'] as num?)?.toInt() ?? 0;
-        final pct = ((v['percent'] as num?)?.toInt() ?? 0).clamp(0, 100);
-        final ts = (v['updated_at'] as num?)?.toInt() ?? 0;
-        if (dur > 0 && pct > 0) {
-          loaded[entry.key] = (
-            positionMs: pos.clamp(0, dur),
-            durationMs: dur,
-            percent: pct,
-            updatedAt: ts,
-          );
+      final raw = await _jsonStore.read(file);
+      if (!mounted) return;
+      if (raw is Map<String, dynamic>) {
+        for (final entry in raw.entries) {
+          final v = entry.value;
+          if (v is! Map<String, dynamic>) continue;
+          final pos = (v['position_ms'] as num?)?.toInt() ?? 0;
+          final dur = (v['duration_ms'] as num?)?.toInt() ?? 0;
+          final pct = ((v['percent'] as num?)?.toInt() ?? 0).clamp(0, 100);
+          final ts = (v['updated_at'] as num?)?.toInt() ?? 0;
+          if (dur > 0 && pct > 0) {
+            loaded[entry.key] = (
+              positionMs: pos.clamp(0, dur),
+              durationMs: dur,
+              percent: pct,
+              updatedAt: ts,
+            );
+          }
         }
       }
+      final posFile = _videoWatchPositionFile();
+      if (posFile != null) {
+        final posRaw = await _jsonStore.read(posFile);
+        if (!mounted) return;
+        if (posRaw is Map<String, dynamic>) {
+          final id = posRaw['video_id'] as String?;
+          final pos = (posRaw['position_ms'] as num?)?.toInt() ?? 0;
+          final dur = (posRaw['duration_ms'] as num?)?.toInt() ?? 0;
+          final pct = ((posRaw['percent'] as num?)?.toInt() ?? 0).clamp(0, 100);
+          final ts = (posRaw['updated_at'] as num?)?.toInt() ?? 0;
+          if (id != null && id.isNotEmpty && dur > 0 && pct > 0) {
+            final existing = loaded[id];
+            if (existing == null || ts >= existing.updatedAt) {
+              loaded[id] = (
+                positionMs: pos.clamp(0, dur),
+                durationMs: dur,
+                percent: pct,
+                updatedAt: ts,
+              );
+            }
+          }
+        }
+      }
+      if (loaded.isEmpty) return;
       final newest = loaded.entries.toList()
         ..sort((a, b) => b.value.updatedAt.compareTo(a.value.updatedAt));
       _videoWatchProgress = Map.fromEntries(newest.take(500).toList().reversed);
@@ -719,6 +762,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           'percent': e.value.percent,
           'updated_at': e.value.updatedAt,
         },
+    });
+  }
+
+  Future<void> _saveVideoActivePosition(String videoId) async {
+    final file = _videoWatchPositionFile();
+    final entry = _videoWatchProgress[videoId];
+    if (file == null || entry == null) return;
+    await _writeJsonFileAtomic(file, {
+      'video_id': videoId,
+      'position_ms': entry.positionMs,
+      'duration_ms': entry.durationMs,
+      'percent': entry.percent,
+      'updated_at': entry.updatedAt,
     });
   }
 
@@ -758,14 +814,22 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (evicted != null) nextPercents.remove(evicted);
       _videoWatchedPercents.value = nextPercents;
     }
-    if (flush) {
+    final switchedVideo =
+        _pendingActiveVideoPositionId != null &&
+        _pendingActiveVideoPositionId != videoId;
+    _pendingActiveVideoPositionId = videoId;
+    if (flush || switchedVideo || prev == null) {
       _videoProgressSaveTimer?.cancel();
       _videoProgressSaveTimer = null;
       unawaited(_saveVideoWatchProgress());
+      unawaited(_saveVideoActivePosition(videoId));
     } else {
       _videoProgressSaveTimer ??= Timer(const Duration(seconds: 4), () {
         _videoProgressSaveTimer = null;
-        unawaited(_saveVideoWatchProgress());
+        final activeId = _pendingActiveVideoPositionId;
+        if (activeId != null) {
+          unawaited(_saveVideoActivePosition(activeId));
+        }
       });
     }
   }
@@ -1272,19 +1336,21 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       cacheDir: env.cacheDir,
       storageDir: env.storageDir,
     );
-    await _errorReporter.initialize(
-      dataDir: env.effectiveDataDir,
-      appVersion: env.version,
-    );
-    if (mounted) {
-      setState(() => _errorLogCount = _errorReporter.logCount);
-    }
     await _loadPlayHistoryTimes();
     await _loadCachedPlaylists();
     await _playback.restorePersistedState();
     if (session != null) {
       await _loadCachedAccountProfile();
     }
+    unawaited(
+      _errorReporter
+          .initialize(dataDir: env.effectiveDataDir, appVersion: env.version)
+          .then((_) {
+            if (mounted) {
+              setState(() => _errorLogCount = _errorReporter.logCount);
+            }
+          }),
+    );
 
     final startupTasks = <Future<void>>[
       _loadPopularMusic(),
@@ -1596,6 +1662,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               )
               .toList(growable: false);
         });
+        final listeners = _playlistPageListeners[playlist.id];
+        if (listeners != null && listeners.isNotEmpty) {
+          for (final listener in List.of(listeners)) {
+            listener(remoteTracks);
+          }
+        }
       }
       _loadedRemotePlaylistIds.add(playlist.id);
       if (latestPlaylist == null) return;
@@ -1619,6 +1691,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     if (_webSession != null) {
       _requests.cancelAll();
       _sessionGeneration += 1;
+      _popularMusicByCountry.clear();
       await _adapters.logoutWebSession();
       if (!mounted) {
         return;
@@ -1658,6 +1731,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       }
       _requests.cancelAll();
       _sessionGeneration += 1;
+      _popularMusicByCountry.clear();
       setState(() {
         _webSession = session;
         _homeFeed.reset();
@@ -1726,6 +1800,20 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         !_pendingChannelAvatars.add(target)) {
       return;
     }
+    _queuedChannelAvatars.add(target);
+    _drainChannelAvatarQueue();
+  }
+
+  void _drainChannelAvatarQueue() {
+    while (_activeChannelAvatarRequests < _maxConcurrentChannelAvatarRequests &&
+        _queuedChannelAvatars.isNotEmpty) {
+      final target = _queuedChannelAvatars.removeAt(0);
+      _activeChannelAvatarRequests++;
+      unawaited(_fetchChannelAvatar(target));
+    }
+  }
+
+  Future<void> _fetchChannelAvatar(String target) async {
     try {
       final data = await widget.core.invoke({
         'op': 'video_channel',
@@ -1740,6 +1828,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     } catch (_) {
     } finally {
       _pendingChannelAvatars.remove(target);
+      _activeChannelAvatarRequests--;
+      if (mounted) _drainChannelAvatarQueue();
     }
   }
 
@@ -1810,23 +1900,48 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       final items = (data['tracks'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(TrackItem.fromCoreJson);
-      final combined = {
-        if (!reset)
-          for (final track in feed.results) track.id: track,
-      };
-      for (final track in items) {
-        if (track.id.isEmpty) continue;
-        final cached = _downloadManager.library[track.id];
-        combined.putIfAbsent(
-          track.id,
-          () => cached == null
-              ? track
-              : track.copyWith(
-                  filePath: cached.filePath,
-                  bytes: cached.bytes,
-                  isDownloaded: true,
-                ),
-        );
+      final List<TrackItem>? nextResults;
+      if (reset) {
+        final seen = <String>{};
+        final fresh = <TrackItem>[];
+        for (final track in items) {
+          if (track.id.isEmpty || !seen.add(track.id)) continue;
+          final cached = _downloadManager.library[track.id];
+          fresh.add(
+            cached == null
+                ? track
+                : track.copyWith(
+                    filePath: cached.filePath,
+                    bytes: cached.bytes,
+                    isDownloaded: true,
+                  ),
+          );
+        }
+        nextResults = List<TrackItem>.unmodifiable(fresh);
+      } else {
+        final existingIds = feed.resultIds;
+        final batchSeen = <String>{};
+        final added = <TrackItem>[];
+        for (final track in items) {
+          if (track.id.isEmpty ||
+              existingIds.contains(track.id) ||
+              !batchSeen.add(track.id)) {
+            continue;
+          }
+          final cached = _downloadManager.library[track.id];
+          added.add(
+            cached == null
+                ? track
+                : track.copyWith(
+                    filePath: cached.filePath,
+                    bytes: cached.bytes,
+                    isDownloaded: true,
+                  ),
+          );
+        }
+        nextResults = added.isEmpty
+            ? null
+            : List<TrackItem>.unmodifiable([...feed.results, ...added]);
       }
       final parsedChannels = subscriptions
           ? (data['channels'] as List<dynamic>? ?? const [])
@@ -1868,11 +1983,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 .toList(growable: false)
           : const <({int insertIndex, String title, List<TrackItem> items})>[];
       setState(() {
-        feed.results = combined.values.toList(growable: false);
+        if (nextResults != null) {
+          feed.results = nextResults;
+        }
         if (home) {
-          feed.shortsShelves = reset
-              ? parsedShortsShelves
-              : [...feed.shortsShelves, ...parsedShortsShelves];
+          if (reset) {
+            feed.shortsShelves = parsedShortsShelves;
+          } else if (parsedShortsShelves.isNotEmpty) {
+            feed.shortsShelves = [
+              ...feed.shortsShelves,
+              ...parsedShortsShelves,
+            ];
+          }
         }
         if (parsedChannels != null &&
             (reset ||
@@ -2136,6 +2258,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   VoidCallback? _videoMediaListener;
+  VideoWatchSession? _attachedMediaVideo;
+  Object? _lastPublishedVideoMediaItem;
+  Object? _lastPublishedVideoTransport;
 
   void _detachVideoMediaListeners() {
     final listener = _videoMediaListener;
@@ -2145,6 +2270,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       video.contentChanges.removeListener(listener);
     }
     _videoMediaListener = null;
+    _attachedMediaVideo = null;
+    _lastPublishedVideoMediaItem = null;
+    _lastPublishedVideoTransport = null;
   }
 
   void _syncVideoMediaSession(VideoWatchSession video) {
@@ -2153,78 +2281,108 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final queue = _videoPlaylistQueue;
     final hasQueueControls =
         (queue != null && queue.tracks.length > 1) || video.related.isNotEmpty;
-    handler.attachExternalSession(
-      onPlay: () async {
-        if (!mounted || !identical(_video, video)) return;
-        await _playback.pauseForVideo();
-        await video.play();
-      },
-      onPause: () async {
-        if (!mounted || !identical(_video, video)) return;
-        await video.pause();
-      },
-      onStop: () async {
-        if (!mounted || !identical(_video, video)) return;
-        _closeVideo();
-      },
-      onSeek: (pos) async {
-        if (!mounted || !identical(_video, video)) return;
-        await video.seekTo(pos.inMilliseconds);
-      },
-      onSkipNext: () async {
-        if (!mounted || !identical(_video, video)) return;
-        final currentQueue = _videoPlaylistQueue;
-        final nextIdx = currentQueue?.nextIndex;
-        if (nextIdx != null) {
-          await _openPlaylistQueueIndex(nextIdx, expandWindow: false);
-          return;
-        }
-        final next = video.related.firstOrNull;
-        if (next != null) {
-          await _openVideo(next.track, expandWindow: false);
-        }
-      },
-      onSkipPrevious: () async {
-        if (!mounted || !identical(_video, video)) return;
-        if (video.positionMs > ReplicaPlaybackController.restartThresholdMs) {
-          await video.seekTo(0);
-          return;
-        }
-        final currentQueue = _videoPlaylistQueue;
-        final prevIdx = currentQueue == null || currentQueue.tracks.length <= 1
-            ? null
-            : currentQueue.currentIndex > 0
-            ? currentQueue.currentIndex - 1
-            : (currentQueue.repeat ? currentQueue.tracks.length - 1 : null);
-        if (prevIdx != null) {
-          await _openPlaylistQueueIndex(prevIdx, expandWindow: false);
-        } else {
-          await video.seekTo(0);
-        }
-      },
+    final needsAttach =
+        !identical(_attachedMediaVideo, video) || !handler.hasExternalSession;
+    if (needsAttach) {
+      _attachedMediaVideo = video;
+      handler.attachExternalSession(
+        onPlay: () async {
+          if (!mounted || !identical(_video, video)) return;
+          await _playback.pauseForVideo();
+          await video.play();
+        },
+        onPause: () async {
+          if (!mounted || !identical(_video, video)) return;
+          await video.pause();
+        },
+        onStop: () async {
+          if (!mounted || !identical(_video, video)) return;
+          _closeVideo();
+        },
+        onSeek: (pos) async {
+          if (!mounted || !identical(_video, video)) return;
+          await video.seekTo(pos.inMilliseconds);
+        },
+        onSkipNext: () async {
+          if (!mounted || !identical(_video, video)) return;
+          final currentQueue = _videoPlaylistQueue;
+          final nextIdx = currentQueue?.nextIndex;
+          if (nextIdx != null) {
+            await _openPlaylistQueueIndex(nextIdx, expandWindow: false);
+            return;
+          }
+          final next = video.related.firstOrNull;
+          if (next != null) {
+            await _openVideo(next.track, expandWindow: false);
+          }
+        },
+        onSkipPrevious: () async {
+          if (!mounted || !identical(_video, video)) return;
+          if (video.positionMs > ReplicaPlaybackController.restartThresholdMs) {
+            await video.seekTo(0);
+            return;
+          }
+          final currentQueue = _videoPlaylistQueue;
+          final prevIdx =
+              currentQueue == null || currentQueue.tracks.length <= 1
+              ? null
+              : currentQueue.currentIndex > 0
+              ? currentQueue.currentIndex - 1
+              : (currentQueue.repeat ? currentQueue.tracks.length - 1 : null);
+          if (prevIdx != null) {
+            await _openPlaylistQueueIndex(prevIdx, expandWindow: false);
+          } else {
+            await video.seekTo(0);
+          }
+        },
+      );
+    }
+    final mediaKey = (
+      video.track.id,
+      video.displayTitle,
+      video.displayChannel,
+      video.track.thumbnail,
+      video.durationMs,
     );
-    handler.updateNowPlaying(
-      track: TrackItem(
-        id: video.track.id,
-        title: video.displayTitle,
-        artist: video.displayChannel,
-        duration: video.track.duration,
-        coverColor: video.track.coverColor,
-        thumbnail: video.track.thumbnail,
-      ),
-      durationMs: video.durationMs,
+    if (needsAttach || _lastPublishedVideoMediaItem != mediaKey) {
+      _lastPublishedVideoMediaItem = mediaKey;
+      handler.updateNowPlaying(
+        track: TrackItem(
+          id: video.track.id,
+          title: video.displayTitle,
+          artist: video.displayChannel,
+          duration: video.track.duration,
+          coverColor: video.track.coverColor,
+          thumbnail: video.track.thumbnail,
+        ),
+        durationMs: video.durationMs,
+      );
+    }
+    final transportKey = (
+      video.playing,
+      video.buffering,
+      video.positionMs,
+      hasQueueControls,
     );
-    handler.updateTransportState(
-      playing: video.playing,
-      loading: video.buffering,
-      positionMs: video.positionMs,
-      hasQueueControls: hasQueueControls,
-    );
+    if (needsAttach || _lastPublishedVideoTransport != transportKey) {
+      _lastPublishedVideoTransport = transportKey;
+      handler.updateTransportState(
+        playing: video.playing,
+        loading: video.buffering,
+        positionMs: video.positionMs,
+        hasQueueControls: hasQueueControls,
+      );
+    }
   }
 
   void _closeVideo() {
     final video = _video;
     if (video == null) return;
+    if (_videoProgressSaveTimer != null) {
+      _videoProgressSaveTimer?.cancel();
+      _videoProgressSaveTimer = null;
+      unawaited(_saveVideoWatchProgress());
+    }
     if (_videoFullscreen) _setVideoFullscreen(false);
     _detachVideoMediaListeners();
     video.dispose();
@@ -2280,69 +2438,31 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       _showSnack('YouTube 로그인 후 재생목록에 저장할 수 있습니다.');
       return;
     }
+    if (_saveVideoSheetOpen) return;
+    _saveVideoSheetOpen = true;
     try {
-      final data = await widget.core.invoke({
-        'op': 'video_playlist_targets',
-        'video_id': video.track.id,
-        'session': _webSession,
-      });
-      if (!mounted ||
-          !identical(_video, video) ||
-          generation != _sessionGeneration) {
-        return;
-      }
-      final targets = VideoWatchSession.rows(data['playlists']).toList();
-      final selected = <String>{};
-      final confirmed = await _showPaneWindow<bool>(
+      final selected = await _showPaneWindow<Set<String>>(
         fromNowPlaying: true,
-        builder: (windowContext) => StatefulBuilder(
-          builder: (windowContext, update) => ReplicaActionWindow(
-            title: const Text('재생목록에 저장'),
-            content: targets.isEmpty
-                ? const Text('저장할 수 있는 재생목록이 없습니다.')
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final target in targets)
-                        CheckboxListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text('${target['title'] ?? ''}'),
-                          subtitle: target['contains_video'] == true
-                              ? const Text('이미 저장됨')
-                              : null,
-                          value:
-                              target['contains_video'] == true ||
-                              selected.contains(target['id']),
-                          onChanged: target['contains_video'] == true
-                              ? null
-                              : (value) => update(() {
-                                  final id = target['id'] as String;
-                                  if (value == true) {
-                                    selected.add(id);
-                                  } else {
-                                    selected.remove(id);
-                                  }
-                                }),
-                        ),
-                    ],
-                  ),
-            actions: [
-              ReplicaWindowAction(
-                label: '취소',
-                onPressed: () => Navigator.of(windowContext).pop(false),
-              ),
-              ReplicaWindowAction(
-                label: '저장',
-                onPressed: selected.isEmpty
-                    ? null
-                    : () => Navigator.of(windowContext).pop(true),
-              ),
-            ],
-          ),
+        builder: (windowContext) => _SaveVideoWindow(
+          loadTargets: () async {
+            final data = await widget.core.invoke({
+              'op': 'video_playlist_targets',
+              'video_id': video.track.id,
+              'session': _webSession,
+            });
+            if (!mounted ||
+                !identical(_video, video) ||
+                generation != _sessionGeneration) {
+              return null;
+            }
+            return VideoWatchSession.rows(data['playlists']).toList();
+          },
         ),
       );
-      if (confirmed != true ||
+      if (selected == null ||
+          selected.isEmpty ||
           !mounted ||
+          !identical(_video, video) ||
           _webSession == null ||
           generation != _sessionGeneration) {
         return;
@@ -2359,6 +2479,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       if (mounted) _showSnack('재생목록에 저장했습니다.');
     } catch (_) {
       if (mounted) _showSnack('재생목록에 저장하지 못했습니다.');
+    } finally {
+      _saveVideoSheetOpen = false;
     }
   }
 
@@ -2386,7 +2508,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     entry.feed.scroll.addListener(() {
       final pos = entry.feed.scroll;
       if (pos.hasClients &&
-          pos.position.extentAfter < 220 &&
+          pos.position.hasContentDimensions &&
+          pos.position.extentAfter <
+              (pos.position.viewportDimension * 0.85).clamp(220.0, 960.0) &&
           !entry.feed.loading &&
           entry.feed.continuation != null) {
         unawaited(_loadTabPlaylistFeed(entry));
@@ -2429,26 +2553,53 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       final items = (data['tracks'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(TrackItem.fromCoreJson);
-      final combined = {
-        if (!reset)
-          for (final track in feed.results) track.id: track,
-      };
-      for (final track in items) {
-        if (track.id.isEmpty) continue;
-        final cached = _downloadManager.library[track.id];
-        combined.putIfAbsent(
-          track.id,
-          () => cached == null
-              ? track
-              : track.copyWith(
-                  filePath: cached.filePath,
-                  bytes: cached.bytes,
-                  isDownloaded: true,
-                ),
-        );
+      final List<TrackItem>? nextResults;
+      if (reset) {
+        final seen = <String>{};
+        final fresh = <TrackItem>[];
+        for (final track in items) {
+          if (track.id.isEmpty || !seen.add(track.id)) continue;
+          final cached = _downloadManager.library[track.id];
+          fresh.add(
+            cached == null
+                ? track
+                : track.copyWith(
+                    filePath: cached.filePath,
+                    bytes: cached.bytes,
+                    isDownloaded: true,
+                  ),
+          );
+        }
+        nextResults = List<TrackItem>.unmodifiable(fresh);
+      } else {
+        final existingIds = feed.resultIds;
+        final batchSeen = <String>{};
+        final added = <TrackItem>[];
+        for (final track in items) {
+          if (track.id.isEmpty ||
+              existingIds.contains(track.id) ||
+              !batchSeen.add(track.id)) {
+            continue;
+          }
+          final cached = _downloadManager.library[track.id];
+          added.add(
+            cached == null
+                ? track
+                : track.copyWith(
+                    filePath: cached.filePath,
+                    bytes: cached.bytes,
+                    isDownloaded: true,
+                  ),
+          );
+        }
+        nextResults = added.isEmpty
+            ? null
+            : List<TrackItem>.unmodifiable([...feed.results, ...added]);
       }
       setState(() {
-        feed.results = combined.values.toList(growable: false);
+        if (nextResults != null) {
+          feed.results = nextResults;
+        }
         final next = data['continuation'] as String?;
         feed.continuation =
             next != null && next.isNotEmpty && feed.seenCursors.add(next)
@@ -3508,12 +3659,69 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   Future<void> _playPlaylistFromStart(PlaylistItem playlist) async {
-    final loaded = await _ensurePlaylistTracksLoaded(playlist);
-    if (loaded.tracks.isEmpty) {
+    if (playlist.tracks.isNotEmpty ||
+        !playlist.isRemote ||
+        _loadedRemotePlaylistIds.contains(playlist.id)) {
+      if (playlist.tracks.isEmpty) {
+        _showSnack('재생할 곡이 없습니다.');
+        return;
+      }
+      await _downloadAndPlay(playlist.tracks.first, queue: playlist.tracks);
+      return;
+    }
+    final gen = _sessionGeneration;
+    final firstPage = Completer<List<TrackItem>>();
+    int? boundQueueGen;
+    List<TrackItem>? pendingAppend;
+    void onPage(List<TrackItem> tracks) {
+      if (tracks.isEmpty) return;
+      if (!firstPage.isCompleted) {
+        firstPage.complete(tracks);
+        return;
+      }
+      if (boundQueueGen case final activeGen?) {
+        _playback.appendTracksToQueue(
+          tracks,
+          expectedQueueGeneration: activeGen,
+        );
+      } else {
+        pendingAppend = tracks;
+      }
+    }
+
+    final listeners = _playlistPageListeners.putIfAbsent(playlist.id, () => []);
+    listeners.add(onPage);
+    final loadFuture = _loadPlaylistTracks(playlist).whenComplete(() {
+      listeners.remove(onPage);
+      if (listeners.isEmpty) _playlistPageListeners.remove(playlist.id);
+      if (!firstPage.isCompleted) {
+        for (final item in _rawPlaylists) {
+          if (item.id == playlist.id) {
+            firstPage.complete(item.tracks);
+            return;
+          }
+        }
+        firstPage.complete(const []);
+      }
+    });
+    unawaited(loadFuture);
+    final initialTracks = await firstPage.future;
+    if (!mounted || gen != _sessionGeneration) return;
+    if (initialTracks.isEmpty) {
       _showSnack('재생할 곡이 없습니다.');
       return;
     }
-    await _downloadAndPlay(loaded.tracks.first, queue: loaded.tracks);
+    await _downloadAndPlay(initialTracks.first, queue: initialTracks);
+    if (!mounted || gen != _sessionGeneration) return;
+    boundQueueGen = _playback.queueGeneration;
+    final extra = pendingAppend;
+    pendingAppend = null;
+    if (extra != null && extra.isNotEmpty) {
+      _playback.appendTracksToQueue(
+        extra,
+        expectedQueueGeneration: boundQueueGen,
+      );
+    }
   }
 
   Future<void> _playPlaylistShuffled(PlaylistItem playlist) async {
@@ -8901,13 +9109,20 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           .map(MusicFeedSection.fromJson)
           .where((section) => section.entries.isNotEmpty)
           .toList(growable: false);
+      final notice = data['partial_error'] != null
+          ? '최신 추천 음악을 불러오지 못해 저장된 목록을 표시합니다.'
+          : sections.isEmpty
+          ? (data['empty_message'] as String? ?? '표시할 추천 음악이 없습니다.')
+          : null;
+      final cacheKey = country ?? '';
+      _popularMusicByCountry.remove(cacheKey);
+      _popularMusicByCountry[cacheKey] = (sections: sections, notice: notice);
+      while (_popularMusicByCountry.length > _maxCachedMusicCountries) {
+        _popularMusicByCountry.remove(_popularMusicByCountry.keys.first);
+      }
       setState(() {
         _popularMusic = sections;
-        _popularMusicNotice = data['partial_error'] != null
-            ? '최신 추천 음악을 불러오지 못해 저장된 목록을 표시합니다.'
-            : sections.isEmpty
-            ? (data['empty_message'] as String? ?? '표시할 추천 음악이 없습니다.')
-            : null;
+        _popularMusicNotice = notice;
       });
     } catch (_) {
       if (mounted && generation == _popularMusicGeneration) {
@@ -9037,6 +9252,19 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   void _selectMusicCountry(String? countryCode) {
     if (_selectedMusicCountry == countryCode) return;
+    final cached = _popularMusicByCountry[countryCode ?? ''];
+    if (cached != null) {
+      ++_popularMusicGeneration;
+      setState(() {
+        _selectedMusicCountry = countryCode;
+        _popularMusic = cached.sections;
+        _popularMusicNotice = cached.notice;
+        _popularMusicError = null;
+        _popularMusicLoading = false;
+        _popularMusicRefreshing = false;
+      });
+      return;
+    }
     setState(() {
       _selectedMusicCountry = countryCode;
       _popularMusic = const [];
@@ -10765,12 +10993,15 @@ typedef _ShortsShelf = ({int insertIndex, String title, List<TrackItem> items});
 class _VideoFeed {
   final scroll = ScrollController();
   List<TrackItem> _results = const [];
+  Set<String> _resultIds = const {};
   List<_ShortsShelf> _shortsShelves = const [];
   List<Object>? _homeEntries;
 
   List<TrackItem> get results => _results;
+  Set<String> get resultIds => _resultIds;
   set results(List<TrackItem> value) {
     _results = value;
+    _resultIds = {for (final track in value) track.id};
     _homeEntries = null;
   }
 
@@ -11406,4 +11637,127 @@ class _PlaylistHeroPaletteState extends State<_PlaylistHeroPalette> {
   @override
   Widget build(BuildContext context) =>
       widget.builder(palette ?? CoverPalette.fromBase(widget.fallback));
+}
+
+class _SaveVideoWindow extends StatefulWidget {
+  const _SaveVideoWindow({required this.loadTargets});
+
+  final Future<List<Map<String, dynamic>>?> Function() loadTargets;
+
+  @override
+  State<_SaveVideoWindow> createState() => _SaveVideoWindowState();
+}
+
+class _SaveVideoWindowState extends State<_SaveVideoWindow> {
+  final _selected = <String>{};
+  List<Map<String, dynamic>>? _targets;
+  bool _loading = true;
+  bool _failed = false;
+  int _requestId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_fetch());
+  }
+
+  Future<void> _fetch() async {
+    final id = ++_requestId;
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
+    try {
+      final targets = await widget.loadTargets();
+      if (!mounted || id != _requestId) return;
+      if (targets == null) {
+        Navigator.of(context).pop();
+        return;
+      }
+      setState(() {
+        _targets = targets;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || id != _requestId) return;
+      setState(() {
+        _loading = false;
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final targets = _targets;
+    return ReplicaActionWindow(
+      title: const Text('재생목록에 저장'),
+      content: _loading
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2.2),
+                ),
+              ),
+            )
+          : _failed
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('저장할 재생목록을 불러오지 못했습니다.'),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () => unawaited(_fetch()),
+                  child: const Text('다시 시도'),
+                ),
+              ],
+            )
+          : (targets == null || targets.isEmpty)
+          ? const Text('저장할 수 있는 재생목록이 없습니다.')
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final target in targets)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${target['title'] ?? ''}'),
+                    subtitle: target['contains_video'] == true
+                        ? const Text('이미 저장됨')
+                        : null,
+                    value:
+                        target['contains_video'] == true ||
+                        _selected.contains(target['id']),
+                    onChanged: target['contains_video'] == true
+                        ? null
+                        : (value) => setState(() {
+                            final id = target['id'] as String;
+                            if (value == true) {
+                              _selected.add(id);
+                            } else {
+                              _selected.remove(id);
+                            }
+                          }),
+                  ),
+              ],
+            ),
+      actions: [
+        ReplicaWindowAction(
+          label: '취소',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        ReplicaWindowAction(
+          label: '저장',
+          onPressed: _loading || _failed || _selected.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(Set<String>.of(_selected)),
+        ),
+      ],
+    );
+  }
 }
