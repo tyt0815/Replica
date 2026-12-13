@@ -5,6 +5,7 @@
 - [FullscreenLandscapeOrientation.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientation.kt), [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): 회전 잠금 상태에서도 현재 화면 축의 180도 회전을 항시 허용한다. 바형/폴드 커버 세로(`sw < 600dp`)는 제외하고, 폴드8 내부(`sw >= 600dp`)와 가로 화면에서는 90도 전환 없이 180도만 회전한다. 시스템 자동 회전이 켜지면 즉시 `UNSPECIFIED`로 복원한다.
 - [InnertubeSupplement.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt), [ReplicaBackend.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt), [video_storyboard.dart](apps/replica/lib/models/video_storyboard.dart), [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): `video_storyboard`로 유튜브 스토리보드 스펙을 받아 재생바 드래그 중 미리보기 썸네일과 시간·챕터를 표시하고, 드래그 중에도 챕터 버튼 문구가 실시간으로 갱신되도록 수정했다.
 - [video_seek_preview_test.dart](apps/replica/test/video_seek_preview_test.dart)와 [FullscreenLandscapeOrientationTest.kt](apps/replica/android/app/src/test/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientationTest.kt) 단위·위젯 테스트를 추가했고 앱 버전을 `0.27.22+97`로 올렸다.
+- `v0.27.22` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.22`, 커밋 `6467b0b`)를 게시했고 `Replica-0.27.22-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`dfccc8bc228a1cea0722fc9264017752cb3b53edc73152fc318471ff8ca967f6`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 180도 항시 회전, 스토리보드 미리보기 렌더링과 업데이트 설치는 미검증이다.
 
 ## 0.27.21 영상 네트워크 복구·끊김 없는 화질 전환·자동(화질) 추가
