@@ -132,4 +132,59 @@ class FullscreenLandscapeOrientationTest {
         assertNull(FullscreenLandscapeOrientation.resolveFromSensor(90, naturalLandscape = true))
         assertNull(FullscreenLandscapeOrientation.resolveFromSensor(270, naturalLandscape = true))
     }
+
+    @Test
+    fun sameAxis180FlipAllowsPortraitOnlyOnLargeScreensAndBlocks90DegreeTurns() {
+        assertNull(
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 180,
+                displayRotation = Surface.ROTATION_0,
+                configOrientation = Configuration.ORIENTATION_PORTRAIT,
+                allowPortraitFlip = false,
+            ),
+        )
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT,
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 180,
+                displayRotation = Surface.ROTATION_0,
+                configOrientation = Configuration.ORIENTATION_PORTRAIT,
+                allowPortraitFlip = true,
+            ),
+        )
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 0,
+                displayRotation = Surface.ROTATION_180,
+                configOrientation = Configuration.ORIENTATION_PORTRAIT,
+                allowPortraitFlip = true,
+            ),
+        )
+        assertNull(
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 90,
+                displayRotation = Surface.ROTATION_0,
+                configOrientation = Configuration.ORIENTATION_PORTRAIT,
+                allowPortraitFlip = true,
+            ),
+        )
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE,
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 90,
+                displayRotation = Surface.ROTATION_90,
+                configOrientation = Configuration.ORIENTATION_LANDSCAPE,
+                allowPortraitFlip = false,
+            ),
+        )
+        assertNull(
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 0,
+                displayRotation = Surface.ROTATION_90,
+                configOrientation = Configuration.ORIENTATION_LANDSCAPE,
+                allowPortraitFlip = false,
+            ),
+        )
+    }
 }

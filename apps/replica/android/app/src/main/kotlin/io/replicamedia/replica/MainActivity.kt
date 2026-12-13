@@ -76,6 +76,7 @@ class MainActivity : AudioServiceActivity() {
     private var previousVideoOrientation: Int? = null
     private var previousVideoCutoutMode: Int? = null
     private var videoFullscreenLandscape = false
+    private var appLockedOrientation = false
     private var landscapeOrientationListener: OrientationEventListener? = null
     private var volumeChannel: MethodChannel? = null
     private var volumeObserver: ContentObserver? = null
@@ -390,6 +391,7 @@ class MainActivity : AudioServiceActivity() {
             override fun onChange(selfChange: Boolean) {
                 super.onChange(selfChange)
                 emitIfChanged()
+                syncOrientationForSystemSetting()
             }
         }
         volumeObserver = observer
@@ -535,22 +537,51 @@ class MainActivity : AudioServiceActivity() {
             windowManager.defaultDisplay.rotation
         }
 
+    private fun isSystemAutoRotateEnabled(): Boolean =
+        runCatching {
+            Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+        }.getOrDefault(false)
+
+    private fun syncOrientationForSystemSetting() {
+        if (!videoFullscreenLandscape && isSystemAutoRotateEnabled() && appLockedOrientation) {
+            appLockedOrientation = false
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        syncLandscapeOrientationListener()
+    }
+
     private fun ensureLandscapeOrientationListener(): OrientationEventListener {
         return landscapeOrientationListener ?: object : OrientationEventListener(
             this,
             SensorManager.SENSOR_DELAY_NORMAL,
         ) {
             override fun onOrientationChanged(orientation: Int) {
-                if (!videoFullscreenLandscape || inPipMode) return
-                val naturalLandscape = FullscreenLandscapeOrientation.isNaturalLandscape(
-                    displayRotation = currentDisplayRotation(),
-                    configOrientation = resources.configuration.orientation,
-                )
-                val target = FullscreenLandscapeOrientation.resolveFromSensor(
+                if (inPipMode) return
+                val displayRotation = currentDisplayRotation()
+                val config = resources.configuration
+                if (videoFullscreenLandscape) {
+                    val naturalLandscape = FullscreenLandscapeOrientation.isNaturalLandscape(
+                        displayRotation = displayRotation,
+                        configOrientation = config.orientation,
+                    )
+                    val target = FullscreenLandscapeOrientation.resolveFromSensor(
+                        sensorDegrees = orientation,
+                        naturalLandscape = naturalLandscape,
+                    ) ?: return
+                    if (requestedOrientation != target) {
+                        requestedOrientation = target
+                    }
+                    return
+                }
+                if (isSystemAutoRotateEnabled()) return
+                val target = FullscreenLandscapeOrientation.resolveSameAxis180Flip(
                     sensorDegrees = orientation,
-                    naturalLandscape = naturalLandscape,
+                    displayRotation = displayRotation,
+                    configOrientation = config.orientation,
+                    allowPortraitFlip = config.smallestScreenWidthDp >= 600,
                 ) ?: return
                 if (requestedOrientation != target) {
+                    appLockedOrientation = true
                     requestedOrientation = target
                 }
             }
@@ -559,7 +590,8 @@ class MainActivity : AudioServiceActivity() {
 
     private fun syncLandscapeOrientationListener() {
         val listener = landscapeOrientationListener
-        if (videoFullscreenLandscape && !inPipMode) {
+        val shouldListen = !inPipMode && (videoFullscreenLandscape || !isSystemAutoRotateEnabled())
+        if (shouldListen) {
             val active = listener ?: ensureLandscapeOrientationListener()
             if (active.canDetectOrientation()) {
                 active.enable()
@@ -571,8 +603,13 @@ class MainActivity : AudioServiceActivity() {
 
     private fun enterLandscapeFullscreen() {
         if (previousVideoOrientation == null) {
-            previousVideoOrientation = requestedOrientation
+            previousVideoOrientation = if (appLockedOrientation) {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            } else {
+                requestedOrientation
+            }
         }
+        appLockedOrientation = false
         videoFullscreenLandscape = true
         val listener = ensureLandscapeOrientationListener()
         requestedOrientation = if (listener.canDetectOrientation()) {
@@ -588,15 +625,32 @@ class MainActivity : AudioServiceActivity() {
 
     private fun exitLandscapeFullscreen() {
         videoFullscreenLandscape = false
-        landscapeOrientationListener?.disable()
-        previousVideoOrientation?.let { requestedOrientation = it }
+        appLockedOrientation = false
+        val restore = if (isSystemAutoRotateEnabled()) {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        } else {
+            previousVideoOrientation
+        }
+        restore?.let { requestedOrientation = it }
         previousVideoOrientation = null
+        syncLandscapeOrientationListener()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!videoFullscreenLandscape &&
+            newConfig.smallestScreenWidthDp < 600 &&
+            requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+        ) {
+            appLockedOrientation = false
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
     }
 
     override fun onResume() {
         super.onResume()
         suppressPipOnLeave = false
-        syncLandscapeOrientationListener()
+        syncOrientationForSystemSetting()
     }
 
     override fun onPause() {

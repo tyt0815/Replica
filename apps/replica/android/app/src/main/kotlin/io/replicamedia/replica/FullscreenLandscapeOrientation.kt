@@ -54,4 +54,48 @@ internal object FullscreenLandscapeOrientation {
             }
         }
     }
+
+    fun resolvePortraitFromSensor(sensorDegrees: Int, naturalLandscape: Boolean): Int? {
+        if (sensorDegrees == OrientationEventListener.ORIENTATION_UNKNOWN || sensorDegrees < 0) {
+            return null
+        }
+        val normalized = ((sensorDegrees % 360) + 360) % 360
+        return if (naturalLandscape) {
+            when (normalized) {
+                in (270 - HALF_BAND_DEGREES)..(270 + HALF_BAND_DEGREES) ->
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                in (90 - HALF_BAND_DEGREES)..(90 + HALF_BAND_DEGREES) ->
+                    ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                else -> null
+            }
+        } else {
+            when {
+                normalized >= 360 - HALF_BAND_DEGREES || normalized <= HALF_BAND_DEGREES ->
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                normalized in (180 - HALF_BAND_DEGREES)..(180 + HALF_BAND_DEGREES) ->
+                    ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                else -> null
+            }
+        }
+    }
+
+    fun resolveSameAxis180Flip(
+        sensorDegrees: Int,
+        displayRotation: Int,
+        configOrientation: Int,
+        allowPortraitFlip: Boolean,
+    ): Int? {
+        val naturalLandscape = isNaturalLandscape(displayRotation, configOrientation)
+        return when (configOrientation) {
+            Configuration.ORIENTATION_LANDSCAPE ->
+                resolveFromSensor(sensorDegrees, naturalLandscape)
+            Configuration.ORIENTATION_PORTRAIT ->
+                if (allowPortraitFlip) {
+                    resolvePortraitFromSensor(sensorDegrees, naturalLandscape)
+                } else {
+                    null
+                }
+            else -> null
+        }
+    }
 }

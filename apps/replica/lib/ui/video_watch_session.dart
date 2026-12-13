@@ -7,6 +7,7 @@ import '../core/replica_music_core.dart';
 import '../core/backend_request_scope.dart';
 import '../models/library_models.dart';
 import '../models/video_metadata.dart';
+import '../models/video_storyboard.dart';
 import '../models/video_watch_models.dart';
 
 typedef RelatedVideo = ({TrackItem track, String? line1, String? line2});
@@ -133,6 +134,7 @@ class VideoWatchSession extends ChangeNotifier {
   List<String> facts = const [];
   List<({String value, String label})> rawFacts = const [];
   List<VideoChapter> chapters = const [];
+  VideoStoryboard? storyboard;
   List<VideoComment> comments = const [];
   List<VideoCommentSort> commentSort = const [];
   final Map<String, VideoReplyThread> replies = {};
@@ -183,12 +185,29 @@ class VideoWatchSession extends ChangeNotifier {
           .toSet()
           .take(3)
           .toList(growable: false);
-  VideoChapter? get currentChapter =>
-      chapters.where((chapter) => chapter.startMs <= positionMs).lastOrNull;
+  VideoChapter? chapterAt(int posMs) =>
+      chapters.where((chapter) => chapter.startMs <= posMs).lastOrNull;
+  VideoChapter? get currentChapter => chapterAt(positionMs);
 
   void load() {
     unawaited(loadDetails());
     unawaited(_loadRelated());
+    unawaited(_loadStoryboard());
+  }
+
+  Future<void> _loadStoryboard() async {
+    try {
+      final data = await _requests.run('storyboard', {
+        'op': 'video_storyboard',
+        'video_id': track.id,
+      });
+      if (_disposed) return;
+      final parsed = VideoStoryboard.parse(data['spec'] as String?);
+      if (parsed != null) {
+        storyboard = parsed;
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   Future<void> loadDetails() async {

@@ -360,6 +360,15 @@ class ReplicaBackend(
             videoFeedJson(engineManager.extractPlaylistDetail(url, continuation = req["continuation"]?.jsonPrimitive?.content))
         }
         "video_details" -> videoDetails(req.getValue("video_id").jsonPrimitive.content)
+        "video_storyboard" -> {
+            val videoId = req.getValue("video_id").jsonPrimitive.content
+            val spec = runCatching {
+                innertube.fetchVideoStoryboard(videoId, req["session"]?.jsonObject)
+            }.getOrNull()
+            buildJsonObject {
+                spec?.takeIf { it.isNotBlank() }?.let { put("spec", it) }
+            }
+        }
         "related_videos" -> relatedVideos(req.getValue("video_id").jsonPrimitive.content)
         "video_comments" -> videoComments(req.getValue("continuation").jsonPrimitive.content)
         "video_comment_create" -> {

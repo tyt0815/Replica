@@ -1,11 +1,19 @@
 # 개발 상태
 
+## 0.27.22 항시 180도 회전·탐색 미리보기·실시간 챕터 표시
+
+- [FullscreenLandscapeOrientation.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientation.kt), [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): 회전 잠금 상태에서도 현재 화면 축의 180도 회전을 항시 허용한다. 바형/폴드 커버 세로(`sw < 600dp`)는 제외하고, 폴드8 내부(`sw >= 600dp`)와 가로 화면에서는 90도 전환 없이 180도만 회전한다. 시스템 자동 회전이 켜지면 즉시 `UNSPECIFIED`로 복원한다.
+- [InnertubeSupplement.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt), [ReplicaBackend.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt), [video_storyboard.dart](apps/replica/lib/models/video_storyboard.dart), [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): `video_storyboard`로 유튜브 스토리보드 스펙을 받아 재생바 드래그 중 미리보기 썸네일과 시간·챕터를 표시하고, 드래그 중에도 챕터 버튼 문구가 실시간으로 갱신되도록 수정했다.
+- [video_seek_preview_test.dart](apps/replica/test/video_seek_preview_test.dart)와 [FullscreenLandscapeOrientationTest.kt](apps/replica/android/app/src/test/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientationTest.kt) 단위·위젯 테스트를 추가했고 앱 버전을 `0.27.22+97`로 올렸다.
+- 연결된 Android 기기가 없어 실기기 180도 항시 회전, 스토리보드 미리보기 렌더링과 업데이트 설치는 미검증이다.
+
 ## 0.27.21 영상 네트워크 복구·끊김 없는 화질 전환·자동(화질) 추가
 
 - [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt), [VideoQualityPolicy.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/VideoQualityPolicy.kt): `ConnectivityManager.NetworkCallback`으로 네트워크 전환과 복구를 감지해 최초 로딩·재생 오류 시 자동 재시도(오프라인 시 대기 후 자동 복구)를 수행한다. 화질 변경 시 재생 유지 및 버퍼링 스피너 유예 구간으로 끊김 없이 전환한다.
 - 영상 영역의 실제 표시 해상도(`widthDp`, `heightDp`, `dpr`, 영상 비율) 기준으로 최적 화질을 계산하는 `자동 (화질)`(`auto_resolution`) 모드를 추가했고, 가로·세로·PiP·폴드 내부/외부 전환 시 자동으로 재계산한다.
 - 시청 중 Wi-Fi↔모바일 데이터 전환 시 설정된 네트워크별 기본 화질로 자동 전환하며, 설정 화면 변경 사항도 재생 중인 영상에 반영한다.
 - [VideoQualityPolicyTest.kt](apps/replica/android/app/src/test/kotlin/io/replicamedia/replica/VideoQualityPolicyTest.kt) 단위 테스트를 추가했고 앱 버전을 `0.27.21+96`으로 올렸다.
+- `v0.27.21` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.21`, 커밋 `4a66b2f`)를 게시했고 `Replica-0.27.21-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`5f56c0c00cd7594a15171b89a5b87025b9da1ce15934a379672266d5678752bf`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 네트워크 전환, 화질 전환 체감, 폴드8 내부/외부·PiP 자동(화질) 동작과 업데이트 설치는 미검증이다.
 
 ## 0.27.20 탐색 응답 개선과 댓글 대각선 표시 우회

@@ -514,6 +514,20 @@ class InnertubeSupplement(
         )
     }
 
+    suspend fun fetchVideoStoryboard(
+        videoId: String,
+        auth: JsonObject?,
+    ): String? {
+        val root = postInnertube(
+            "player",
+            mapOf("videoId" to JsonPrimitive(videoId)),
+            auth,
+        )
+        val storyboards = root["storyboards"]?.asObj() ?: return null
+        return storyboards["playerStoryboardSpecRenderer"]?.asObj()?.get("spec")?.asStr()
+            ?: storyboards["playerLiveStoryboardSpecRenderer"]?.asObj()?.get("spec")?.asStr()
+    }
+
     suspend fun fetchMusicHub(gl: String): JsonObject {
         val root = postInnertube(
             "browse",
