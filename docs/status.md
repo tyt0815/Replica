@@ -1,5 +1,11 @@
 # 개발 상태
 
+## 0.27.23 전체 영상 영역 탐색 미리보기
+
+- [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 재생바 드래그 중 작은 미리보기 창 대신 영상 영역 전체에 스토리보드 프레임(`FilterQuality.medium`)과 반투명 검은색 오버레이(`#61000000`)를 표시하도록 변경했다.
+- `dart format`, `flutter analyze`, `video_seek_preview_test.dart`, `video_player_controls_test.dart`(13건) 통과를 확인했고 앱 버전을 `0.27.23+98`로 올렸다.
+- 연결된 Android 기기가 없어 실기기 탐색 미리보기 렌더링과 업데이트 설치는 미검증이다.
+
 ## 0.27.22 항시 180도 회전·탐색 미리보기·실시간 챕터 표시
 
 - [FullscreenLandscapeOrientation.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientation.kt), [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): 회전 잠금 상태에서도 현재 화면 축의 180도 회전을 항시 허용한다. 바형/폴드 커버 세로(`sw < 600dp`)는 제외하고, 폴드8 내부(`sw >= 600dp`)와 가로 화면에서는 90도 전환 없이 180도만 회전한다. 시스템 자동 회전이 켜지면 즉시 `UNSPECIFIED`로 복원한다.
