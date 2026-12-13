@@ -480,6 +480,40 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
           clipBehavior: Clip.none,
           children: [
             IgnorePointer(child: widget.surface),
+            Positioned.fill(
+              child: IgnorePointer(
+                child: ValueListenableBuilder<double?>(
+                  valueListenable: _dragPosition,
+                  builder: (context, dragMs, _) {
+                    if (dragMs == null || session.durationMs <= 0) {
+                      return const SizedBox.shrink();
+                    }
+                    final posMs = dragMs.round().clamp(0, session.durationMs);
+                    final frame = session.storyboard?.frameAt(
+                      posMs,
+                      durationMs: session.durationMs,
+                    );
+                    return ColoredBox(
+                      key: const Key('video-seek-preview'),
+                      color: frame != null ? Colors.black : Colors.transparent,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (frame != null)
+                            Center(
+                              child: AspectRatio(
+                                aspectRatio: frame.width / frame.height,
+                                child: _StoryboardSpriteImage(frame: frame),
+                              ),
+                            ),
+                          const ColoredBox(color: Color(0x61000000)),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
             LayoutBuilder(
               builder: (context, constraints) => Listener(
                 onPointerUp: (_) => _restoreHoldSpeed(),
@@ -812,38 +846,6 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                 ),
               ),
             ],
-            ValueListenableBuilder<double?>(
-              valueListenable: _dragPosition,
-              builder: (context, dragMs, _) {
-                if (dragMs == null || session.durationMs <= 0) {
-                  return const SizedBox.shrink();
-                }
-                final posMs = dragMs.round().clamp(0, session.durationMs);
-                final fraction = (posMs / session.durationMs).clamp(0.0, 1.0);
-                final frame = session.storyboard?.frameAt(
-                  posMs,
-                  durationMs: session.durationMs,
-                );
-                final chapter = session.chapterAt(posMs);
-                final previewBottom = widget.fullscreen
-                    ? fullscreenControlsBottom + controlHeight + 12
-                    : bottomInset + controlHeight + 12;
-                return Positioned(
-                  left: sideInset,
-                  right: sideInset,
-                  bottom: previewBottom,
-                  child: IgnorePointer(
-                    child: _SeekPreviewOverlay(
-                      key: const Key('video-seek-preview'),
-                      fraction: fraction,
-                      positionMs: posMs,
-                      chapterTitle: chapter?.title,
-                      frame: frame,
-                    ),
-                  ),
-                );
-              },
-            ),
             if (_seekDirection != 0 && _seekAccumulatedSeconds > 0)
               Positioned.fill(
                 child: IgnorePointer(
@@ -1425,124 +1427,6 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
   );
 }
 
-class _SeekPreviewOverlay extends StatelessWidget {
-  const _SeekPreviewOverlay({
-    super.key,
-    required this.fraction,
-    required this.positionMs,
-    this.chapterTitle,
-    this.frame,
-  });
-
-  final double fraction;
-  final int positionMs;
-  final String? chapterTitle;
-  final StoryboardFrame? frame;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth;
-        final previewWidth = frame != null
-            ? (maxWidth * 0.36).clamp(112.0, 160.0)
-            : 120.0;
-        final previewHeight = frame != null
-            ? previewWidth * (frame!.height / frame!.width).clamp(0.45, 1.8)
-            : 0.0;
-        final targetLeft = (fraction * maxWidth) - (previewWidth / 2);
-        final clampedLeft = targetLeft.clamp(
-          0.0,
-          (maxWidth - previewWidth).clamp(0.0, double.infinity),
-        );
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            SizedBox(
-              width: maxWidth,
-              height: previewHeight + (chapterTitle != null ? 42.0 : 24.0),
-            ),
-            Positioned(
-              left: clampedLeft,
-              bottom: 0,
-              width: previewWidth,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (frame != null) ...[
-                    Container(
-                      width: previewWidth,
-                      height: previewHeight,
-                      decoration: BoxDecoration(
-                        color: Colors.black,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.72),
-                          width: 1.5,
-                        ),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x88000000),
-                            blurRadius: 10,
-                            offset: Offset(0, 3),
-                          ),
-                        ],
-                      ),
-                      clipBehavior: Clip.antiAlias,
-                      child: _StoryboardSpriteImage(frame: frame!),
-                    ),
-                    const SizedBox(height: 4),
-                  ],
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xCC000000),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      videoClock(positionMs),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  if (chapterTitle != null && chapterTitle!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      chapterTitle!,
-                      key: const Key('video-seek-preview-chapter'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        shadows: [
-                          Shadow(
-                            color: Color(0xCC000000),
-                            blurRadius: 4,
-                            offset: Offset(0, 1),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
 class _StoryboardSpriteImage extends StatefulWidget {
   const _StoryboardSpriteImage({required this.frame});
 
@@ -1634,7 +1518,7 @@ class _StoryboardSpritePainter extends CustomPainter {
       image,
       clampedSrc,
       Offset.zero & size,
-      Paint()..filterQuality = FilterQuality.low,
+      Paint()..filterQuality = FilterQuality.medium,
     );
   }
 
