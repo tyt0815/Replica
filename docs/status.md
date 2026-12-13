@@ -1,5 +1,13 @@
 # 개발 상태
 
+## 0.27.21 영상 네트워크 복구·끊김 없는 화질 전환·자동(화질) 추가
+
+- [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt), [VideoQualityPolicy.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/VideoQualityPolicy.kt): `ConnectivityManager.NetworkCallback`으로 네트워크 전환과 복구를 감지해 최초 로딩·재생 오류 시 자동 재시도(오프라인 시 대기 후 자동 복구)를 수행한다. 화질 변경 시 재생 유지 및 버퍼링 스피너 유예 구간으로 끊김 없이 전환한다.
+- 영상 영역의 실제 표시 해상도(`widthDp`, `heightDp`, `dpr`, 영상 비율) 기준으로 최적 화질을 계산하는 `자동 (화질)`(`auto_resolution`) 모드를 추가했고, 가로·세로·PiP·폴드 내부/외부 전환 시 자동으로 재계산한다.
+- 시청 중 Wi-Fi↔모바일 데이터 전환 시 설정된 네트워크별 기본 화질로 자동 전환하며, 설정 화면 변경 사항도 재생 중인 영상에 반영한다.
+- [VideoQualityPolicyTest.kt](apps/replica/android/app/src/test/kotlin/io/replicamedia/replica/VideoQualityPolicyTest.kt) 단위 테스트를 추가했고 앱 버전을 `0.27.21+96`으로 올렸다.
+- 연결된 Android 기기가 없어 실기기 네트워크 전환, 화질 전환 체감, 폴드8 내부/외부·PiP 자동(화질) 동작과 업데이트 설치는 미검증이다.
+
 ## 0.27.20 탐색 응답 개선과 댓글 대각선 표시 우회
 
 - 구독 채널 6개의 피드와 스크롤 위치를 보관하고 계정 전환 시 비운다. 검색 재제출은 진행 중인 요청을 공유하고 갱신 중 기존 결과를 유지한다. 다음 페이지는 새 항목의 ID만 색인에 추가한다. 영상에서 채널 주소를 조회하는 동안 채널 이름과 로딩 화면을 먼저 표시한다.

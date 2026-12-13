@@ -60,6 +60,8 @@ class VideoWatchSession extends ChangeNotifier {
     this.onAutoplayChanged,
     this.preparePlayback,
     this.preferredQuality,
+    this.wifiQuality,
+    this.mobileQuality,
     this.initialPositionMs,
     this.onProgressChanged,
   });
@@ -74,6 +76,8 @@ class VideoWatchSession extends ChangeNotifier {
   late final Future<(String?, int?)>? playbackSettings = preparePlayback
       ?.call();
   String? preferredQuality;
+  String? wifiQuality;
+  String? mobileQuality;
   int? initialPositionMs;
   int nativeStartPositionMs = 0;
   final void Function(
@@ -756,6 +760,19 @@ class VideoWatchSession extends ChangeNotifier {
   Future<void> setSpeed(double value) => command('setSpeed', {'speed': value});
   Future<void> setQuality(String value) =>
       command('setQuality', {'quality': value});
+
+  Future<void> updateNetworkQualities({
+    String? wifiQuality,
+    String? mobileQuality,
+  }) {
+    this.wifiQuality = wifiQuality;
+    this.mobileQuality = mobileQuality;
+    return command('setNetworkQualities', {
+      'wifi_quality': wifiQuality,
+      'mobile_quality': mobileQuality,
+    });
+  }
+
   Future<void> selectCaption(String? id) => command('setCaption', {'id': id});
   Future<void> toggleCaptions() =>
       command('setCaptionsEnabled', {'enabled': !captionsEnabled});

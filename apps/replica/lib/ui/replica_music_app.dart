@@ -320,6 +320,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   static const List<({String id, String label})> _videoQualityOptions = [
     (id: 'auto', label: '자동'),
+    (id: 'auto_resolution', label: '자동 (화질)'),
     (id: 'hd2160', label: '4K (2160p)'),
     (id: 'hd1440', label: '1440p'),
     (id: 'hd1080', label: '1080p'),
@@ -2095,6 +2096,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         track,
         autoplay: autoplay,
         alwaysNotifyEnded: playlistQueue != null,
+        wifiQuality: _wifiVideoQuality,
+        mobileQuality: _mobileVideoQuality,
         preparePlayback: () async {
           final onWifi = await _adapters.isWifiConnected();
           await _videoProgressLoad;
@@ -7887,6 +7890,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _mobileVideoQuality = selected;
       }
     });
+    unawaited(
+      _video?.updateNetworkQualities(
+        wifiQuality: _wifiVideoQuality,
+        mobileQuality: _mobileVideoQuality,
+      ),
+    );
     await _saveAppSettings();
   }
 

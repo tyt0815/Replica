@@ -1200,6 +1200,7 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
 
   String _qualityLabel(String id) {
     if (id == 'auto' || id.isEmpty) return '자동';
+    if (id == 'auto_resolution') return '자동 (화질)';
     for (final quality in widget.session.qualities) {
       if (quality.id == id) return quality.label;
     }
@@ -1265,6 +1266,8 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
       final actual = _qualityLabel(session.actualQuality);
       final quality = session.quality == 'auto' && actual != '자동'
           ? '자동 ($actual)'
+          : session.quality == 'auto_resolution' && actual != '자동'
+          ? '자동 (화질 · $actual)'
           : _qualityLabel(session.quality);
       return PopScope(
         canPop: _page == 'settings',
@@ -1312,6 +1315,11 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
                   '자동',
                   session.quality == 'auto',
                   () => session.setQuality('auto'),
+                ),
+                _choice(
+                  '자동 (화질)',
+                  session.quality == 'auto_resolution',
+                  () => session.setQuality('auto_resolution'),
                 ),
                 for (final option in _qualities)
                   _choice(
