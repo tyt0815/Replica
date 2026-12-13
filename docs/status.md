@@ -4,6 +4,7 @@
 
 - [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 재생바 드래그 중 작은 미리보기 창 대신 영상 영역 전체에 스토리보드 프레임(`FilterQuality.medium`)과 반투명 검은색 오버레이(`#61000000`)를 표시하도록 변경했다.
 - `dart format`, `flutter analyze`, `video_seek_preview_test.dart`, `video_player_controls_test.dart`(13건) 통과를 확인했고 앱 버전을 `0.27.23+98`로 올렸다.
+- `v0.27.23` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.23`, 커밋 `fac0836`)를 게시했고 `Replica-0.27.23-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`002d072039de896d70491d244e19d1c4207413ca3b8954a76a44407b23dcf404`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 탐색 미리보기 렌더링과 업데이트 설치는 미검증이다.
 
 ## 0.27.22 항시 180도 회전·탐색 미리보기·실시간 챕터 표시
