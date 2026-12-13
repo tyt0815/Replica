@@ -567,8 +567,45 @@ void main() {
     },
   );
 
+  testWidgets('Repeated search keeps visible results and shares the request', (
+    tester,
+  ) async {
+    final core = _FakeWatchableMusicCore();
+    await tester.pumpWidget(
+      ReplicaMusicApp(
+        jsonStore: TestJsonStore(),
+        core: core,
+        adapters: _FakeLoggedInAdapters(),
+        audioEngine: _FakeAudioEngine(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.search_outlined));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const Key('search-input'));
+    await tester.enterText(input, 'query');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.text('Search Video'), findsOneWidget);
+    core.pendingSearch = Completer<Map<String, dynamic>>();
+    for (var i = 0; i < 2; i++) {
+      await tester.showKeyboard(input);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+      expect(find.text('Search Video'), findsOneWidget);
+    }
+    expect(core.searchRequests, 2);
+    core.pendingSearch!.complete({
+      'tracks': [
+        {'video_id': 'updated', 'title': 'Updated search video'},
+      ],
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Updated search video'), findsOneWidget);
+  });
+
   testWidgets(
-    'All subscriptions shows the header and scrolls to later channels',
+    'Subscription channel revisits reuse results and all channels remain reachable',
     (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(360, 840);
@@ -592,6 +629,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.subscriptions_outlined));
+      await tester.pumpAndSettle();
+      for (final id in ['UC1', 'UC2', 'UC1']) {
+        await tester.tap(find.byKey(Key('subscribed-channel-$id')));
+        await tester.pumpAndSettle();
+        expect(find.text('영상 /channel/$id'), findsOneWidget);
+      }
+      expect(core.channelFeedRequests, ['/channel/UC1', '/channel/UC2']);
+      await tester.tap(find.byKey(const Key('subscriptions-channel-back')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('subscriptions-all-button')));
       await tester.pumpAndSettle();
@@ -3368,6 +3413,9 @@ class _FakeVideoFeedCore extends _FakeMediaCore {
 }
 
 class _FakeWatchableMusicCore extends _FakeSearchVideoCore {
+  int searchRequests = 0;
+  Completer<Map<String, dynamic>>? pendingSearch;
+  final channelFeedRequests = <String>[];
   final List<Map<String, dynamic>> accountPlaylistRequests = [];
   final List<Map<String, dynamic>> accountPlaylistVideoRequests = [];
   Completer<Map<String, dynamic>>? pendingPlaylists;
@@ -3378,6 +3426,10 @@ class _FakeWatchableMusicCore extends _FakeSearchVideoCore {
   Completer<Map<String, dynamic>>? pendingHistory;
   @override
   Future<Map<String, dynamic>> invoke(Map<String, dynamic> request) async {
+    if (request['op'] == 'search') {
+      searchRequests++;
+      if (pendingSearch != null) return pendingSearch!.future;
+    }
     if (request['op'] == 'subscriptions') {
       if (pendingSubscriptions != null) return pendingSubscriptions!.future;
       return {
@@ -3396,6 +3448,15 @@ class _FakeWatchableMusicCore extends _FakeSearchVideoCore {
             'artist': '구독 채널',
             'duration': '3:00',
           },
+        ],
+      };
+    }
+    if (request['op'] == 'channel_latest_videos') {
+      final url = request['url'] as String;
+      channelFeedRequests.add(url);
+      return {
+        'tracks': [
+          {'video_id': url, 'title': '영상 $url', 'artist': '채널'},
         ],
       };
     }

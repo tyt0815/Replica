@@ -184,7 +184,22 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   final _searchFeed = _VideoFeed();
   final _homeFeed = _VideoFeed();
   final _subscriptionsFeed = _VideoFeed();
-  final _subscriptionChannelFeed = _VideoFeed();
+  final _channelFeeds = <String, _VideoFeed>{};
+  _VideoFeed? get _activeChannelFeed =>
+      _channelFeeds[_selectedSubscriptionChannel?.id];
+  void _discardChannelFeed(_VideoFeed feed) {
+    _requests.cancel(feed);
+    feed.generation++;
+    feed.scroll.dispose();
+  }
+
+  void _clearChannelFeeds() {
+    for (final feed in _channelFeeds.values) {
+      _discardChannelFeed(feed);
+    }
+    _channelFeeds.clear();
+  }
+
   List<({String id, String title, String url, String avatar, bool isLive})>
   _subscribedChannels = const [];
   ({String id, String title, String url, String avatar, bool isLive})?
@@ -209,7 +224,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   static const int _maxConcurrentChannelAvatarRequests = 3;
   final Map<String, ({String url, String title, String? avatar})>
   _resolvedTrackChannels = {};
-  String? _resolvingChannelVideoId;
   String? _searchQuery;
   Map<String, int> _lastPlayedMs = {};
   Map<String, ({int positionMs, int durationMs, int percent, int updatedAt})>
@@ -348,9 +362,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _subscriptionsFeed.scroll.addListener(
       () => _maybeLoadMoreVideos(_subscriptionsFeed),
     );
-    _subscriptionChannelFeed.scroll.addListener(
-      () => _maybeLoadMoreVideos(_subscriptionChannelFeed),
-    );
+
     _watchHistoryFeed.scroll.addListener(
       () => _maybeLoadMoreVideos(_watchHistoryFeed),
     );
@@ -510,7 +522,12 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   void _selectTab(int index) {
     if (_tabIndex == index) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _tabIndex = index);
+    setState(() {
+      _channelStacks[_tabIndex]?.removeWhere(
+        (entry) => entry is _PendingChannelEntry,
+      );
+      _tabIndex = index;
+    });
     if (index == 3 && !_homeFeed.requested) {
       unawaited(_loadVideoFeed(_homeFeed, reset: true));
     }
@@ -583,7 +600,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       2 => _searchFeed.scroll,
       4 =>
         _selectedSubscriptionChannel != null
-            ? _subscriptionChannelFeed.scroll
+            ? _activeChannelFeed!.scroll
             : _subscriptionsFeed.scroll,
       _ => _homeFeed.scroll,
     };
@@ -643,7 +660,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _searchFeed.scroll.dispose();
     _homeFeed.scroll.dispose();
     _subscriptionsFeed.scroll.dispose();
-    _subscriptionChannelFeed.scroll.dispose();
+    _clearChannelFeeds();
     _watchHistoryFeed.scroll.dispose();
     _accountPlaylistVideos.scroll.dispose();
     for (final stack in _channelStacks.values) {
@@ -1700,7 +1717,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _webSession = null;
         _homeFeed.reset();
         _subscriptionsFeed.reset();
-        _subscriptionChannelFeed.reset();
+        _clearChannelFeeds();
         _subscribedChannels = const [];
         _selectedSubscriptionChannel = null;
         _showAllSubscriptions = false;
@@ -1736,7 +1753,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         _webSession = session;
         _homeFeed.reset();
         _subscriptionsFeed.reset();
-        _subscriptionChannelFeed.reset();
+        _clearChannelFeeds();
         _subscribedChannels = const [];
         _selectedSubscriptionChannel = null;
         _showAllSubscriptions = false;
@@ -1759,23 +1776,33 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    final repeated = trimmed == _searchQuery;
+    if (repeated && _searchFeed.loading) return;
     _searchQuery = trimmed;
-    await _loadVideoFeed(_searchFeed, reset: true);
+    await _loadVideoFeed(
+      _searchFeed,
+      reset: true,
+      pullToRefresh: repeated && _searchFeed.results.isNotEmpty,
+    );
   }
 
   void _clearSearch() {
+    _requests.cancel(_searchFeed);
     _searchController.clear();
     _searchQuery = null;
     setState(_searchFeed.reset);
   }
 
   void _maybeLoadMoreVideos(_VideoFeed feed) {
+    if (feed.subscriptionUrl != null && !identical(feed, _activeChannelFeed)) {
+      return;
+    }
     if (_tabIndex !=
             (identical(feed, _watchHistoryFeed) ||
                     identical(feed, _accountPlaylistVideos)
                 ? 0
                 : identical(feed, _subscriptionsFeed) ||
-                      identical(feed, _subscriptionChannelFeed)
+                      feed.subscriptionUrl != null
                 ? 4
                 : identical(feed, _homeFeed)
                 ? 3
@@ -1841,7 +1868,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }) async {
     final home = identical(feed, _homeFeed);
     final subscriptions = identical(feed, _subscriptionsFeed);
-    final subChannel = identical(feed, _subscriptionChannelFeed);
+    final subChannel = feed.subscriptionUrl != null;
     final history = identical(feed, _watchHistoryFeed);
     final accountPlaylist = identical(feed, _accountPlaylistVideos);
     final query = _searchQuery;
@@ -1849,7 +1876,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return;
     }
     if (accountPlaylist && _selectedAccountPlaylist == null) return;
-    if (subChannel && _selectedSubscriptionChannel == null) return;
+    if (subChannel && !identical(feed, _activeChannelFeed)) return;
     if (!home &&
         !subscriptions &&
         !subChannel &&
@@ -1885,7 +1912,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             ? 'home_feed'
             : 'search',
         if (accountPlaylist) 'url': _selectedAccountPlaylist!.url,
-        if (subChannel) 'url': _selectedSubscriptionChannel!.url,
+        if (subChannel) 'url': feed.subscriptionUrl,
         if (!home &&
             !subscriptions &&
             !subChannel &&
@@ -1900,6 +1927,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       final items = (data['tracks'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(TrackItem.fromCoreJson);
+      List<TrackItem>? appended;
       final List<TrackItem>? nextResults;
       if (reset) {
         final seen = <String>{};
@@ -1939,9 +1967,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   ),
           );
         }
-        nextResults = added.isEmpty
-            ? null
-            : List<TrackItem>.unmodifiable([...feed.results, ...added]);
+        appended = added;
+        nextResults = null;
       }
       final parsedChannels = subscriptions
           ? (data['channels'] as List<dynamic>? ?? const [])
@@ -1985,6 +2012,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       setState(() {
         if (nextResults != null) {
           feed.results = nextResults;
+        } else if (appended != null) {
+          feed.appendUnique(appended);
         }
         if (home) {
           if (reset) {
@@ -1996,6 +2025,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             ];
           }
         }
+        if (subChannel && reset) feed.loadedAt = DateTime.now();
         if (parsedChannels != null &&
             (reset ||
                 _subscribedChannels.isEmpty ||
@@ -2553,6 +2583,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       final items = (data['tracks'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(TrackItem.fromCoreJson);
+      List<TrackItem>? appended;
       final List<TrackItem>? nextResults;
       if (reset) {
         final seen = <String>{};
@@ -2592,13 +2623,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                   ),
           );
         }
-        nextResults = added.isEmpty
-            ? null
-            : List<TrackItem>.unmodifiable([...feed.results, ...added]);
+        appended = added;
+        nextResults = null;
       }
       setState(() {
         if (nextResults != null) {
           feed.results = nextResults;
+        } else if (appended != null) {
+          feed.appendUnique(appended);
         }
         final next = data['continuation'] as String?;
         feed.continuation =
@@ -2640,15 +2672,25 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       );
       return;
     }
-    if (track.id.isEmpty || _resolvingChannelVideoId == track.id) return;
+    if (track.id.isEmpty) return;
     final targetTab = _tabIndex;
-    _resolvingChannelVideoId = track.id;
+    final stack = _channelStacks.putIfAbsent(targetTab, () => []);
+    if (stack.lastOrNull case _PendingChannelEntry(:final videoId)
+        when videoId == track.id) {
+      return;
+    }
+    final pending = _PendingChannelEntry(track.id, track.artist, channelAvatar);
+    setState(() => stack.add(pending));
+    bool active() =>
+        mounted &&
+        _tabIndex == targetTab &&
+        identical(stack.lastOrNull, pending);
     try {
       final data = await widget.core.invoke({
         'op': 'video_details',
         'video_id': track.id,
       });
-      if (!mounted) return;
+      if (!active()) return;
       final rawUrl = (data['channel_url'] as String?)?.trim() ?? '';
       final rawId = (data['channel_id'] as String?)?.trim() ?? '';
       final resolvedUrl = rawUrl.startsWith('/')
@@ -2679,17 +2721,18 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                 .value =
             resolvedAvatar;
       }
-      _openChannelPage(
-        resolvedUrl,
-        resolvedTitle,
-        resolvedAvatar,
-        tabIndex: targetTab,
+      setState(
+        () => stack[stack.length - 1] = _ChannelStackEntry(
+          url: resolvedUrl,
+          title: resolvedTitle,
+          avatar: resolvedAvatar,
+        ),
       );
     } catch (_) {
-      if (mounted) _showSnack('채널 정보를 불러오지 못했습니다.');
+      if (active()) _showSnack('채널 정보를 불러오지 못했습니다.');
     } finally {
-      if (_resolvingChannelVideoId == track.id) {
-        _resolvingChannelVideoId = null;
+      if (mounted && stack.contains(pending)) {
+        setState(() => stack.remove(pending));
       }
     }
   }
@@ -2748,6 +2791,33 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     return [
       for (final (i, entry) in stack.indexed)
         switch (entry) {
+          _PendingChannelEntry() => MaterialPage<void>(
+            key: ObjectKey(entry),
+            child: Scaffold(
+              appBar: AppBar(
+                leading: BackButton(onPressed: () => _popChannel(tabIndex)),
+                title: Row(
+                  children: [
+                    if (entry.avatar case final avatar? when avatar.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ClipOval(
+                          child: VideoNetworkImage(
+                            avatar,
+                            width: 32,
+                            height: 32,
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: Text(entry.title, overflow: TextOverflow.ellipsis),
+                    ),
+                  ],
+                ),
+              ),
+              body: const Center(child: CircularProgressIndicator()),
+            ),
+          ),
           _ChannelStackEntry() => MaterialPage<void>(
             key: ValueKey('tab-$tabIndex-channel-$i-${entry.url}'),
             child: ChannelPage(
@@ -3939,7 +4009,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       for (final feed in [
         _homeFeed,
         _subscriptionsFeed,
-        _subscriptionChannelFeed,
+        ..._channelFeeds.values,
         _searchFeed,
       ]) {
         feed.results = feed.results
@@ -8310,7 +8380,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
     final selectedChannel = _selectedSubscriptionChannel;
     final activeFeed = selectedChannel != null
-        ? _subscriptionChannelFeed
+        ? _activeChannelFeed!
         : _subscriptionsFeed;
     final feedView = _buildRefreshableVideoFeed(
       context,
@@ -8350,15 +8420,39 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                 () => _selectedSubscriptionChannel = null,
                               );
                             } else {
+                              final previous = _channelFeeds.remove(channel.id);
+                              final feed =
+                                  previous ??
+                                  _VideoFeed(subscriptionUrl: channel.url);
+                              if (previous == null) {
+                                feed.scroll.addListener(
+                                  () => _maybeLoadMoreVideos(feed),
+                                );
+                              }
+                              _channelFeeds[channel.id] = feed;
+                              if (_channelFeeds.length > 6) {
+                                _discardChannelFeed(
+                                  _channelFeeds.remove(
+                                    _channelFeeds.keys.first,
+                                  )!,
+                                );
+                              }
                               setState(
                                 () => _selectedSubscriptionChannel = channel,
                               );
-                              unawaited(
-                                _loadVideoFeed(
-                                  _subscriptionChannelFeed,
-                                  reset: true,
-                                ),
-                              );
+                              final stale =
+                                  feed.loadedAt == null ||
+                                  DateTime.now().difference(feed.loadedAt!) >
+                                      const Duration(minutes: 5);
+                              if (!feed.loading && stale) {
+                                unawaited(
+                                  _loadVideoFeed(
+                                    feed,
+                                    reset: true,
+                                    pullToRefresh: feed.results.isNotEmpty,
+                                  ),
+                                );
+                              }
                             }
                           },
                           child: SizedBox(
@@ -8535,7 +8629,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       buttonKey: const Key('subscriptions-channel-back'),
       tooltip: '전체 구독으로 돌아가기',
       onBack: () => setState(() => _selectedSubscriptionChannel = null),
-      child: feedView,
+      child: PageStorage(
+        key: ObjectKey(activeFeed),
+        bucket: activeFeed.storage,
+        child: KeyedSubtree(
+          key: const PageStorageKey("channel-feed"),
+          child: feedView,
+        ),
+      ),
     );
   }
 
@@ -10969,6 +11070,13 @@ sealed class _TabStackEntry {
   const _TabStackEntry();
 }
 
+final class _PendingChannelEntry extends _TabStackEntry {
+  const _PendingChannelEntry(this.videoId, this.title, this.avatar);
+  final String videoId;
+  final String title;
+  final String? avatar;
+}
+
 final class _ChannelStackEntry extends _TabStackEntry {
   const _ChannelStackEntry({
     required this.url,
@@ -10991,9 +11099,20 @@ final class _PlaylistStackEntry extends _TabStackEntry {
 typedef _ShortsShelf = ({int insertIndex, String title, List<TrackItem> items});
 
 class _VideoFeed {
+  _VideoFeed({this.subscriptionUrl});
+  final String? subscriptionUrl;
+  final storage = PageStorageBucket();
+  DateTime? loadedAt;
+  void appendUnique(List<TrackItem> added) {
+    if (added.isEmpty) return;
+    _results = List.unmodifiable([..._results, ...added]);
+    _resultIds.addAll(added.map((track) => track.id));
+    _homeEntries = null;
+  }
+
   final scroll = ScrollController();
   List<TrackItem> _results = const [];
-  Set<String> _resultIds = const {};
+  Set<String> _resultIds = {};
   List<_ShortsShelf> _shortsShelves = const [];
   List<Object>? _homeEntries;
 
