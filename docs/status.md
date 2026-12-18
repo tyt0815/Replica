@@ -6,6 +6,7 @@
 - [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt), [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 시청 중 Wi-Fi/모바일 기본 화질 설정 변경을 현재 영상에 즉시 반영한다. 영상 로드 직후와 수동 화질 선택 시 실제 화질(`actualQuality`)이 목표 화질과 다르면 `MsePlayer.setConfig`에 화질 요청을 재전송한다. 고정 화질 선택 시에도 실제 화질이 다르면 `720p (현재 1080p)` 형식으로 함께 표시한다.
 - [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt): `0.27.21`에서 추가한 화질 전환 유예 로직(`QUALITY_SWITCH_GRACE_MS`, 버퍼링 스피너 숨김 및 자동 `play()` 재시도)을 제거해 이전 상태로 되돌렸다. 실제 무중단 전환(기존 버퍼 유지 + 뒷구간 프리스트리밍)은 `vendor/YMusicV4` 네이티브 엔진(`mse_ffmpeg.c`) 수정이 필요해 보류했다.
 - `./scripts/check-android.ps1`(포맷 0건 변경, 분석 경고 없음, Flutter 테스트 134건 통과, Release APK 빌드)과 Android Kotlin 단위 테스트(`FullscreenLandscapeOrientationTest`, `VideoQualityPolicyTest`) 통과를 확인했고 앱 버전을 `0.27.24+99`로 올렸다.
+- `v0.27.24` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.24`, 커밋 `7d5a853`)를 게시했고 `Replica-0.27.24-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`9d6fdcb182e3cc9e462600710b6e24b5e2801762017fac6cb69d8c868dfcf5c5`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 화면 회전, `base.js`의 화질 전환 로그(`actualQuality`), 기존 앱 위 업데이트 설치는 미검증이다.
 
 ## 0.27.23 전체 영상 영역 탐색 미리보기
