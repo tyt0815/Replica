@@ -337,6 +337,7 @@ class MainActivity : AudioServiceActivity() {
             }
         }
 
+        volumeControlStream = AudioManager.STREAM_MUSIC
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         initFineVolumeReflection(audioManager)
 
@@ -428,7 +429,7 @@ class MainActivity : AudioServiceActivity() {
         if (getter != null) {
             try {
                 val fine = (getter.invoke(audioManager, AudioManager.STREAM_MUSIC) as? Int) ?: -1
-                val maxFine = maxVol * 10
+                val maxFine = if (maxVol >= 100) maxVol else maxVol * 10
                 if (fine in 0..maxFine && maxFine > 0) {
                     return (fine.toDouble() / maxFine.toDouble()).coerceIn(0.0, 1.0)
                 }
@@ -444,7 +445,7 @@ class MainActivity : AudioServiceActivity() {
         val setter = semSetFineVolumeMethod
         if (setter != null) {
             try {
-                val maxFine = maxVol * 10
+                val maxFine = if (maxVol >= 100) maxVol else maxVol * 10
                 val targetFine = (ratio * maxFine).roundToInt().coerceIn(0, maxFine)
                 setter.invoke(audioManager, AudioManager.STREAM_MUSIC, targetFine, 0)
                 return

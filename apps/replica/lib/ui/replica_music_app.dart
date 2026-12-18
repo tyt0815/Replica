@@ -9004,6 +9004,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     final detail = _selectedPlaylist;
 
     return Navigator(
+      key: const ValueKey('tab-library-nav'),
       onDidRemovePage: (_) {},
       pages: [
         MaterialPage<void>(
@@ -9699,6 +9700,39 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     List<PlaylistItem> musicPlaylists,
   ) {
     final theme = Theme.of(context);
+    final showLoading =
+        _popularMusicLoading &&
+        !_popularMusicRefreshing &&
+        _popularMusic.isEmpty;
+    final hasError = _popularMusicError != null;
+    final hasNotice = _popularMusicNotice != null;
+    final prefixItems = <Widget>[
+      _buildTabHeader(
+        context,
+        theme,
+        '음악',
+        actions: [const SizedBox(width: 42, height: 42)],
+      ),
+      _buildPlaylistShelf(context, musicPlaylists),
+      _buildShelfHeading(context, '추천 음악'),
+      _buildMusicRegionBar(context),
+      if (showLoading)
+        const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      if (hasError)
+        TextButton(
+          key: const Key('popular-music-retry'),
+          onPressed: () => _loadPopularMusic(refresh: true),
+          child: const Text('추천 음악을 불러오지 못했습니다. 다시 시도'),
+        ),
+      if (hasNotice)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Text(_popularMusicNotice!),
+        ),
+    ];
     return Stack(
       children: [
         CancelableRefreshIndicator(
@@ -9706,41 +9740,26 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
           indicatorKey: const Key('library-refresh-indicator'),
           color: replicaAccentColor,
           onRefresh: _refreshLibrary,
-          child: ListView(
+          child: ListView.builder(
+            key: const Key('library-music-feed'),
             physics: const AlwaysScrollableScrollPhysics(),
             controller: _libraryScrollController,
+            cacheExtent: 600,
             padding: EdgeInsets.only(bottom: _dockBottomPadding(context)),
-            children: [
-              _buildTabHeader(
-                context,
-                theme,
-                '음악',
-                actions: [const SizedBox(width: 42, height: 42)],
-              ),
-              _buildPlaylistShelf(context, musicPlaylists),
-              _buildShelfHeading(context, '추천 음악'),
-              _buildMusicRegionBar(context),
-              if (_popularMusicLoading &&
-                  !_popularMusicRefreshing &&
-                  _popularMusic.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(child: CircularProgressIndicator()),
+            itemCount: prefixItems.length + _popularMusic.length,
+            itemBuilder: (context, index) {
+              if (index < prefixItems.length) {
+                return prefixItems[index];
+              }
+              final sectionIndex = index - prefixItems.length;
+              return RepaintBoundary(
+                child: _buildPopularMusicSection(
+                  context,
+                  _popularMusic[sectionIndex],
+                  sectionIndex,
                 ),
-              if (_popularMusicError != null)
-                TextButton(
-                  key: const Key('popular-music-retry'),
-                  onPressed: () => _loadPopularMusic(refresh: true),
-                  child: const Text('추천 음악을 불러오지 못했습니다. 다시 시도'),
-                ),
-              if (_popularMusicNotice != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                  child: Text(_popularMusicNotice!),
-                ),
-              for (var index = 0; index < _popularMusic.length; index++)
-                _buildPopularMusicSection(context, _popularMusic[index], index),
-            ],
+              );
+            },
           ),
         ),
         Positioned(

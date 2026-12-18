@@ -117,4 +117,36 @@ void main() {
     await interruption(false, AudioInterruptionType.pause);
     expect(commands, isEmpty);
   });
+
+  test(
+    'play throws StateError when native player has no loaded media',
+    () async {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        commands.add(call.method);
+        if (call.method == 'play') return false;
+        return true;
+      });
+      await expectLater(backend.play(), throwsStateError);
+    },
+  );
+
+  test('reset message clears playing state and notifies resetStream', () async {
+    final playingEvents = <bool>[];
+    var resetCount = 0;
+    final sub1 = backend.playingStream.listen(playingEvents.add);
+    final sub2 = backend.resetStream.listen((_) => resetCount++);
+    try {
+      await messenger.handlePlatformMessage(
+        channel.name,
+        const StandardMethodCodec().encodeMethodCall(const MethodCall('reset')),
+        (_) {},
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(playingEvents, contains(false));
+      expect(resetCount, 1);
+    } finally {
+      await sub1.cancel();
+      await sub2.cancel();
+    }
+  });
 }

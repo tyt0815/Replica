@@ -1,5 +1,14 @@
 # 개발 상태
 
+## 0.27.25 음악 재시작 재개 수정·음악 탭 지연 스크롤·볼륨 스트림 보강
+
+- [YMusicPlayerBridge.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/YMusicPlayerBridge.kt), [replica_audio_handler.dart](apps/replica/lib/playback/replica_audio_handler.dart): `AudioServiceActivity`의 캐시된 `FlutterEngine`에 새 `MainActivity`가 다시 붙을 때 네이티브 플레이어가 비어 있는데도 Dart가 `_hasLoadedCurrentTrack = true`를 유지해 재생이 무시되던 버그를 수정했다. `attach()` 시 `reset` 메시지를 보내 상태를 초기화하고, `play` 호출 시 로드된 음원이 없으면 `false`를 반환해 `ReplicaPlaybackController.resume()`이 현재 곡을 저장된 위치에서 다시 로드하도록 했다.
+- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 음악 탭 메인 목록(`_buildLibraryPane`)을 홈 피드와 동일한 `ListView.builder` 기반 지연 렌더링(`key: library-music-feed`, `cacheExtent: 600`, 섹션별 `RepaintBoundary`, `AlwaysScrollableScrollPhysics`)으로 전환하고 내비게이터 키(`tab-library-nav`)를 지정했다. 코드상 별도의 관성 차단 `ScrollPhysics`는 없었으며, 전체 셸프를 한 번에 빌드하던 `ListView` 구조를 홈 피드와 맞췄다.
+- [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): `volumeControlStream = AudioManager.STREAM_MUSIC`을 지정하고 삼성 미세 볼륨(`semGetFineVolume`/`semSetFineVolume`)의 `maxFine` 계산에서 `maxVol >= 100`일 때 중복 10배 계산을 방지했다. 물리 볼륨 버튼의 5단위→10단위 변화는 앱이 볼륨을 가로채지 않으며 OS/블루투스 절대 볼륨 또는 Sound Assistant 매핑 영향 가능성이 크다.
+- 화질 전환 옵션 A(`setPlaybackQualityRange("auto", q)` / `mse.ts` `remove` 완화)는 외부 원본 서브모듈(`vendor/YMusicV4`, `ymusic-io/YMusicV4.git`) 수정이 필요해 포크 없이는 커밋·푸시할 수 없어 이번 배포에서 제외했다.
+- [audio_interruption_test.dart](apps/replica/test/audio_interruption_test.dart)에 미로드 `play` 예외 및 `reset` 이벤트 회귀 테스트를 추가했고 앱 버전을 `0.27.25+100`으로 올렸다.
+- 연결된 Android 기기가 없어 실기기 음악 재개, 음악 탭 스크롤 관성 체감, 삼성 Sound Assistant 5단위 볼륨 동작 및 기존 앱 위 업데이트 설치는 미검증이다.
+
 ## 0.27.24 화면 회전 수정·화질 적용 보강·화질 전환 유예 롤백
 
 - [FullscreenLandscapeOrientation.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientation.kt), [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): 전체화면 종료 직후 비동기 회전 중 센서 이벤트로 가로모드에 다시 고정되던 레이스 컨디션을 수정했다. `resolveSameAxis180Flip`이 현재 안정된 방향과 같은 값은 반환하지 않도록 하고, 전체화면 종료 가드(`800ms`)를 추가했다. 바형/폴드 커버(`sw < 600dp`)는 전체화면 영상 외 세로모드로 고정하고, 폴드8 내부(`sw >= 600dp`)는 가로·세로 탐색을 모두 허용한다.

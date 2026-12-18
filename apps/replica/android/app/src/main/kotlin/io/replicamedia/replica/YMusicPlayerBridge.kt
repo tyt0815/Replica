@@ -37,6 +37,7 @@ class YMusicPlayerBridge(private val context: Context) {
     private var lastPlaying: Boolean? = null
     private var lastState: PlaybackState? = null
     private var lastDurationMs: Long = -1L
+    private var hasLoadedMedia = false
     private var pendingLoad: MethodChannel.Result? = null
 
     fun attach(messenger: BinaryMessenger) {
@@ -57,6 +58,7 @@ class YMusicPlayerBridge(private val context: Context) {
                             finishLoad()
                             pendingLoad = result
                             lastDurationMs = -1L
+                            hasLoadedMedia = false
                             val ym = ymusicPlayer
                             if (ym != null) {
                                 ym.load(
@@ -76,7 +78,10 @@ class YMusicPlayerBridge(private val context: Context) {
                             }
                         }
                         "play" -> {
-                            ensurePlayer()
+                            if (!hasLoadedMedia || (ymusicPlayer == null && exoPlayer == null)) {
+                                result.success(false)
+                                return@post
+                            }
                             ymusicPlayer?.play() ?: exoPlayer?.play()
                             result.success(true)
                         }
@@ -90,6 +95,7 @@ class YMusicPlayerBridge(private val context: Context) {
                             result.success(true)
                         }
                         "stop" -> {
+                            hasLoadedMedia = false
                             finishLoad()
                             ymusicPlayer?.stop() ?: exoPlayer?.stop()
                             result.success(true)
@@ -100,6 +106,11 @@ class YMusicPlayerBridge(private val context: Context) {
                     if (pendingLoad === result) pendingLoad = null
                     result.error("player_error", t.message ?: t.javaClass.simpleName, null)
                 }
+            }
+        }
+        mainHandler.post {
+            if (channel === ch) {
+                ch.invokeMethod("reset", null)
             }
         }
     }
@@ -120,8 +131,17 @@ class YMusicPlayerBridge(private val context: Context) {
             scope.launch {
                 ym.status.collect { status ->
                     val state = status.state
-                    if (state is PlaybackState.Prepared && !state.buffering) finishLoad()
-                    if (state is PlaybackState.Error) finishLoad(state.error.message ?: "재생 오류")
+                    if (state is PlaybackState.Prepared && !state.buffering) {
+                        hasLoadedMedia = true
+                        finishLoad()
+                    }
+                    if (state is PlaybackState.Error) {
+                        hasLoadedMedia = false
+                        finishLoad(state.error.message ?: "재생 오류")
+                    }
+                    if (state is PlaybackState.Idle) {
+                        hasLoadedMedia = false
+                    }
                     val isPlaying = state.isPlaying()
                     if (lastPlaying != isPlaying) {
                         lastPlaying = isPlaying
@@ -168,6 +188,7 @@ class YMusicPlayerBridge(private val context: Context) {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
+                    hasLoadedMedia = true
                     finishLoad()
                     val dur = exo.duration
                     if (dur > 0L && dur != lastDurationMs) {
@@ -180,6 +201,7 @@ class YMusicPlayerBridge(private val context: Context) {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                hasLoadedMedia = false
                 finishLoad(error.message ?: "재생 오류")
                 channel?.invokeMethod("error", error.message ?: "재생 오류")
             }
@@ -201,6 +223,7 @@ class YMusicPlayerBridge(private val context: Context) {
     }
 
     fun detach() {
+        hasLoadedMedia = false
         channel?.setMethodCallHandler(null)
         channel = null
         mainHandler.post {

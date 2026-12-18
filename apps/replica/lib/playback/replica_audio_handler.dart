@@ -45,6 +45,8 @@ class YMusicPlayerBackend implements AudioEngineBackend {
       StreamController<void>.broadcast();
   final StreamController<Object> _errorController =
       StreamController<Object>.broadcast();
+  final StreamController<void> _resetController =
+      StreamController<void>.broadcast();
 
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
   StreamSubscription<void>? _becomingNoisySub;
@@ -66,6 +68,8 @@ class YMusicPlayerBackend implements AudioEngineBackend {
 
   @override
   Stream<Object> get errorStream => _errorController.stream;
+
+  Stream<void> get resetStream => _resetController.stream;
 
   @override
   Future<void> initialize() async {
@@ -97,6 +101,12 @@ class YMusicPlayerBackend implements AudioEngineBackend {
           _errorController.add(
             Exception(call.arguments?.toString() ?? '재생 오류'),
           );
+          break;
+        case 'reset':
+          _playing = false;
+          _resumeAfterInterruption = false;
+          _playingController.add(false);
+          _resetController.add(null);
           break;
       }
     });
@@ -161,7 +171,10 @@ class YMusicPlayerBackend implements AudioEngineBackend {
       final session = await _getAudioSession();
       await session.setActive(true);
     } catch (_) {}
-    await _channel.invokeMethod<bool>('play');
+    final started = await _channel.invokeMethod<bool>('play');
+    if (started != true) {
+      throw StateError('Audio player has no loaded media');
+    }
   }
 
   @override
@@ -197,6 +210,7 @@ class YMusicPlayerBackend implements AudioEngineBackend {
     await _durationController.close();
     await _completedController.close();
     await _errorController.close();
+    await _resetController.close();
   }
 }
 
@@ -452,6 +466,7 @@ class ReplicaPlaybackController {
   StreamSubscription<Duration?>? _durationSub;
   StreamSubscription<void>? _completedSub;
   StreamSubscription<Object>? _errorSub;
+  StreamSubscription<void>? _resetSub;
 
   TrackItem? get activeTrack => _activeTrack;
   List<TrackItem> get queue => _queue;
@@ -498,6 +513,15 @@ class ReplicaPlaybackController {
       }
       onError?.call('AudioEngine', error.toString(), null);
     });
+    if (_engine case final YMusicPlayerBackend backend) {
+      _resetSub = backend.resetStream.listen((_) {
+        if (_hasLoadedCurrentTrack || _isPlaying) {
+          _hasLoadedCurrentTrack = false;
+          _isPlaying = false;
+          _emitState();
+        }
+      });
+    }
 
     final handler = serviceHandler;
     if (handler != null) {
@@ -1299,6 +1323,7 @@ class ReplicaPlaybackController {
     await _durationSub?.cancel();
     await _completedSub?.cancel();
     await _errorSub?.cancel();
+    await _resetSub?.cancel();
     snapshot.dispose();
     await _engine.dispose();
   }
