@@ -1246,8 +1246,7 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
       .toList(growable: false);
 
   String _qualityLabel(String id) {
-    if (id == 'auto' || id.isEmpty) return '자동';
-    if (id == 'auto_resolution') return '자동 (화질)';
+    if (id == 'auto' || id == 'auto_resolution' || id.isEmpty) return '자동';
     for (final quality in widget.session.qualities) {
       if (quality.id == id) return quality.label;
     }
@@ -1314,10 +1313,10 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
       final selectedLabel = _qualityLabel(session.quality);
       final hasActual =
           session.actualQuality.isNotEmpty && session.actualQuality != 'auto';
-      final quality = session.quality == 'auto' && hasActual
+      final quality =
+          (session.quality == 'auto' || session.quality == 'auto_resolution') &&
+              hasActual
           ? '자동 ($actual)'
-          : session.quality == 'auto_resolution' && hasActual
-          ? '자동 (화질 · $actual)'
           : hasActual && session.actualQuality != session.quality
           ? '$selectedLabel (현재 $actual)'
           : selectedLabel;
@@ -1365,13 +1364,9 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
               if (_page == 'quality') ...[
                 _choice(
                   '자동',
-                  session.quality == 'auto',
+                  session.quality == 'auto' ||
+                      session.quality == 'auto_resolution',
                   () => session.setQuality('auto'),
-                ),
-                _choice(
-                  '자동 (화질)',
-                  session.quality == 'auto_resolution',
-                  () => session.setQuality('auto_resolution'),
                 ),
                 for (final option in _qualities)
                   _choice(

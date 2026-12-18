@@ -320,7 +320,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   static const List<({String id, String label})> _videoQualityOptions = [
     (id: 'auto', label: '자동'),
-    (id: 'auto_resolution', label: '자동 (화질)'),
     (id: 'hd2160', label: '4K (2160p)'),
     (id: 'hd1440', label: '1440p'),
     (id: 'hd1080', label: '1080p'),
@@ -333,6 +332,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   static String _normalizeVideoQuality(Object? raw) {
     final value = raw is String ? raw.trim() : '';
+    if (value == 'auto_resolution') return 'auto';
     if (_videoQualityOptions.any((option) => option.id == value)) {
       return value;
     }

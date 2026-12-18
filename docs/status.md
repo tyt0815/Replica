@@ -1,5 +1,13 @@
 # 개발 상태
 
+## 0.27.26 자동(화질) 제거 및 YMusicV4 `release-v4.0.29` 업데이트
+
+- [VideoQualityPolicy.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/VideoQualityPolicy.kt), [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart), [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart), [video_watch_layout.dart](apps/replica/lib/ui/video_watch_layout.dart): 화면 크기·회전·PiP 전환 시 수동 화질 전환을 유발하던 `자동 (화질)`(`auto_resolution`) 옵션과 `dpr`·`viewportQualityJob` 로직을 제거했다. 기존 저장값 `auto_resolution`은 로드·적용 시 `auto`로 자동 폴백한다. 네트워크 전환 자동 복구와 Wi-Fi↔모바일 기본 화질 자동 전환은 유지했다.
+- `vendor/YMusicV4` 서브모듈 포인터를 `62984b6de`(`release-v4.0.27-4-g62984b6de`)에서 최신 정식 릴리스 `ea69b06b4`(`release-v4.0.29`)로 올렸다(서브모듈 내부 수정 없음). 이에 맞춰 [check-android.ps1](scripts/check-android.ps1)의 프리빌드 네이티브 라이브러리(`.so`) 버전을 `4.0.29`로, [gradle-wrapper.properties](apps/replica/android/gradle/wrapper/gradle-wrapper.properties)를 Gradle `9.8.2`로, [settings.gradle.kts](apps/replica/android/settings.gradle.kts)를 AGP `9.5.3`·Kotlin `2.4.21`로, [build.gradle.kts](apps/replica/android/app/build.gradle.kts)의 `compileSdk`를 `37.1`(`targetSdk = 36` 유지)로 맞췄다.
+- [VideoQualityPolicyTest.kt](apps/replica/android/app/src/test/kotlin/io/replicamedia/replica/VideoQualityPolicyTest.kt)를 레거시 `auto_resolution` 폴백 테스트로 갱신했고 앱 버전을 `0.27.26+101`로 올렸다.
+- `./scripts/check-android.ps1`(포맷 0건 변경, 분석 경고 없음, Flutter 테스트 136건 통과, Release APK 빌드)과 Android Kotlin 단위 테스트(`VideoQualityPolicyTest`, `FullscreenLandscapeOrientationTest`) 통과를 확인했다.
+- 연결된 Android 기기가 없어 실기기 검색·영상/음악 재생, `자동` 폴백 동작, 엔진 JS OTA 교체 및 기존 앱 위 업데이트 설치는 미검증이다.
+
 ## 0.27.25 음악 재시작 재개 수정·음악 탭 지연 스크롤·볼륨 스트림 보강
 
 - [YMusicPlayerBridge.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/YMusicPlayerBridge.kt), [replica_audio_handler.dart](apps/replica/lib/playback/replica_audio_handler.dart): `AudioServiceActivity`의 캐시된 `FlutterEngine`에 새 `MainActivity`가 다시 붙을 때 네이티브 플레이어가 비어 있는데도 Dart가 `_hasLoadedCurrentTrack = true`를 유지해 재생이 무시되던 버그를 수정했다. `attach()` 시 `reset` 메시지를 보내 상태를 초기화하고, `play` 호출 시 로드된 음원이 없으면 `false`를 반환해 `ReplicaPlaybackController.resume()`이 현재 곡을 저장된 위치에서 다시 로드하도록 했다.

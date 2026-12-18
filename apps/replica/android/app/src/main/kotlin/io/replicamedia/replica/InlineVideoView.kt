@@ -53,7 +53,6 @@ internal class InlineVideoView(
     private var videoAspect = 16f / 9f
     private var lastViewportWidthDp = 0
     private var lastViewportHeightDp = 0
-    private var lastViewportDensity = 0f
     private val textureEntry: TextureRegistry.SurfaceTextureEntry =
         textureRegistry.createSurfaceTexture().apply {
             surfaceTexture().setDefaultBufferSize(1920, 1080)
@@ -71,7 +70,6 @@ internal class InlineVideoView(
     private var loadStarted = false
     private var qualitySnapshotBeforeLoad: VideoQualityState? = null
     private var emittedState: Map<String, Any?> = emptyMap()
-    private var viewportQualityJob: Job? = null
     private var retryJob: Job? = null
     private var networkSwitchWatchdogJob: Job? = null
     private var retryAttempts = 0
@@ -129,15 +127,13 @@ internal class InlineVideoView(
                         }
                     }
                     "setQuality" -> {
-                        val quality = call.argument<String>("quality").orEmpty()
-                        val isSpecial = quality == VideoQualityPolicy.AUTO ||
-                            quality == VideoQualityPolicy.AUTO_RESOLUTION
-                        if (!isSpecial && qualityOptions().none { it.quality == quality }) {
+                        val quality = VideoQualityPolicy.normalize(call.argument<String>("quality").orEmpty())
+                        if (quality != VideoQualityPolicy.AUTO && qualityOptions().none { it.quality == quality }) {
                             result.error("unavailable_quality", "이 영상에서 지원하지 않는 화질입니다.", null)
                         } else {
                             qualityMode = quality
                             defaultQualityApplied = true
-                            applyCurrentQualityMode(persist = quality != VideoQualityPolicy.AUTO_RESOLUTION, force = true)
+                            applyCurrentQualityMode(persist = true, force = true)
                             result.success(playerState())
                         }
                     }
@@ -173,8 +169,7 @@ internal class InlineVideoView(
                     "setViewport" -> {
                         val widthDp = call.argument<Number>("widthDp")?.toInt() ?: 0
                         val heightDp = call.argument<Number>("heightDp")?.toInt() ?: 0
-                        val dpr = call.argument<Number>("dpr")?.toFloat() ?: 0f
-                        reportViewportDp(widthDp, heightDp, dpr)
+                        reportViewportDp(widthDp, heightDp)
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -212,9 +207,6 @@ internal class InlineVideoView(
                     if (kotlin.math.abs(ratio - videoAspect) > 0.01f) {
                         videoAspect = ratio
                         players.updatePipState(this@InlineVideoView, playing, videoAspect)
-                        if (qualityMode == VideoQualityPolicy.AUTO_RESOLUTION && loadStarted) {
-                            applyCurrentQualityMode(persist = false)
-                        }
                     }
                 }
                 emitState()
@@ -246,9 +238,7 @@ internal class InlineVideoView(
             framesAtLoad = msePlayer.presentedFrames()
             ensureInitialViewport()
             val initialPlayerQuality = resolveInitialPlayerQuality()
-            if (initialPlayerQuality != null) {
-                config = config.copy(preferVideoQuality = initialPlayerQuality to ++settingSequence)
-            }
+            config = config.copy(preferVideoQuality = initialPlayerQuality to ++settingSequence)
             qualitySnapshotBeforeLoad = msePlayer.videoQuality.value
             loadStarted = true
             msePlayer.load(
@@ -264,24 +254,15 @@ internal class InlineVideoView(
         true -> wifiDefaultQuality
         false -> mobileDefaultQuality
         null -> null
-    }?.takeIf { it.isNotBlank() }
+    }?.takeIf { it.isNotBlank() }?.let(VideoQualityPolicy::normalize)
 
     private fun resolveInitialQualityMode(): String =
         activeNetworkDefaultQuality()
-            ?: requestedDefaultQuality?.takeIf { it.isNotBlank() }
+            ?: requestedDefaultQuality?.takeIf { it.isNotBlank() }?.let(VideoQualityPolicy::normalize)
             ?: VideoQualityPolicy.AUTO
 
-    private fun resolveInitialPlayerQuality(): String? = when (qualityMode) {
-        VideoQualityPolicy.AUTO -> VideoQualityPolicy.AUTO
-        VideoQualityPolicy.AUTO_RESOLUTION -> VideoQualityPolicy.resolveForViewport(
-            widthDp = effectiveViewportWidthDp(),
-            heightDp = effectiveViewportHeightDp(),
-            density = currentDensity(),
-            available = STANDARD_QUALITIES,
-            videoAspect = videoAspect,
-        ) ?: VideoQualityPolicy.AUTO
-        else -> qualityMode
-    }
+    private fun resolveInitialPlayerQuality(): String =
+        VideoQualityPolicy.normalize(qualityMode)
 
     private fun hasActiveInternet(): Boolean {
         val cm = connectivityManager ?: return true
@@ -425,7 +406,7 @@ internal class InlineVideoView(
     }
 
     private fun applyDefaultQualityIfNeeded() {
-        if (defaultQualityApplied && qualityMode != VideoQualityPolicy.AUTO_RESOLUTION) return
+        if (defaultQualityApplied) return
         val available = qualityOptions().map { it.quality }.filter { it != VideoQualityPolicy.AUTO }
         if (available.isEmpty()) return
         defaultQualityApplied = true
@@ -434,17 +415,12 @@ internal class InlineVideoView(
 
     private fun applyCurrentQualityMode(persist: Boolean, force: Boolean = false) {
         val available = qualityOptions().map { it.quality }
-        val resolved = when (qualityMode) {
-            VideoQualityPolicy.AUTO -> VideoQualityPolicy.AUTO
-            VideoQualityPolicy.AUTO_RESOLUTION -> VideoQualityPolicy.resolveForViewport(
-                widthDp = effectiveViewportWidthDp(),
-                heightDp = effectiveViewportHeightDp(),
-                density = currentDensity(),
-                available = if (available.isNotEmpty()) available else STANDARD_QUALITIES,
-                videoAspect = videoAspect,
-            ) ?: VideoQualityPolicy.AUTO
-            else -> VideoQualityPolicy.resolvePreferred(qualityMode, available)
-                ?: if (available.isEmpty()) qualityMode else return
+        val normalized = VideoQualityPolicy.normalize(qualityMode)
+        val resolved = if (normalized == VideoQualityPolicy.AUTO) {
+            VideoQualityPolicy.AUTO
+        } else {
+            VideoQualityPolicy.resolvePreferred(normalized, available)
+                ?: if (available.isEmpty()) normalized else return
         }
         val alreadyConfigured = resolved == config.preferVideoQuality.first
         val actualMatches = resolved != VideoQualityPolicy.AUTO &&
@@ -548,15 +524,11 @@ internal class InlineVideoView(
         )
     }
 
-    private fun currentDensity(): Float =
-        lastViewportDensity.takeIf { it.isFinite() && it > 0f }
-            ?: context.resources.displayMetrics.density.takeIf { it > 0f }
-            ?: 1f
-
     private fun effectiveViewportWidthDp(): Int {
         if (lastViewportWidthDp > 0) return lastViewportWidthDp
         val dm = context.resources.displayMetrics
-        return (dm.widthPixels / currentDensity()).roundToInt().coerceAtLeast(360)
+        val density = dm.density.takeIf { it > 0f } ?: 1f
+        return (dm.widthPixels / density).roundToInt().coerceAtLeast(360)
     }
 
     private fun effectiveViewportHeightDp(): Int {
@@ -568,26 +540,13 @@ internal class InlineVideoView(
         msePlayer.setViewport(effectiveViewportWidthDp(), effectiveViewportHeightDp())
     }
 
-    private fun reportViewportDp(widthDp: Int, heightDp: Int, density: Float = 0f) {
+    private fun reportViewportDp(widthDp: Int, heightDp: Int) {
         if (disposed || !players.owns(this)) return
         if (widthDp <= 0 || heightDp <= 0) return
-        val nextDensity = if (density.isFinite() && density > 0f) density else lastViewportDensity
-        val densityChanged = kotlin.math.abs(nextDensity - lastViewportDensity) > 0.01f
-        if (widthDp == lastViewportWidthDp && heightDp == lastViewportHeightDp && !densityChanged) return
+        if (widthDp == lastViewportWidthDp && heightDp == lastViewportHeightDp) return
         lastViewportWidthDp = widthDp
         lastViewportHeightDp = heightDp
-        lastViewportDensity = nextDensity
         msePlayer.setViewport(widthDp, heightDp)
-        if (qualityMode == VideoQualityPolicy.AUTO_RESOLUTION && loadStarted) {
-            viewportQualityJob?.cancel()
-            viewportQualityJob = scope.launch {
-                delay(350L)
-                if (disposed || !players.owns(this@InlineVideoView)) return@launch
-                if (qualityMode == VideoQualityPolicy.AUTO_RESOLUTION) {
-                    applyCurrentQualityMode(persist = false)
-                }
-            }
-        }
     }
 
     fun updateNetworkQualities(wifiQuality: String?, mobileQuality: String?) {
@@ -613,7 +572,6 @@ internal class InlineVideoView(
             runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
         }
         networkCallback = null
-        viewportQualityJob?.cancel()
         retryJob?.cancel()
         networkSwitchWatchdogJob?.cancel()
         if (playing) {
@@ -633,16 +591,6 @@ internal class InlineVideoView(
         const val HOST_CHANNEL = "io.replicamedia.replica/inline-video-host"
         internal val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
         private val RETRY_DELAYS_MS = longArrayOf(500L, 1200L, 2000L, 3000L, 4000L, 5000L)
-        private val STANDARD_QUALITIES = listOf(
-            "tiny",
-            "small",
-            "medium",
-            "large",
-            "hd720",
-            "hd1080",
-            "hd1440",
-            "hd2160",
-        )
     }
 }
 

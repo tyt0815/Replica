@@ -38,14 +38,14 @@ if (!(Get-Command cmake -ErrorAction SilentlyContinue)) {
 $env:CMAKE_GENERATOR = 'Ninja'
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$ymusicTag = 'release-v4.0.27'
+$ymusicTag = 'release-v4.0.29'
 $ymusicNativeLibs = @(
     'libavcodec.so', 'libavdevice.so', 'libavfilter.so', 'libavformat.so', 'libavutil.so',
     'libffmpeg.so', 'libmseffmpegjni.so', 'libswresample.so', 'libswscale.so'
 )
 $ymusicApks = @(
-    @('arm64-v8a', 'YMusic-4.0.27-android-arm64.apk', 'fd6889c8882c916a2def2660893f398f96bdbf08c20065ae8954a8bcc599f4a9'),
-    @('x86_64', 'YMusic-4.0.27-android-x86_64.apk', 'c2dada001bb7aa133f2d5e9d31dbbc49c01bae3d40614e11d51d55a2b0c9b9ab')
+    @('arm64-v8a', 'YMusic-4.0.29-android-arm64.apk', '596342435fd1f515c75bf4cd4655423902eb15c6f5d4b30dcbec806c62516a58'),
+    @('x86_64', 'YMusic-4.0.29-android-x86_64.apk', '95531c414d8aaac78c79388b71f099edda4592eff6129fd79654dea27c7e88ef')
 )
 $nativeCacheDir = Join-Path $root '.tools/ymusic-native-cache'
 foreach ($t in $ymusicApks) {

@@ -33,7 +33,6 @@ class _InlineVideoSurfaceState extends State<InlineVideoSurface> {
   int? _viewId;
   int _lastWidthDp = 0;
   int _lastHeightDp = 0;
-  double _lastDpr = 0;
 
   @override
   void initState() {
@@ -56,7 +55,6 @@ class _InlineVideoSurfaceState extends State<InlineVideoSurface> {
     _viewId = viewId;
     _lastWidthDp = 0;
     _lastHeightDp = 0;
-    _lastDpr = 0;
     session.bindPlayer(viewId);
     unawaited(_createNativePlayer(viewId, session));
   }
@@ -94,7 +92,6 @@ class _InlineVideoSurfaceState extends State<InlineVideoSurface> {
         await session.command('setViewport', {
           'widthDp': _lastWidthDp,
           'heightDp': _lastHeightDp,
-          if (_lastDpr > 0) 'dpr': _lastDpr,
         });
       }
     } on MissingPluginException {
@@ -121,24 +118,14 @@ class _InlineVideoSurfaceState extends State<InlineVideoSurface> {
     }
   }
 
-  void _reportViewport(double width, double height, double dpr) {
+  void _reportViewport(double width, double height) {
     final w = width.round();
     final h = height.round();
-    final roundedDpr = (dpr * 100).round() / 100.0;
-    if (w <= 0 ||
-        h <= 0 ||
-        (w == _lastWidthDp && h == _lastHeightDp && roundedDpr == _lastDpr)) {
-      return;
-    }
+    if (w <= 0 || h <= 0 || (w == _lastWidthDp && h == _lastHeightDp)) return;
     _lastWidthDp = w;
     _lastHeightDp = h;
-    _lastDpr = roundedDpr;
     unawaited(
-      widget.session.command('setViewport', {
-        'widthDp': w,
-        'heightDp': h,
-        if (roundedDpr > 0) 'dpr': roundedDpr,
-      }),
+      widget.session.command('setViewport', {'widthDp': w, 'heightDp': h}),
     );
   }
 
@@ -151,11 +138,10 @@ class _InlineVideoSurfaceState extends State<InlineVideoSurface> {
   @override
   Widget build(BuildContext context) {
     if (!Platform.isAndroid) return const ColoredBox(color: Colors.black);
-    final dpr = MediaQuery.devicePixelRatioOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth.isFinite && constraints.maxHeight.isFinite) {
-          _reportViewport(constraints.maxWidth, constraints.maxHeight, dpr);
+          _reportViewport(constraints.maxWidth, constraints.maxHeight);
         }
         return InlineVideoMirror(
           session: widget.session,

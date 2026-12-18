@@ -7,7 +7,7 @@ plugins {
 
 android {
     namespace = "io.replicamedia.replica"
-    compileSdk = 36
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     ndkVersion = "28.2.13676358"
 
     buildFeatures {
