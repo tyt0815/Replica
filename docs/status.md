@@ -7,6 +7,8 @@
 - [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): `volumeControlStream = AudioManager.STREAM_MUSIC`을 지정하고 삼성 미세 볼륨(`semGetFineVolume`/`semSetFineVolume`)의 `maxFine` 계산에서 `maxVol >= 100`일 때 중복 10배 계산을 방지했다. 물리 볼륨 버튼의 5단위→10단위 변화는 앱이 볼륨을 가로채지 않으며 OS/블루투스 절대 볼륨 또는 Sound Assistant 매핑 영향 가능성이 크다.
 - 화질 전환 옵션 A(`setPlaybackQualityRange("auto", q)` / `mse.ts` `remove` 완화)는 외부 원본 서브모듈(`vendor/YMusicV4`, `ymusic-io/YMusicV4.git`) 수정이 필요해 포크 없이는 커밋·푸시할 수 없어 이번 배포에서 제외했다.
 - [audio_interruption_test.dart](apps/replica/test/audio_interruption_test.dart)에 미로드 `play` 예외 및 `reset` 이벤트 회귀 테스트를 추가했고 앱 버전을 `0.27.25+100`으로 올렸다.
+- `./scripts/check-android.ps1`(포맷 0건 변경, 분석 경고 없음, Flutter 테스트 136건 통과, Release APK 빌드) 통과를 확인했다.
+- `v0.27.25` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.25`, 커밋 `a30b019`)를 게시했고 `Replica-0.27.25-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`f7af342e64045342c17584f877d7cd3a1b0aa4ead274f807164d18ec97076f8b`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 음악 재개, 음악 탭 스크롤 관성 체감, 삼성 Sound Assistant 5단위 볼륨 동작 및 기존 앱 위 업데이트 설치는 미검증이다.
 
 ## 0.27.24 화면 회전 수정·화질 적용 보강·화질 전환 유예 롤백
