@@ -19,6 +19,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Rational
 import android.view.OrientationEventListener
@@ -77,6 +78,8 @@ class MainActivity : AudioServiceActivity() {
     private var previousVideoCutoutMode: Int? = null
     private var videoFullscreenLandscape = false
     private var appLockedOrientation = false
+    private var pendingFullscreenExitUntilMs = 0L
+    private var pendingFullscreenExitConfigOrientation: Int? = null
     private var landscapeOrientationListener: OrientationEventListener? = null
     private var volumeChannel: MethodChannel? = null
     private var volumeObserver: ContentObserver? = null
@@ -542,12 +545,24 @@ class MainActivity : AudioServiceActivity() {
             Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
         }.getOrDefault(false)
 
-    private fun syncOrientationForSystemSetting() {
-        if (!videoFullscreenLandscape && isSystemAutoRotateEnabled() && appLockedOrientation) {
-            appLockedOrientation = false
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    private fun syncOrientationForSystemSetting(config: Configuration = resources.configuration) {
+        if (!videoFullscreenLandscape && !inPipMode) {
+            val largeScreen = FullscreenLandscapeOrientation.isLargeScreen(config.smallestScreenWidthDp)
+            if (!largeScreen) {
+                appLockedOrientation = false
+                if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            } else {
+                if (isSystemAutoRotateEnabled() && appLockedOrientation) {
+                    appLockedOrientation = false
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                } else if (!appLockedOrientation && requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                }
+            }
         }
-        syncLandscapeOrientationListener()
+        syncLandscapeOrientationListener(config)
     }
 
     private fun ensureLandscapeOrientationListener(): OrientationEventListener {
@@ -573,12 +588,14 @@ class MainActivity : AudioServiceActivity() {
                     }
                     return
                 }
+                if (!FullscreenLandscapeOrientation.isLargeScreen(config.smallestScreenWidthDp)) return
                 if (isSystemAutoRotateEnabled()) return
+                if (SystemClock.elapsedRealtime() < pendingFullscreenExitUntilMs) return
                 val target = FullscreenLandscapeOrientation.resolveSameAxis180Flip(
                     sensorDegrees = orientation,
                     displayRotation = displayRotation,
                     configOrientation = config.orientation,
-                    allowPortraitFlip = config.smallestScreenWidthDp >= 600,
+                    allowPortraitFlip = true,
                 ) ?: return
                 if (requestedOrientation != target) {
                     appLockedOrientation = true
@@ -588,9 +605,10 @@ class MainActivity : AudioServiceActivity() {
         }.also { landscapeOrientationListener = it }
     }
 
-    private fun syncLandscapeOrientationListener() {
+    private fun syncLandscapeOrientationListener(config: Configuration = resources.configuration) {
         val listener = landscapeOrientationListener
-        val shouldListen = !inPipMode && (videoFullscreenLandscape || !isSystemAutoRotateEnabled())
+        val largeScreen = FullscreenLandscapeOrientation.isLargeScreen(config.smallestScreenWidthDp)
+        val shouldListen = !inPipMode && (videoFullscreenLandscape || (largeScreen && !isSystemAutoRotateEnabled()))
         if (shouldListen) {
             val active = listener ?: ensureLandscapeOrientationListener()
             if (active.canDetectOrientation()) {
@@ -602,49 +620,68 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private fun enterLandscapeFullscreen() {
+        val config = resources.configuration
         if (previousVideoOrientation == null) {
             previousVideoOrientation = if (appLockedOrientation) {
-                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                FullscreenLandscapeOrientation.defaultBrowseOrientation(config.smallestScreenWidthDp)
             } else {
                 requestedOrientation
             }
         }
+        pendingFullscreenExitConfigOrientation = config.orientation
+        pendingFullscreenExitUntilMs = 0L
         appLockedOrientation = false
         videoFullscreenLandscape = true
         val listener = ensureLandscapeOrientationListener()
         requestedOrientation = if (listener.canDetectOrientation()) {
             FullscreenLandscapeOrientation.initialOrientation(
                 displayRotation = currentDisplayRotation(),
-                configOrientation = resources.configuration.orientation,
+                configOrientation = config.orientation,
             )
         } else {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
-        syncLandscapeOrientationListener()
+        syncLandscapeOrientationListener(config)
     }
 
     private fun exitLandscapeFullscreen() {
+        val config = resources.configuration
         videoFullscreenLandscape = false
         appLockedOrientation = false
-        val restore = if (isSystemAutoRotateEnabled()) {
+        val defaultBrowse = FullscreenLandscapeOrientation.defaultBrowseOrientation(config.smallestScreenWidthDp)
+        val restore = if (!FullscreenLandscapeOrientation.isLargeScreen(config.smallestScreenWidthDp)) {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else if (isSystemAutoRotateEnabled() || previousVideoOrientation == ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         } else {
-            previousVideoOrientation
+            previousVideoOrientation ?: defaultBrowse
         }
-        restore?.let { requestedOrientation = it }
+        requestedOrientation = restore
         previousVideoOrientation = null
-        syncLandscapeOrientationListener()
+        pendingFullscreenExitUntilMs = if (
+            FullscreenLandscapeOrientation.isLargeScreen(config.smallestScreenWidthDp) &&
+            pendingFullscreenExitConfigOrientation != null &&
+            config.orientation != pendingFullscreenExitConfigOrientation
+        ) {
+            SystemClock.elapsedRealtime() + FULLSCREEN_EXIT_GUARD_MS
+        } else {
+            0L
+        }
+        if (pendingFullscreenExitUntilMs == 0L) {
+            pendingFullscreenExitConfigOrientation = null
+        }
+        syncLandscapeOrientationListener(config)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (!videoFullscreenLandscape &&
-            newConfig.smallestScreenWidthDp < 600 &&
-            requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+        if (pendingFullscreenExitConfigOrientation != null &&
+            newConfig.orientation == pendingFullscreenExitConfigOrientation
         ) {
-            appLockedOrientation = false
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            pendingFullscreenExitUntilMs = 0L
+            pendingFullscreenExitConfigOrientation = null
         }
+        syncOrientationForSystemSetting(newConfig)
     }
 
     override fun onResume() {
@@ -679,7 +716,7 @@ class MainActivity : AudioServiceActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPipMode = isInPictureInPictureMode
-        syncLandscapeOrientationListener()
+        syncOrientationForSystemSetting(newConfig)
         videoChannel?.invokeMethod("pipChanged", isInPictureInPictureMode)
     }
 
@@ -751,5 +788,6 @@ class MainActivity : AudioServiceActivity() {
         private const val REQ_POST_NOTIFICATIONS = 4092
         private const val REQ_PIP_TOGGLE = 4093
         private const val ACTION_PIP_TOGGLE = "io.replicamedia.replica.PIP_TOGGLE_PLAY"
+        private const val FULLSCREEN_EXIT_GUARD_MS = 800L
     }
 }

@@ -1,5 +1,13 @@
 # 개발 상태
 
+## 0.27.24 화면 회전 수정·화질 적용 보강·화질 전환 유예 롤백
+
+- [FullscreenLandscapeOrientation.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/FullscreenLandscapeOrientation.kt), [MainActivity.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/MainActivity.kt): 전체화면 종료 직후 비동기 회전 중 센서 이벤트로 가로모드에 다시 고정되던 레이스 컨디션을 수정했다. `resolveSameAxis180Flip`이 현재 안정된 방향과 같은 값은 반환하지 않도록 하고, 전체화면 종료 가드(`800ms`)를 추가했다. 바형/폴드 커버(`sw < 600dp`)는 전체화면 영상 외 세로모드로 고정하고, 폴드8 내부(`sw >= 600dp`)는 가로·세로 탐색을 모두 허용한다.
+- [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt), [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 시청 중 Wi-Fi/모바일 기본 화질 설정 변경을 현재 영상에 즉시 반영한다. 영상 로드 직후와 수동 화질 선택 시 실제 화질(`actualQuality`)이 목표 화질과 다르면 `MsePlayer.setConfig`에 화질 요청을 재전송한다. 고정 화질 선택 시에도 실제 화질이 다르면 `720p (현재 1080p)` 형식으로 함께 표시한다.
+- [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt): `0.27.21`에서 추가한 화질 전환 유예 로직(`QUALITY_SWITCH_GRACE_MS`, 버퍼링 스피너 숨김 및 자동 `play()` 재시도)을 제거해 이전 상태로 되돌렸다. 실제 무중단 전환(기존 버퍼 유지 + 뒷구간 프리스트리밍)은 `vendor/YMusicV4` 네이티브 엔진(`mse_ffmpeg.c`) 수정이 필요해 보류했다.
+- `./scripts/check-android.ps1`(포맷 0건 변경, 분석 경고 없음, Flutter 테스트 134건 통과, Release APK 빌드)과 Android Kotlin 단위 테스트(`FullscreenLandscapeOrientationTest`, `VideoQualityPolicyTest`) 통과를 확인했고 앱 버전을 `0.27.24+99`로 올렸다.
+- 연결된 Android 기기가 없어 실기기 화면 회전, `base.js`의 화질 전환 로그(`actualQuality`), 기존 앱 위 업데이트 설치는 미검증이다.
+
 ## 0.27.23 전체 영상 영역 탐색 미리보기
 
 - [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 재생바 드래그 중 작은 미리보기 창 대신 영상 영역 전체에 스토리보드 프레임(`FilterQuality.medium`)과 반투명 검은색 오버레이(`#61000000`)를 표시하도록 변경했다.

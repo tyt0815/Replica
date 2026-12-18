@@ -1311,11 +1311,16 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
     builder: (context, _) {
       final session = widget.session;
       final actual = _qualityLabel(session.actualQuality);
-      final quality = session.quality == 'auto' && actual != '자동'
+      final selectedLabel = _qualityLabel(session.quality);
+      final hasActual =
+          session.actualQuality.isNotEmpty && session.actualQuality != 'auto';
+      final quality = session.quality == 'auto' && hasActual
           ? '자동 ($actual)'
-          : session.quality == 'auto_resolution' && actual != '자동'
+          : session.quality == 'auto_resolution' && hasActual
           ? '자동 (화질 · $actual)'
-          : _qualityLabel(session.quality);
+          : hasActual && session.actualQuality != session.quality
+          ? '$selectedLabel (현재 $actual)'
+          : selectedLabel;
       return PopScope(
         canPop: _page == 'settings',
         onPopInvokedWithResult: (didPop, _) {

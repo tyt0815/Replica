@@ -187,4 +187,55 @@ class FullscreenLandscapeOrientationTest {
             ),
         )
     }
+
+    @Test
+    fun sameAxis180FlipIgnoresCurrentSettledOrientation() {
+        assertNull(
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 0,
+                displayRotation = Surface.ROTATION_0,
+                configOrientation = Configuration.ORIENTATION_PORTRAIT,
+                allowPortraitFlip = true,
+            ),
+        )
+        assertNull(
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 180,
+                displayRotation = Surface.ROTATION_180,
+                configOrientation = Configuration.ORIENTATION_PORTRAIT,
+                allowPortraitFlip = true,
+            ),
+        )
+        assertNull(
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 270,
+                displayRotation = Surface.ROTATION_90,
+                configOrientation = Configuration.ORIENTATION_LANDSCAPE,
+                allowPortraitFlip = true,
+            ),
+        )
+        assertNull(
+            FullscreenLandscapeOrientation.resolveSameAxis180Flip(
+                sensorDegrees = 90,
+                displayRotation = Surface.ROTATION_270,
+                configOrientation = Configuration.ORIENTATION_LANDSCAPE,
+                allowPortraitFlip = true,
+            ),
+        )
+    }
+
+    @Test
+    fun defaultBrowseOrientationRestrictsCompactScreensToPortrait() {
+        assertFalse(FullscreenLandscapeOrientation.isLargeScreen(360))
+        assertFalse(FullscreenLandscapeOrientation.isLargeScreen(599))
+        assertTrue(FullscreenLandscapeOrientation.isLargeScreen(600))
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            FullscreenLandscapeOrientation.defaultBrowseOrientation(411),
+        )
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+            FullscreenLandscapeOrientation.defaultBrowseOrientation(600),
+        )
+    }
 }

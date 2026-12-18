@@ -6,7 +6,38 @@ import android.view.OrientationEventListener
 import android.view.Surface
 
 internal object FullscreenLandscapeOrientation {
+    const val LARGE_SCREEN_MIN_SW_DP = 600
     private const val HALF_BAND_DEGREES = 35
+
+    fun isLargeScreen(smallestScreenWidthDp: Int): Boolean =
+        smallestScreenWidthDp >= LARGE_SCREEN_MIN_SW_DP
+
+    fun defaultBrowseOrientation(smallestScreenWidthDp: Int): Int =
+        if (isLargeScreen(smallestScreenWidthDp)) {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+
+    fun currentOrientationForRotation(displayRotation: Int, configOrientation: Int): Int? {
+        val naturalLandscape = isNaturalLandscape(displayRotation, configOrientation)
+        return when (configOrientation) {
+            Configuration.ORIENTATION_LANDSCAPE -> initialOrientation(displayRotation, configOrientation)
+            Configuration.ORIENTATION_PORTRAIT -> {
+                val isReversePortrait = if (naturalLandscape) {
+                    displayRotation == Surface.ROTATION_270
+                } else {
+                    displayRotation == Surface.ROTATION_180
+                }
+                if (isReversePortrait) {
+                    ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                }
+            }
+            else -> null
+        }
+    }
 
     fun isNaturalLandscape(displayRotation: Int, configOrientation: Int): Boolean =
         when (displayRotation) {
@@ -86,7 +117,7 @@ internal object FullscreenLandscapeOrientation {
         allowPortraitFlip: Boolean,
     ): Int? {
         val naturalLandscape = isNaturalLandscape(displayRotation, configOrientation)
-        return when (configOrientation) {
+        val target = when (configOrientation) {
             Configuration.ORIENTATION_LANDSCAPE ->
                 resolveFromSensor(sensorDegrees, naturalLandscape)
             Configuration.ORIENTATION_PORTRAIT ->
@@ -96,6 +127,8 @@ internal object FullscreenLandscapeOrientation {
                     null
                 }
             else -> null
-        }
+        } ?: return null
+        val current = currentOrientationForRotation(displayRotation, configOrientation)
+        return if (target == current) null else target
     }
 }

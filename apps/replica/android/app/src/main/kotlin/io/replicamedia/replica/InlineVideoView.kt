@@ -71,8 +71,6 @@ internal class InlineVideoView(
     private var loadStarted = false
     private var qualitySnapshotBeforeLoad: VideoQualityState? = null
     private var emittedState: Map<String, Any?> = emptyMap()
-    private var qualitySwitchGraceUntilMs = 0L
-    private var resumeAfterQualitySwitch = false
     private var viewportQualityJob: Job? = null
     private var retryJob: Job? = null
     private var networkSwitchWatchdogJob: Job? = null
@@ -107,7 +105,6 @@ internal class InlineVideoView(
                     }
                     "pause" -> {
                         userPaused = true
-                        resumeAfterQualitySwitch = false
                         msePlayer.pause()
                         result.success(null)
                     }
@@ -140,13 +137,15 @@ internal class InlineVideoView(
                         } else {
                             qualityMode = quality
                             defaultQualityApplied = true
-                            applyCurrentQualityMode(smooth = true, persist = quality != VideoQualityPolicy.AUTO_RESOLUTION)
+                            applyCurrentQualityMode(persist = quality != VideoQualityPolicy.AUTO_RESOLUTION, force = true)
                             result.success(playerState())
                         }
                     }
                     "setNetworkQualities" -> {
-                        wifiDefaultQuality = call.argument<String>("wifi_quality")
-                        mobileDefaultQuality = call.argument<String>("mobile_quality")
+                        updateNetworkQualities(
+                            wifiQuality = call.argument<String>("wifi_quality"),
+                            mobileQuality = call.argument<String>("mobile_quality"),
+                        )
                         result.success(null)
                     }
                     "setCaption" -> {
@@ -196,14 +195,6 @@ internal class InlineVideoView(
                 val prepared = status.state as? PlaybackState.Prepared
                 val ended = prepared?.ended == true
                 val next = status.state.isPlaying() && !ended
-                val nowMs = SystemClock.elapsedRealtime()
-                if (resumeAfterQualitySwitch) {
-                    if (nowMs >= qualitySwitchGraceUntilMs) {
-                        resumeAfterQualitySwitch = false
-                    } else if (!next && !userPaused && prepared != null && !ended) {
-                        msePlayer.play()
-                    }
-                }
                 if (next != playing) {
                     playing = next
                     onKeepScreenOnChanged(playing)
@@ -222,7 +213,7 @@ internal class InlineVideoView(
                         videoAspect = ratio
                         players.updatePipState(this@InlineVideoView, playing, videoAspect)
                         if (qualityMode == VideoQualityPolicy.AUTO_RESOLUTION && loadStarted) {
-                            applyCurrentQualityMode(smooth = true, persist = false)
+                            applyCurrentQualityMode(persist = false)
                         }
                     }
                 }
@@ -269,17 +260,16 @@ internal class InlineVideoView(
         }
     }
 
-    private fun resolveInitialQualityMode(): String {
-        val onWifi = readWifiState()
-        val byNetwork = when (onWifi) {
-            true -> wifiDefaultQuality
-            false -> mobileDefaultQuality
-            null -> null
-        }
-        return byNetwork?.takeIf { it.isNotBlank() }
+    private fun activeNetworkDefaultQuality(onWifi: Boolean? = readWifiState()): String? = when (onWifi) {
+        true -> wifiDefaultQuality
+        false -> mobileDefaultQuality
+        null -> null
+    }?.takeIf { it.isNotBlank() }
+
+    private fun resolveInitialQualityMode(): String =
+        activeNetworkDefaultQuality()
             ?: requestedDefaultQuality?.takeIf { it.isNotBlank() }
             ?: VideoQualityPolicy.AUTO
-    }
 
     private fun resolveInitialPlayerQuality(): String? = when (qualityMode) {
         VideoQualityPolicy.AUTO -> VideoQualityPolicy.AUTO
@@ -338,11 +328,11 @@ internal class InlineVideoView(
         }
 
         if (switchedNetwork) {
-            val nextDefault = if (nowWifi == true) wifiDefaultQuality else mobileDefaultQuality
-            if (!nextDefault.isNullOrBlank() && nextDefault != qualityMode) {
+            val nextDefault = activeNetworkDefaultQuality(nowWifi)
+            if (nextDefault != null && nextDefault != qualityMode) {
                 qualityMode = nextDefault
                 defaultQualityApplied = false
-                applyCurrentQualityMode(smooth = true, persist = false)
+                applyCurrentQualityMode(persist = false, force = true)
             }
             if (msePlayer.status.value.state is PlaybackState.Error) {
                 retryAttempts = 0
@@ -411,6 +401,7 @@ internal class InlineVideoView(
         retryJob?.cancel()
         networkSwitchWatchdogJob?.cancel()
         val resumeAt = lastKnownPositionMs.coerceAtLeast(0L)
+        defaultQualityApplied = false
         framesAtLoad = msePlayer.presentedFrames()
         msePlayer.load(
             source = PlayableItem.YtMedia(videoId = videoId),
@@ -438,10 +429,10 @@ internal class InlineVideoView(
         val available = qualityOptions().map { it.quality }.filter { it != VideoQualityPolicy.AUTO }
         if (available.isEmpty()) return
         defaultQualityApplied = true
-        applyCurrentQualityMode(smooth = firstFrameReported, persist = false)
+        applyCurrentQualityMode(persist = false, force = true)
     }
 
-    private fun applyCurrentQualityMode(smooth: Boolean, persist: Boolean) {
+    private fun applyCurrentQualityMode(persist: Boolean, force: Boolean = false) {
         val available = qualityOptions().map { it.quality }
         val resolved = when (qualityMode) {
             VideoQualityPolicy.AUTO -> VideoQualityPolicy.AUTO
@@ -455,16 +446,16 @@ internal class InlineVideoView(
             else -> VideoQualityPolicy.resolvePreferred(qualityMode, available)
                 ?: if (available.isEmpty()) qualityMode else return
         }
-        if (resolved == config.preferVideoQuality.first) {
+        val alreadyConfigured = resolved == config.preferVideoQuality.first
+        val actualMatches = resolved != VideoQualityPolicy.AUTO &&
+            msePlayer.videoQuality.value.actualQuality == resolved
+        if (alreadyConfigured && (!force || actualMatches || resolved == VideoQualityPolicy.AUTO)) {
             emitState()
             return
         }
-        if (smooth && firstFrameReported) {
-            val wasPlaying = playing || msePlayer.status.value.state.isPlaying()
-            if (wasPlaying && !userPaused) {
-                resumeAfterQualitySwitch = true
-                qualitySwitchGraceUntilMs = SystemClock.elapsedRealtime() + QUALITY_SWITCH_GRACE_MS
-            }
+        if (alreadyConfigured && resolved != VideoQualityPolicy.AUTO) {
+            // MsePlayer.setConfig compares only preferVideoQuality.first; toggling through auto forces a resend.
+            msePlayer.setConfig(config.copy(preferVideoQuality = VideoQualityPolicy.AUTO to ++settingSequence))
         }
         applyConfig(
             config.copy(preferVideoQuality = resolved to ++settingSequence),
@@ -525,12 +516,8 @@ internal class InlineVideoView(
         val quality = msePlayer.videoQuality.value
         val captions = msePlayer.captions.value
         val prepared = status.state as? PlaybackState.Prepared
-        val inQualityGrace = firstFrameReported &&
-            SystemClock.elapsedRealtime() < qualitySwitchGraceUntilMs &&
-            retryStatusMessage == null
         val isBuffering = when {
             retryStatusMessage != null -> true
-            inQualityGrace -> false
             else -> prepared?.buffering ?: (status.state !is PlaybackState.Error && !firstFrameReported)
         }
         return mapOf(
@@ -597,15 +584,26 @@ internal class InlineVideoView(
                 delay(350L)
                 if (disposed || !players.owns(this@InlineVideoView)) return@launch
                 if (qualityMode == VideoQualityPolicy.AUTO_RESOLUTION) {
-                    applyCurrentQualityMode(smooth = true, persist = false)
+                    applyCurrentQualityMode(persist = false)
                 }
             }
         }
     }
 
     fun updateNetworkQualities(wifiQuality: String?, mobileQuality: String?) {
+        val previousActive = activeNetworkDefaultQuality()
         wifiDefaultQuality = wifiQuality
         mobileDefaultQuality = mobileQuality
+        val nextActive = activeNetworkDefaultQuality()
+        if (nextActive != null && nextActive != previousActive) {
+            qualityMode = nextActive
+            defaultQualityApplied = false
+            if (loadStarted) {
+                applyCurrentQualityMode(persist = false, force = true)
+            } else {
+                emitState()
+            }
+        }
     }
 
     fun dispose() {
@@ -634,7 +632,6 @@ internal class InlineVideoView(
         const val TYPE = "io.replicamedia.replica/inline-video"
         const val HOST_CHANNEL = "io.replicamedia.replica/inline-video-host"
         internal val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
-        private const val QUALITY_SWITCH_GRACE_MS = 2500L
         private val RETRY_DELAYS_MS = longArrayOf(500L, 1200L, 2000L, 3000L, 4000L, 5000L)
         private val STANDARD_QUALITIES = listOf(
             "tiny",
