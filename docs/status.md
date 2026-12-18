@@ -6,6 +6,7 @@
 - `vendor/YMusicV4` 서브모듈 포인터를 `62984b6de`(`release-v4.0.27-4-g62984b6de`)에서 최신 정식 릴리스 `ea69b06b4`(`release-v4.0.29`)로 올렸다(서브모듈 내부 수정 없음). 이에 맞춰 [check-android.ps1](scripts/check-android.ps1)의 프리빌드 네이티브 라이브러리(`.so`) 버전을 `4.0.29`로, [gradle-wrapper.properties](apps/replica/android/gradle/wrapper/gradle-wrapper.properties)를 Gradle `9.8.2`로, [settings.gradle.kts](apps/replica/android/settings.gradle.kts)를 AGP `9.5.3`·Kotlin `2.4.21`로, [build.gradle.kts](apps/replica/android/app/build.gradle.kts)의 `compileSdk`를 `37.1`(`targetSdk = 36` 유지)로 맞췄다.
 - [VideoQualityPolicyTest.kt](apps/replica/android/app/src/test/kotlin/io/replicamedia/replica/VideoQualityPolicyTest.kt)를 레거시 `auto_resolution` 폴백 테스트로 갱신했고 앱 버전을 `0.27.26+101`로 올렸다.
 - `./scripts/check-android.ps1`(포맷 0건 변경, 분석 경고 없음, Flutter 테스트 136건 통과, Release APK 빌드)과 Android Kotlin 단위 테스트(`VideoQualityPolicyTest`, `FullscreenLandscapeOrientationTest`) 통과를 확인했다.
+- `v0.27.26` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.26`, 커밋 `8ea2234`)를 게시했고 `Replica-0.27.26-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`388fd1fadc3aef5c6416e83d9406d51135aa68c0b6ad9c57bc0bdb77690cad53`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 검색·영상/음악 재생, `자동` 폴백 동작, 엔진 JS OTA 교체 및 기존 앱 위 업데이트 설치는 미검증이다.
 
 ## 0.27.25 음악 재시작 재개 수정·음악 탭 지연 스크롤·볼륨 스트림 보강
