@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.27.27 탐색 미리보기 오버레이 투명도 90%·채널 초기 로딩 튐 제거
+
+- [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 재생바 탐색 미리보기 위 검은색 오버레이를 `Color(0x61000000)`에서 `Color(0x1A000000)`(투명도 90%, 검은색 불투명도 10%)으로 변경했다.
+- [channel_page.dart](apps/replica/lib/ui/channel_page.dart), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 채널 주소 조회 중(`_PendingChannelEntry`)과 `ChannelPage` 최초 로딩 중에는 플로팅 뒤로가기 버튼과 중앙 로딩 인디케이터만 표시하고, 채널 정보가 도착한 뒤 완성된 헤더·배너·탭을 제위치에 한 번에 렌더링하도록 수정했다.
+- 앱 버전을 `0.27.27+102`로 올렸다.
+- 연결된 Android 기기가 없어 실기기 탐색 미리보기 밝기, 채널 최초 로딩 전환과 기존 앱 위 업데이트 설치는 미검증이다.
+
 ## 0.27.26 자동(화질) 제거 및 YMusicV4 `release-v4.0.29` 업데이트
 
 - [VideoQualityPolicy.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/VideoQualityPolicy.kt), [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart), [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart), [video_watch_layout.dart](apps/replica/lib/ui/video_watch_layout.dart): 화면 크기·회전·PiP 전환 시 수동 화질 전환을 유발하던 `자동 (화질)`(`auto_resolution`) 옵션과 `dpr`·`viewportQualityJob` 로직을 제거했다. 기존 저장값 `auto_resolution`은 로드·적용 시 `auto`로 자동 폴백한다. 네트워크 전환 자동 복구와 Wi-Fi↔모바일 기본 화질 자동 전환은 유지했다.

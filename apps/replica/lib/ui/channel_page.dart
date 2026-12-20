@@ -224,6 +224,7 @@ class _ChannelPageState extends State<ChannelPage> {
   String? _continuation;
   final Set<String> _seenCursors = {};
   bool _loading = true;
+  bool _headerLoaded = false;
   bool _refreshing = false;
   bool _loadingMore = false;
   String? _error;
@@ -260,6 +261,7 @@ class _ChannelPageState extends State<ChannelPage> {
       _postsParams = null;
       _posts = const [];
       _expandedPostIds.clear();
+      _headerLoaded = false;
       _setTabs(const []);
       _activeTabUrl = widget.url;
       unawaited(_loadPage(url: widget.url, resetHeader: true));
@@ -526,6 +528,7 @@ class _ChannelPageState extends State<ChannelPage> {
           ? nextCursor
           : null;
       _emptyMessage = data['empty_message'] as String? ?? _emptyMessage;
+      _headerLoaded = true;
       _loading = false;
       _refreshing = false;
       _loadingMore = false;
@@ -594,33 +597,38 @@ class _ChannelPageState extends State<ChannelPage> {
           buttonKey: const Key('channel-page-back'),
           tooltip: '뒤로',
           onBack: widget.onBack,
-          child: Padding(
-            padding: const EdgeInsets.only(top: 56),
-            child: NestedScrollView(
-              headerSliverBuilder: (context, innerBoxIsScrolled) => [
-                SliverToBoxAdapter(child: _buildHeader(theme, isDark)),
-                if (_tabs.isNotEmpty)
-                  SliverPersistentHeader(
-                    pinned: true,
-                    delegate: _ChannelTabsHeader(
-                      color: theme.scaffoldBackgroundColor,
-                      child: _buildTabs(theme),
-                    ),
+          child: !_headerLoaded && _loading && _error == null
+              ? const Center(
+                  key: Key('channel-page-initial-loading'),
+                  child: CircularProgressIndicator(color: replicaAccentColor),
+                )
+              : Padding(
+                  padding: const EdgeInsets.only(top: 56),
+                  child: NestedScrollView(
+                    headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                      SliverToBoxAdapter(child: _buildHeader(theme, isDark)),
+                      if (_tabs.isNotEmpty)
+                        SliverPersistentHeader(
+                          pinned: true,
+                          delegate: _ChannelTabsHeader(
+                            color: theme.scaffoldBackgroundColor,
+                            child: _buildTabs(theme),
+                          ),
+                        ),
+                    ],
+                    body: _pages == null || _pageTabs.isEmpty
+                        ? _buildTabScroll(context, _activeTabUrl ?? widget.url)
+                        : PageView.builder(
+                            key: const Key('channel-tab-pages'),
+                            controller: _pages,
+                            itemCount: _pageTabs.length,
+                            onPageChanged: (index) =>
+                                _selectTab(_pageTabs[index].url!),
+                            itemBuilder: (context, index) =>
+                                _buildTabScroll(context, _pageTabs[index].url!),
+                          ),
                   ),
-              ],
-              body: _pages == null || _pageTabs.isEmpty
-                  ? _buildTabScroll(context, _activeTabUrl ?? widget.url)
-                  : PageView.builder(
-                      key: const Key('channel-tab-pages'),
-                      controller: _pages,
-                      itemCount: _pageTabs.length,
-                      onPageChanged: (index) =>
-                          _selectTab(_pageTabs[index].url!),
-                      itemBuilder: (context, index) =>
-                          _buildTabScroll(context, _pageTabs[index].url!),
-                    ),
-            ),
-          ),
+                ),
         ),
       ),
     );

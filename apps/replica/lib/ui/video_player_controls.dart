@@ -506,7 +506,7 @@ class _VideoPlayerViewportState extends State<VideoPlayerViewport>
                                 child: _StoryboardSpriteImage(frame: frame),
                               ),
                             ),
-                          const ColoredBox(color: Color(0x61000000)),
+                          const ColoredBox(color: Color(0x1A000000)),
                         ],
                       ),
                     );

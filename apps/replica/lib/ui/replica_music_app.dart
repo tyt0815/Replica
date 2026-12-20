@@ -2796,29 +2796,20 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
         switch (entry) {
           _PendingChannelEntry() => MaterialPage<void>(
             key: ObjectKey(entry),
-            child: Scaffold(
-              appBar: AppBar(
-                leading: BackButton(onPressed: () => _popChannel(tabIndex)),
-                title: Row(
-                  children: [
-                    if (entry.avatar case final avatar? when avatar.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ClipOval(
-                          child: VideoNetworkImage(
-                            avatar,
-                            width: 32,
-                            height: 32,
-                          ),
-                        ),
-                      ),
-                    Expanded(
-                      child: Text(entry.title, overflow: TextOverflow.ellipsis),
-                    ),
-                  ],
+            child: Material(
+              key: const Key('channel-page-loading'),
+              color: Theme.of(context).scaffoldBackgroundColor,
+              child: SafeArea(
+                bottom: false,
+                child: ReplicaFloatingBackOverlay(
+                  buttonKey: const Key('channel-page-back'),
+                  tooltip: '뒤로',
+                  onBack: () => _popChannel(tabIndex),
+                  child: const Center(
+                    child: CircularProgressIndicator(color: replicaAccentColor),
+                  ),
                 ),
               ),
-              body: const Center(child: CircularProgressIndicator()),
             ),
           ),
           _ChannelStackEntry() => MaterialPage<void>(
