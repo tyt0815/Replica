@@ -5,6 +5,8 @@
 - [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 재생바 탐색 미리보기 위 검은색 오버레이를 `Color(0x61000000)`에서 `Color(0x1A000000)`(투명도 90%, 검은색 불투명도 10%)으로 변경했다.
 - [channel_page.dart](apps/replica/lib/ui/channel_page.dart), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): 채널 주소 조회 중(`_PendingChannelEntry`)과 `ChannelPage` 최초 로딩 중에는 플로팅 뒤로가기 버튼과 중앙 로딩 인디케이터만 표시하고, 채널 정보가 도착한 뒤 완성된 헤더·배너·탭을 제위치에 한 번에 렌더링하도록 수정했다.
 - 앱 버전을 `0.27.27+102`로 올렸다.
+- `./scripts/check-android.ps1`(포맷 0건 변경, 분석 경고 없음, Flutter 테스트 136건 통과, Release APK 빌드) 통과를 확인했다.
+- `v0.27.27` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.27`, 커밋 `9697815`)를 게시했고 `Replica-0.27.27-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`0f6336a3b9ad671e665fcf345ff222a778ebef0db8189d619c77d44d34eb5b1d`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 탐색 미리보기 밝기, 채널 최초 로딩 전환과 기존 앱 위 업데이트 설치는 미검증이다.
 
 ## 0.27.26 자동(화질) 제거 및 YMusicV4 `release-v4.0.29` 업데이트
