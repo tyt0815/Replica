@@ -45,3 +45,8 @@ git submodule status --recursive
 - 검증한 커밋에 `v<버전>` 태그를 붙여 푸시한다. 같은 이름의 원격 태그나 릴리스가 있으면 대상 커밋과 첨부물을 먼저 확인한다. 게시한 버전을 수정해야 하면 새 버전을 배포한다.
 - GitHub Releases에 한국어 변경 사항과 알려진 제약을 작성하고 `dist/`의 Release APK와 해당 `.sha256` 파일을 첨부한다. 게시 후 릴리스 URL, 태그의 커밋, 첨부 파일명을 확인하고 내려받은 APK의 SHA-256을 대조한다. 결과와 미검증 기기를 인계 문서에 기록한다.
 - `scripts/release-android.ps1`로 검증부터 게시본 확인까지 실행한다. 설정 화면에서 최신 GitHub Release를 조회한다. 최신 버전 유지, 새 버전 안내, 사용자 선택에 따른 다운로드와 설치, 취소 뒤 기존 앱 사용을 확인한다.
+- 배포와 게시본 확인이 끝나면 저장 공간이 누적되지 않도록 불필요한 빌드 부산물과 임시 파일을 정리한다.
+  - `dist/`에는 최신 배포 APK와 `.sha256`만 남기고 이전 버전 APK, 로그, 스크린샷, 임시 테스트 디렉터리를 삭제한다.
+  - `apps/replica/build/`, `apps/replica/.dart_tool/flutter_build/`, `apps/replica/android/.gradle/`과 `vendor/YMusicV4` 하위 `build`/`.gradle` 디렉터리를 정리한다.
+  - `.tools/`의 임시 릴리스 워크트리(`git worktree prune` 포함), 1회성 진단 파일(`.log`, `.apk`, `.png`, `.txt`, `.xml` 등), 미사용 AVD, 현재 Gradle·YMusic 버전과 무관한 구버전 캐시·래퍼를 삭제한다.
+  - `.tools/flutter`와 현재 사용 중인 Gradle 래퍼·`pub-cache`·`ymusic-native-cache`는 유지한다.
