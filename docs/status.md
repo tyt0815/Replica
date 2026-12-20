@@ -1,5 +1,12 @@
 # 개발 상태
 
+## 0.27.28 미지원 기본 화질의 UI 실제 화질 동기화
+
+- [InlineVideoView.kt](apps/replica/android/app/src/main/kotlin/io/replicamedia/replica/InlineVideoView.kt): `playerState()`의 `quality`를 요청값(`qualityMode`) 그대로 내보내지 않고, 현재 영상이 지원하는 목록 기준으로 해석한 화질(`effectiveReportedQuality`)로 동기화해 전달한다.
+- [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 화질 설정 시트에서도 요청 화질이 현재 영상의 지원 목록에 없으면 실제 재생 화질(`actualQuality`)을 선택 상태로 동기화해 표시한다.
+- 앱 버전을 `0.27.28+103`으로 올렸다.
+- 연결된 Android 기기가 없어 실기기 저화질 전용 영상의 화질 표시 동기화와 기존 앱 위 업데이트 설치는 미검증이다.
+
 ## 0.27.27 탐색 미리보기 오버레이 투명도 90%·채널 초기 로딩 튐 제거
 
 - [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart): 재생바 탐색 미리보기 위 검은색 오버레이를 `Color(0x61000000)`에서 `Color(0x1A000000)`(투명도 90%, 검은색 불투명도 10%)으로 변경했다.

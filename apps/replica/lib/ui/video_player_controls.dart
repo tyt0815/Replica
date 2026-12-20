@@ -1309,15 +1309,27 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
     listenable: widget.session.controlsChanges,
     builder: (context, _) {
       final session = widget.session;
+      final availableQualities = _qualities;
+      final isAuto =
+          session.quality == 'auto' || session.quality == 'auto_resolution';
+      final selectedInList =
+          isAuto ||
+          availableQualities.isEmpty ||
+          availableQualities.any((option) => option.id == session.quality);
+      final effectiveQuality =
+          !selectedInList &&
+              availableQualities.any(
+                (option) => option.id == session.actualQuality,
+              )
+          ? session.actualQuality
+          : session.quality;
       final actual = _qualityLabel(session.actualQuality);
-      final selectedLabel = _qualityLabel(session.quality);
+      final selectedLabel = _qualityLabel(effectiveQuality);
       final hasActual =
           session.actualQuality.isNotEmpty && session.actualQuality != 'auto';
-      final quality =
-          (session.quality == 'auto' || session.quality == 'auto_resolution') &&
-              hasActual
+      final quality = isAuto && hasActual
           ? '자동 ($actual)'
-          : hasActual && session.actualQuality != session.quality
+          : hasActual && session.actualQuality != effectiveQuality
           ? '$selectedLabel (현재 $actual)'
           : selectedLabel;
       return PopScope(
@@ -1368,13 +1380,13 @@ class _VideoSettingsSheetState extends State<_VideoSettingsSheet> {
                       session.quality == 'auto_resolution',
                   () => session.setQuality('auto'),
                 ),
-                for (final option in _qualities)
+                for (final option in availableQualities)
                   _choice(
                     option.label,
-                    session.quality == option.id,
+                    effectiveQuality == option.id,
                     () => session.setQuality(option.id),
                   ),
-                if (_qualities.isEmpty)
+                if (availableQualities.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(16),
                     child: Text('선택할 수 있는 추가 화질이 없습니다.'),

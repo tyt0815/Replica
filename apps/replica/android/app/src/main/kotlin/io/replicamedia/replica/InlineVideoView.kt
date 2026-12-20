@@ -413,6 +413,13 @@ internal class InlineVideoView(
         applyCurrentQualityMode(persist = false, force = true)
     }
 
+    private fun effectiveReportedQuality(available: List<String>): String {
+        val normalized = VideoQualityPolicy.normalize(qualityMode)
+        if (normalized == VideoQualityPolicy.AUTO) return VideoQualityPolicy.AUTO
+        if (available.isEmpty()) return normalized
+        return VideoQualityPolicy.resolvePreferred(normalized, available) ?: normalized
+    }
+
     private fun applyCurrentQualityMode(persist: Boolean, force: Boolean = false) {
         val available = qualityOptions().map { it.quality }
         val normalized = VideoQualityPolicy.normalize(qualityMode)
@@ -496,6 +503,8 @@ internal class InlineVideoView(
             retryStatusMessage != null -> true
             else -> prepared?.buffering ?: (status.state !is PlaybackState.Error && !firstFrameReported)
         }
+        val options = qualityOptions()
+        val reportedQuality = effectiveReportedQuality(options.map { it.quality })
         return mapOf(
             "playing" to (status.state.isPlaying() && prepared?.ended != true),
             "isLive" to (status.live || progress.isLive),
@@ -506,9 +515,9 @@ internal class InlineVideoView(
             "buffering" to isBuffering,
             "ended" to (prepared?.ended == true),
             "speed" to config.speed.toDouble(),
-            "quality" to qualityMode,
+            "quality" to reportedQuality,
             "actualQuality" to quality.actualQuality,
-            "qualities" to qualityOptions().map { mapOf("id" to it.quality, "label" to it.label) },
+            "qualities" to options.map { mapOf("id" to it.quality, "label" to it.label) },
             "captionsEnabled" to (config.captionVisible && captions.tracks.isNotEmpty()),
             "captionId" to captions.selectedLanguage,
             "captionTracks" to captions.tracks.map { mapOf(
