@@ -187,6 +187,19 @@ class ReplicaBackend(
 
     private suspend fun dispatch(op: String, req: JsonObject): JsonObject = when (op) {
         "search" -> handleSearch(req)
+        "search_suggestions" -> {
+            val query = req["query"]?.jsonPrimitive?.content.orEmpty().trim()
+            val items = if (query.isEmpty()) {
+                emptyList()
+            } else {
+                runCatching { innertube.fetchSearchSuggestions(query) }.getOrDefault(emptyList())
+            }
+            buildJsonObject {
+                put("suggestions", buildJsonArray {
+                    for (item in items) add(JsonPrimitive(item))
+                })
+            }
+        }
         "video_playlist_targets" -> {
             require(cookieProvider().isNotBlank()) { "YouTube 로그인이 필요합니다." }
             val targets = engineManager.playlistTargets(req.getValue("video_id").jsonPrimitive.content)

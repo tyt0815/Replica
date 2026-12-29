@@ -394,6 +394,11 @@ class ReplicaAudioServiceHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
+  Future<void> onTaskRemoved() async {
+    await stop();
+  }
+
+  @override
   Future<void> seek(Duration position) async =>
       await (_externalActive ? _externalSeek : onSeek)?.call(position);
 

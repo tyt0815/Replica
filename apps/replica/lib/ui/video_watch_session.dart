@@ -797,7 +797,16 @@ class VideoWatchSession extends ChangeNotifier {
       command('setCaptionsEnabled', {'enabled': !captionsEnabled});
   Future<void> play() => command('play');
   Future<void> pause() => command('pause');
-  Future<void> togglePlayback() => command(playing ? 'pause' : 'play');
+  Future<void> replay() async {
+    ended = false;
+    positionMs = 0;
+    notifyListeners();
+    await seekTo(0);
+    await play();
+  }
+
+  Future<void> togglePlayback() =>
+      ended && !playing ? replay() : command(playing ? 'pause' : 'play');
   Future<void> command(String method, [Map<String, dynamic>? arguments]) async {
     try {
       final result = await _player?.invokeMethod<Object?>(method, arguments);

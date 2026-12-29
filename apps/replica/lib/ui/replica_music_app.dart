@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../core/error_reporter.dart';
@@ -209,13 +208,8 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _showAllSubscriptions = false;
   final Map<int, List<_TabStackEntry>> _channelStacks = {};
   static const double _splitDividerGap = 8.0;
-  static const double _defaultSplitWorkspaceWidth = 400.0;
+  static const double _fixedSplitWorkspaceWidth = 350.0;
   static const double _minSplitPaneWidth = 260.0;
-  final _splitWidth = ValueNotifier<double>(_defaultSplitWorkspaceWidth);
-  double get _splitWorkspaceWidth => _splitWidth.value;
-  bool _isResizingSplit = false;
-  double _splitResizeStartWidth = _defaultSplitWorkspaceWidth;
-  double _splitResizeStartGlobalX = 0.0;
   final _watchHistoryFeed = _VideoFeed();
   final Map<String, ValueNotifier<String?>> _channelAvatars = {};
   final Set<String> _pendingChannelAvatars = {};
@@ -303,6 +297,11 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   Timer? _toastTimer;
 
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  Timer? _searchSuggestTimer;
+  int _searchSuggestSeq = 0;
+  List<String> _searchSuggestions = const [];
+  bool _showSearchSuggestions = false;
   final ScrollController _libraryScrollController = ScrollController();
   final ScrollController _detailScrollController = ScrollController();
   final _settingsScrollController = ScrollController();
@@ -359,6 +358,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _firstFrameDeferred = true;
     WidgetsBinding.instance.addObserver(this);
     _searchFeed.scroll.addListener(() => _maybeLoadMoreVideos(_searchFeed));
+    _searchFocusNode.addListener(_onSearchFocusChanged);
     _homeFeed.scroll.addListener(() => _maybeLoadMoreVideos(_homeFeed));
     _subscriptionsFeed.scroll.addListener(
       () => _maybeLoadMoreVideos(_subscriptionsFeed),
@@ -631,7 +631,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
 
   @override
   void dispose() {
-    _splitWidth.dispose();
     _releaseFirstFrame();
     WidgetsBinding.instance.removeObserver(this);
     _pipSubscription?.cancel();
@@ -655,6 +654,9 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     _toastTimer?.cancel();
     _videoProgressSaveTimer?.cancel();
     _videoWatchedPercents.dispose();
+    _searchSuggestTimer?.cancel();
+    _searchFocusNode.removeListener(_onSearchFocusChanged);
+    _searchFocusNode.dispose();
     _searchController.dispose();
     _libraryScrollController.dispose();
     _detailScrollController.dispose();
@@ -885,13 +887,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             raw['mobile_video_quality'],
           );
           _wifiVideoQuality = _normalizeVideoQuality(raw['wifi_video_quality']);
-          final rawSplitWidth = (raw['split_workspace_width'] as num?)
-              ?.toDouble();
-          if (rawSplitWidth != null &&
-              rawSplitWidth.isFinite &&
-              rawSplitWidth >= _minSplitPaneWidth) {
-            _splitWidth.value = rawSplitWidth;
-          }
           final favCountries = raw['favorite_music_countries'];
           if (favCountries is List) {
             _favoriteMusicCountries = favCountries
@@ -959,7 +954,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'now_playing_on_right': _nowPlayingOnRight,
       'auto_delete_unused_days': _autoDeleteUnusedDays,
       'max_storage_gb': _maxStorageGb,
-      'split_workspace_width': _splitWorkspaceWidth,
       'favorite_music_countries': _favoriteMusicCountries,
     });
   }
@@ -1773,9 +1767,93 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     }
   }
 
+  void _onSearchFocusChanged() {
+    if (!mounted) return;
+    if (!_searchFocusNode.hasFocus) {
+      if (_showSearchSuggestions) {
+        setState(() => _showSearchSuggestions = false);
+      }
+      return;
+    }
+    final q = _searchController.text.trim();
+    if (q.isNotEmpty && _searchSuggestions.isNotEmpty) {
+      setState(() => _showSearchSuggestions = true);
+    } else if (q.isNotEmpty) {
+      _onSearchChanged(q);
+    }
+  }
+
+  void _onSearchChanged(String raw) {
+    final q = raw.trim();
+    _searchSuggestTimer?.cancel();
+    if (q.isEmpty) {
+      _searchSuggestSeq++;
+      if (_searchSuggestions.isNotEmpty || _showSearchSuggestions) {
+        setState(() {
+          _searchSuggestions = const [];
+          _showSearchSuggestions = false;
+        });
+      }
+      return;
+    }
+    final seq = ++_searchSuggestSeq;
+    _searchSuggestTimer = Timer(
+      const Duration(milliseconds: 160),
+      () => unawaited(_fetchSearchSuggestions(q, seq)),
+    );
+  }
+
+  Future<void> _fetchSearchSuggestions(String query, int seq) async {
+    try {
+      final data = await widget.core.invoke({
+        'op': 'search_suggestions',
+        'query': query,
+      });
+      if (!mounted ||
+          seq != _searchSuggestSeq ||
+          _searchController.text.trim() != query ||
+          !_searchFocusNode.hasFocus) {
+        return;
+      }
+      final items = (data['suggestions'] as List<dynamic>? ?? const [])
+          .whereType<String>()
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .take(10)
+          .toList(growable: false);
+      setState(() {
+        _searchSuggestions = items;
+        _showSearchSuggestions = items.isNotEmpty;
+      });
+    } catch (_) {}
+  }
+
+  void _fillSearchSuggestion(String suggestion) {
+    _searchController.value = TextEditingValue(
+      text: suggestion,
+      selection: TextSelection.collapsed(offset: suggestion.length),
+    );
+    _searchFocusNode.requestFocus();
+    _onSearchChanged(suggestion);
+  }
+
   Future<void> _runSearch(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
+    _searchSuggestTimer?.cancel();
+    _searchSuggestSeq++;
+    if (_searchController.text != trimmed) {
+      _searchController.value = TextEditingValue(
+        text: trimmed,
+        selection: TextSelection.collapsed(offset: trimmed.length),
+      );
+    }
+    if (_showSearchSuggestions || _searchSuggestions.isNotEmpty) {
+      setState(() {
+        _showSearchSuggestions = false;
+        _searchSuggestions = const [];
+      });
+    }
     FocusManager.instance.primaryFocus?.unfocus();
     final repeated = trimmed == _searchQuery;
     if (repeated && _searchFeed.loading) return;
@@ -1788,10 +1866,16 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   }
 
   void _clearSearch() {
+    _searchSuggestTimer?.cancel();
+    _searchSuggestSeq++;
     _requests.cancel(_searchFeed);
     _searchController.clear();
     _searchQuery = null;
-    setState(_searchFeed.reset);
+    setState(() {
+      _searchSuggestions = const [];
+      _showSearchSuggestions = false;
+      _searchFeed.reset();
+    });
   }
 
   void _maybeLoadMoreVideos(_VideoFeed feed) {
@@ -3053,7 +3137,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   double _effectiveSplitWorkspaceWidth(double totalWidth) {
     final maxWorkspace = (totalWidth - _splitDividerGap - _minSplitPaneWidth)
         .clamp(_minSplitPaneWidth, totalWidth);
-    return _splitWorkspaceWidth.clamp(_minSplitPaneWidth, maxWorkspace);
+    return _fixedSplitWorkspaceWidth.clamp(_minSplitPaneWidth, maxWorkspace);
   }
 
   EdgeInsets _paneWindowInsets(
@@ -3106,74 +3190,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       return false;
     }
     return size.width - _splitDividerGap >= 720.0;
-  }
-
-  Widget _buildSplitDividerHandle(
-    BuildContext context, {
-    required double totalWidth,
-    required double currentWorkspaceWidth,
-  }) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final maxWorkspace = (totalWidth - _splitDividerGap - _minSplitPaneWidth)
-        .clamp(_minSplitPaneWidth, totalWidth);
-    final dotSize = _isResizingSplit ? 3.5 : 3.0;
-    final dotColor = _isResizingSplit
-        ? replicaAccentColor
-        : theme.colorScheme.onSurfaceVariant.withValues(
-            alpha: isDark ? 0.80 : 0.65,
-          );
-
-    return GestureDetector(
-      key: const Key('split-divider-handle'),
-      behavior: HitTestBehavior.opaque,
-      onHorizontalDragStart: (details) {
-        unawaited(HapticFeedback.selectionClick());
-        _splitResizeStartWidth = currentWorkspaceWidth;
-        _splitResizeStartGlobalX = details.globalPosition.dx;
-        setState(() => _isResizingSplit = true);
-      },
-      onHorizontalDragUpdate: (details) {
-        final dx = details.globalPosition.dx - _splitResizeStartGlobalX;
-        final rawNext = _nowPlayingOnRight
-            ? _splitResizeStartWidth + dx
-            : _splitResizeStartWidth - dx;
-        final next = rawNext.clamp(_minSplitPaneWidth, maxWorkspace);
-        if ((next - _splitWorkspaceWidth).abs() >= 0.5) {
-          _splitWidth.value = next;
-        }
-      },
-      onHorizontalDragEnd: (_) {
-        if (_isResizingSplit) {
-          setState(() => _isResizingSplit = false);
-        }
-        unawaited(_saveAppSettings());
-      },
-      onHorizontalDragCancel: () {
-        if (_isResizingSplit) {
-          setState(() => _isResizingSplit = false);
-        }
-      },
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < 3; i++) ...[
-              if (i > 0) const SizedBox(height: 3.5),
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                width: dotSize,
-                height: dotSize,
-                decoration: BoxDecoration(
-                  color: dotColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
   }
 
   Future<void> _openErrorLogDetailDialog(Map<String, dynamic> report) async {
@@ -5621,15 +5637,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                               color: Theme.of(context).scaffoldBackgroundColor,
                               child: Stack(
                                 children: [
-                                  Positioned.fill(
-                                    child: video != null && !showVideoWindow
-                                        ? ValueListenableBuilder<double>(
-                                            valueListenable: _splitWidth,
-                                            builder: (_, _, _) =>
-                                                buildWorkspace(),
-                                          )
-                                        : buildWorkspace(),
-                                  ),
+                                  Positioned.fill(child: buildWorkspace()),
                                   Positioned(
                                     left: _dockHorizontalMargin,
                                     right: _dockHorizontalMargin,
@@ -5811,10 +5819,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                           ),
                         );
                         return AnimatedBuilder(
-                          animation: Listenable.merge([
-                            _splitSwapController,
-                            _splitWidth,
-                          ]),
+                          animation: _splitSwapController,
                           builder: (context, _) {
                             final splitWorkspaceWidth =
                                 _effectiveSplitWorkspaceWidth(
@@ -5833,11 +5838,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                             final playerLeft = ui.lerpDouble(
                               0.0,
                               splitWorkspaceWidth + splitCenterGap,
-                              t,
-                            )!;
-                            final dividerLeft = ui.lerpDouble(
-                              splitPlayerWidth,
-                              splitWorkspaceWidth,
                               t,
                             )!;
                             return Stack(
@@ -5878,17 +5878,6 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                                         child: splitPlayerPane,
                                       ),
                                     ),
-                                  ),
-                                ),
-                                Positioned(
-                                  top: 0,
-                                  bottom: 0,
-                                  left: dividerLeft - 4,
-                                  width: splitCenterGap + 8,
-                                  child: _buildSplitDividerHandle(
-                                    context,
-                                    totalWidth: constraints.maxWidth,
-                                    currentWorkspaceWidth: splitWorkspaceWidth,
                                   ),
                                 ),
                               ],
@@ -8173,8 +8162,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
                     child: TextField(
                       key: const Key('search-input'),
                       controller: _searchController,
+                      focusNode: _searchFocusNode,
                       cursorColor: replicaAccentColor,
                       textInputAction: TextInputAction.search,
+                      onChanged: _onSearchChanged,
                       onSubmitted: _runSearch,
                       style: theme.textTheme.bodyLarge?.copyWith(fontSize: 16),
                       decoration: InputDecoration(
@@ -8220,6 +8211,82 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               ),
             ),
           ),
+          if (_showSearchSuggestions && _searchSuggestions.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: Container(
+                key: const Key('search-suggestions-list'),
+                decoration: BoxDecoration(
+                  color: boxColor,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: borderColor, width: 0.8),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < _searchSuggestions.length; i++) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 0.5,
+                          thickness: 0.5,
+                          color: borderColor,
+                        ),
+                      InkWell(
+                        key: ValueKey('search-suggestion-$i'),
+                        onTap: () =>
+                            unawaited(_runSearch(_searchSuggestions[i])),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.search_rounded,
+                                size: 18,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _searchSuggestions[i],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontSize: ReplicaFontSize.body,
+                                  ),
+                                ),
+                              ),
+                              Tooltip(
+                                message: '검색창에 입력',
+                                child: InkWell(
+                                  key: ValueKey('search-suggestion-fill-$i'),
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => _fillSearchSuggestion(
+                                    _searchSuggestions[i],
+                                  ),
+                                  child: SizedBox(
+                                    width: 32,
+                                    height: 32,
+                                    child: Icon(
+                                      Icons.north_west_rounded,
+                                      size: 18,
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.security.MessageDigest
 
 class InnertubeSupplement(
@@ -1012,6 +1013,38 @@ class InnertubeSupplement(
         obj["content"]?.asStr()?.let { return it }
         val runs = obj["runs"]?.asArr() ?: return ""
         return runs.mapNotNull { it.asObj()?.get("text")?.asStr() }.joinToString("")
+    }
+
+    suspend fun fetchSearchSuggestions(query: String): List<String> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val encoded = URLEncoder.encode(trimmed, "UTF-8")
+        val req = RequestBuilder()
+            .url("https://suggestqueries-clients6.youtube.com/complete/search?client=youtube&ds=yt&hl=ko&gl=KR&q=$encoded")
+            .header("User-Agent", DESKTOP_UA)
+            .header("Accept-Language", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7")
+            .build()
+        val response = httpClient.execute(req)
+        if (response.code !in 200..299) return emptyList()
+        val text = response.body.string()
+        val start = text.indexOf('[')
+        val end = text.lastIndexOf(']')
+        if (start < 0 || end <= start) return emptyList()
+        val root = json.parseToJsonElement(text.substring(start, end + 1)).jsonArray
+        val rawItems = root.getOrNull(1) as? JsonArray ?: return emptyList()
+        val seen = LinkedHashSet<String>()
+        for (entry in rawItems) {
+            val suggestion = when (entry) {
+                is JsonArray -> entry.firstOrNull()?.asStr()
+                is JsonPrimitive -> entry.asStr()
+                else -> null
+            }?.trim()
+            if (!suggestion.isNullOrEmpty()) {
+                seen.add(suggestion)
+                if (seen.size >= 10) break
+            }
+        }
+        return seen.toList()
     }
 
     private fun normalizeThumbUrl(url: String): String =

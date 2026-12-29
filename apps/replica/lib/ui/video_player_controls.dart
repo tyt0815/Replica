@@ -1086,7 +1086,7 @@ class _VideoSeekTrackShape extends SliderTrackShape {
     cuts.add(1.0);
 
     const gapHalf = 1.4;
-    final radius = Radius.circular(trackRect.height / 2);
+    final radius = Radius.circular(1.0.clamp(0.0, trackRect.height / 2));
 
     for (var i = 0; i < cuts.length - 1; i++) {
       final rawLeft = trackRect.left + trackRect.width * cuts[i];
@@ -1141,18 +1141,34 @@ class VideoPlaybackButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session.controlsChanges,
-    builder: (context, _) => PlayerCircleButton(
-      tooltip: compact
-          ? (session.playing ? 'PiP 일시정지' : 'PiP 재생')
-          : (session.playing ? '영상 일시정지' : '영상 재생'),
-      onTap: () => unawaited(session.togglePlayback()),
-      onMedia: true,
-      mediaOpacity: compact ? .205 : .41,
-      showBorder: false,
-      size: compact ? 32 : 64,
-      iconSize: compact ? 19 : 42,
-      icon: session.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-    ),
+    builder: (context, _) {
+      final isEnded = session.ended && !session.playing;
+      return PlayerCircleButton(
+        tooltip: compact
+            ? (session.playing
+                  ? 'PiP 일시정지'
+                  : isEnded
+                  ? 'PiP 다시 보기'
+                  : 'PiP 재생')
+            : (session.playing
+                  ? '영상 일시정지'
+                  : isEnded
+                  ? '다시 보기'
+                  : '영상 재생'),
+        onTap: () =>
+            unawaited(isEnded ? session.replay() : session.togglePlayback()),
+        onMedia: true,
+        mediaOpacity: compact ? .205 : .41,
+        showBorder: false,
+        size: compact ? 32 : 64,
+        iconSize: compact ? 19 : 42,
+        icon: session.playing
+            ? Icons.pause_rounded
+            : isEnded
+            ? Icons.replay_rounded
+            : Icons.play_arrow_rounded,
+      );
+    },
   );
 }
 
