@@ -208,8 +208,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   bool _showAllSubscriptions = false;
   final Map<int, List<_TabStackEntry>> _channelStacks = {};
   static const double _splitDividerGap = 8.0;
-  static const double _fixedSplitWorkspaceWidth = 350.0;
+  static const double _defaultSplitWorkspaceWidth = 330.0;
   static const double _minSplitPaneWidth = 260.0;
+  static const double _maxSplitWorkspaceWidth = 600.0;
+  double _splitWorkspaceWidth = _defaultSplitWorkspaceWidth;
   final _watchHistoryFeed = _VideoFeed();
   final Map<String, ValueNotifier<String?>> _channelAvatars = {};
   final Set<String> _pendingChannelAvatars = {};
@@ -887,6 +889,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
             raw['mobile_video_quality'],
           );
           _wifiVideoQuality = _normalizeVideoQuality(raw['wifi_video_quality']);
+          final rawSplitWidth = (raw['split_workspace_width'] as num?)
+              ?.toDouble();
+          if (rawSplitWidth != null && rawSplitWidth.isFinite) {
+            _splitWorkspaceWidth = rawSplitWidth.clamp(
+              _minSplitPaneWidth,
+              _maxSplitWorkspaceWidth,
+            );
+          }
           final favCountries = raw['favorite_music_countries'];
           if (favCountries is List) {
             _favoriteMusicCountries = favCountries
@@ -954,6 +964,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
       'now_playing_on_right': _nowPlayingOnRight,
       'auto_delete_unused_days': _autoDeleteUnusedDays,
       'max_storage_gb': _maxStorageGb,
+      'split_workspace_width': _splitWorkspaceWidth,
       'favorite_music_countries': _favoriteMusicCountries,
     });
   }
@@ -3137,7 +3148,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
   double _effectiveSplitWorkspaceWidth(double totalWidth) {
     final maxWorkspace = (totalWidth - _splitDividerGap - _minSplitPaneWidth)
         .clamp(_minSplitPaneWidth, totalWidth);
-    return _fixedSplitWorkspaceWidth.clamp(_minSplitPaneWidth, maxWorkspace);
+    return _splitWorkspaceWidth.clamp(_minSplitPaneWidth, maxWorkspace);
   }
 
   EdgeInsets _paneWindowInsets(
@@ -7788,7 +7799,7 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               onTap: _openErrorLogSheet,
             ),
           ],
-          if (section == _SettingsSection.display)
+          if (section == _SettingsSection.display) ...[
             _buildSettingsNavigationRow(
               theme,
               key: const Key('settings-theme-row'),
@@ -7796,6 +7807,14 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
               subtitle: _themeModeLabel(_themeMode),
               onTap: _openThemePickerDialog,
             ),
+            _buildSettingsNavigationRow(
+              theme,
+              key: const Key('settings-split-width-row'),
+              title: '분할화면 탐색창 크기',
+              subtitle: '${_splitWorkspaceWidth.round()}dp',
+              onTap: _openSplitWidthDialog,
+            ),
+          ],
           if (section == _SettingsSection.quality) ...[
             _buildSettingsNavigationRow(
               theme,
@@ -7846,6 +7865,117 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     ThemeMode.light => '밝은 테마',
     ThemeMode.dark => '어두운 테마',
   };
+
+  Future<void> _openSplitWidthDialog() async {
+    final controller = TextEditingController(
+      text: _splitWorkspaceWidth.round().toString(),
+    );
+    String? errorText;
+    try {
+      final selected = await _showPaneWindow<double>(
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final theme = Theme.of(context);
+            void submit() {
+              final parsed = int.tryParse(controller.text.trim());
+              if (parsed == null ||
+                  parsed < _minSplitPaneWidth.round() ||
+                  parsed > _maxSplitWorkspaceWidth.round()) {
+                setDialogState(() {
+                  errorText =
+                      '${_minSplitPaneWidth.round()}~${_maxSplitWorkspaceWidth.round()} 사이의 숫자를 입력하세요.';
+                });
+                return;
+              }
+              Navigator.of(dialogContext).pop(parsed.toDouble());
+            }
+
+            return ReplicaWindowCard(
+              key: const Key('split-width-dialog'),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '분할화면 탐색창 크기',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontSize: ReplicaFontSize.sheetTitle,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '기본값 ${_defaultSplitWorkspaceWidth.round()}dp (${_minSplitPaneWidth.round()}~${_maxSplitWorkspaceWidth.round()}dp)',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: ReplicaFontSize.meta,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('split-width-input'),
+                      controller: controller,
+                      autofocus: true,
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) => submit(),
+                      onChanged: (_) {
+                        if (errorText != null) {
+                          setDialogState(() => errorText = null);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        suffixText: 'dp',
+                        errorText: errorText,
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        TextButton(
+                          key: const Key('split-width-reset-button'),
+                          onPressed: () {
+                            controller.text = _defaultSplitWorkspaceWidth
+                                .round()
+                                .toString();
+                            setDialogState(() => errorText = null);
+                          },
+                          child: const Text('기본값'),
+                        ),
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          child: const Text('취소'),
+                        ),
+                        const SizedBox(width: 6),
+                        FilledButton(
+                          key: const Key('split-width-confirm-button'),
+                          onPressed: submit,
+                          child: const Text('적용'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      if (selected == null || selected == _splitWorkspaceWidth || !mounted) {
+        return;
+      }
+      setState(() => _splitWorkspaceWidth = selected);
+      await _saveAppSettings();
+    } finally {
+      controller.dispose();
+    }
+  }
 
   Future<void> _openVideoQualityPickerDialog({required bool wifi}) async {
     final current = wifi ? _wifiVideoQuality : _mobileVideoQuality;

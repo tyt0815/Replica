@@ -1,5 +1,11 @@
 # 개발 상태
 
+## 0.27.30 분할화면 탐색창 기본 330dp 및 크기 입력 설정 추가
+
+- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart), [widget_test.dart](apps/replica/test/widget_test.dart): 분할화면 탐색 패널 기본 너비를 `330dp`로 조정하고, `설정 > 디스플레이`에 `분할화면 탐색창 크기` 숫자 입력 다이얼로그(`260~600dp`, 기본값 복원 버튼 포함, `app_settings.json`의 `split_workspace_width`로 저장)를 추가했다.
+- 앱 버전을 `0.27.30+105`로 올렸다.
+- 연결된 Android 기기가 없어 실기기 분할화면 탐색창 크기 입력·반영과 기존 앱 위 업데이트 설치는 미검증이다.
+
 ## 0.27.29 영상 정보 제목·추천 검색어·다시보기·분할 350dp·각진 챕터바·종료 시 알림 해제
 
 - [video_description_panel.dart](apps/replica/lib/ui/video_description_panel.dart): 영상 정보 더보기 상단 제목의 `maxLines: 2`와 말줄임(`ellipsis`)을 제거해 전체 제목이 표시되도록 수정했다.

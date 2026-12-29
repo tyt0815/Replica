@@ -1221,7 +1221,7 @@ void main() {
         );
         expect(media.left > navigation.left, validSettings);
         if (validSettings) {
-          expect(media.left, closeTo(358, 1));
+          expect(media.left, closeTo(418, 1));
         }
         await tester.pump(const Duration(milliseconds: 300));
         expect(
@@ -1433,7 +1433,7 @@ void main() {
       final updateRect = tester.getRect(
         find.byKey(const Key('update-available-dialog')),
       );
-      expect(updateRect.center.dx, 625.0);
+      expect(updateRect.center.dx, 635.0);
     },
   );
 
@@ -1978,7 +1978,7 @@ void main() {
       expect(tester.getRect(pane), initialLeftPane);
 
       expect(find.byKey(const Key('split-divider-handle')), findsNothing);
-      expect(initialLeftPane.width, closeTo(840 - 8 - 350, 1));
+      expect(initialLeftPane.width, closeTo(840 - 8 - 330, 1));
 
       tester.view.physicalSize = foldStates.first.$2;
       await tester.pumpAndSettle();
@@ -2258,7 +2258,7 @@ void main() {
       final dialogRect = tester.getRect(
         find.byKey(const Key('error-log-sheet')),
       );
-      expect(dialogRect.center.dx, 625.0);
+      expect(dialogRect.center.dx, 635.0);
       final newestY = tester.getTopLeft(find.text('Newest Error')).dy;
       final olderY = tester.getTopLeft(find.text('Older Error')).dy;
       expect(newestY, lessThan(olderY));
