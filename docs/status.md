@@ -4,6 +4,8 @@
 
 - [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart), [widget_test.dart](apps/replica/test/widget_test.dart): 분할화면 탐색 패널 기본 너비를 `330dp`로 조정하고, `설정 > 디스플레이`에 `분할화면 탐색창 크기` 숫자 입력 다이얼로그(`260~600dp`, 기본값 복원 버튼 포함, `app_settings.json`의 `split_workspace_width`로 저장)를 추가했다.
 - 앱 버전을 `0.27.30+105`로 올렸다.
+- `./scripts/check-android.ps1`(포맷 0건 변경, 분석 경고 없음, Flutter 테스트 136건 통과, Release APK 빌드) 통과를 확인했다.
+- `v0.27.30` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.30`, 커밋 `565a071`)를 게시했고 `Replica-0.27.30-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`7f723076d9f7aae243afccd5a870ea0dd198546736ca66ad976fb0bfe8325515`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 분할화면 탐색창 크기 입력·반영과 기존 앱 위 업데이트 설치는 미검증이다.
 
 ## 0.27.29 영상 정보 제목·추천 검색어·다시보기·분할 350dp·각진 챕터바·종료 시 알림 해제
