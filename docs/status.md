@@ -1,13 +1,14 @@
 # 개발 상태
 
-## 다음 배포 준비 (미배포, `main` 반영)
+## 0.27.29 영상 정보 제목·추천 검색어·다시보기·분할 350dp·각진 챕터바·종료 시 알림 해제
 
 - [video_description_panel.dart](apps/replica/lib/ui/video_description_panel.dart): 영상 정보 더보기 상단 제목의 `maxLines: 2`와 말줄임(`ellipsis`)을 제거해 전체 제목이 표시되도록 수정했다.
 - [InnertubeSupplement.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/InnertubeSupplement.kt), [ReplicaBackend.kt](apps/replica/android/replica-backend/src/main/kotlin/io/replicamedia/replica/backend/ReplicaBackend.kt), [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart): YouTube 자동완성(`search_suggestions`)을 연결해 검색창 입력 중 추천 검색어 목록(탭 시 바로 검색, 오른쪽 `↖` 버튼으로 검색창 채우기)을 표시하도록 추가했다.
 - [video_player_controls.dart](apps/replica/lib/ui/video_player_controls.dart), [video_watch_session.dart](apps/replica/lib/ui/video_watch_session.dart): 영상이 끝까지 재생되었을 때(`ended && !playing`) 중앙 버튼에 다시보기 아이콘(`Icons.replay_rounded`)을 표시하고 누르면 0초부터 다시 재생하도록 수정했다. 챕터별 재생바 모서리 반지름을 `trackRect.height / 2`에서 `1.0dp`로 줄여 각지게 변경했다.
-- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart), [widget_test.dart](apps/replica/test/widget_test.dart): 분할화면 크기조절 핸들을 제거하고 탐색 패널 너비를 `350dp`로 고정했다.
+- [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart), [widget_test.dart](apps/replica/test/widget_test.dart): 분할화면 크기조절 핸들을 제거하고 탐색 패널 너비를 `350dp`로 고정했다. 좌우 분할 조건(`_isSplitLayout`)을 `shortestSide >= 600 && width > height && width - 8 >= 720`으로 통일했다.
 - [replica_audio_handler.dart](apps/replica/lib/playback/replica_audio_handler.dart), [AndroidManifest.xml](apps/replica/android/app/src/main/AndroidManifest.xml): `ReplicaAudioServiceHandler.onTaskRemoved()`에서 `stop()`을 호출하고 `AudioService`에 `android:stopWithTask="true"`를 추가해 최근 앱에서 스와이프 종료 시 상단 알림 배너도 함께 종료되도록 수정했다.
-- `./scripts/check-android.ps1`(포맷 0건 변경, 분석 경고 없음, Flutter 테스트 136건 통과, Release APK 빌드) 통과를 확인했다. 연결된 Android 기기가 없어 실기기 추천 검색어 응답, 다시보기 버튼, 챕터 재생바 모양, 분할화면 고정 너비 및 앱 종료 시 알림 배너 소거는 미검증이다.
+- 앱 버전을 `0.27.29+104`로 올렸다.
+- 연결된 Android 기기가 없어 실기기 추천 검색어 응답, 다시보기 버튼, 챕터 재생바 모양, 분할화면 고정 너비, 앱 종료 시 알림 배너 소거 및 기존 앱 위 업데이트 설치는 미검증이다.
 
 ## 0.27.28 미지원 기본 화질의 UI 실제 화질 동기화
 

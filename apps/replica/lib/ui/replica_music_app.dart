@@ -3185,12 +3185,10 @@ class _ReplicaMusicAppState extends State<ReplicaMusicApp>
     );
   }
 
-  bool _isSplitLayout(Size size) {
-    if (size.width <= size.height || size.width / 2 >= size.height) {
-      return false;
-    }
-    return size.width - _splitDividerGap >= 720.0;
-  }
+  bool _isSplitLayout(Size size) =>
+      size.shortestSide >= 600.0 &&
+      size.width > size.height &&
+      size.width - _splitDividerGap >= 720.0;
 
   Future<void> _openErrorLogDetailDialog(Map<String, dynamic> report) async {
     final title = (report['title'] as String?)?.trim() ?? '오류 로그';
