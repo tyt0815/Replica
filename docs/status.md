@@ -8,6 +8,8 @@
 - [replica_music_app.dart](apps/replica/lib/ui/replica_music_app.dart), [widget_test.dart](apps/replica/test/widget_test.dart): 분할화면 크기조절 핸들을 제거하고 탐색 패널 너비를 `350dp`로 고정했다. 좌우 분할 조건(`_isSplitLayout`)을 `shortestSide >= 600 && width > height && width - 8 >= 720`으로 통일했다.
 - [replica_audio_handler.dart](apps/replica/lib/playback/replica_audio_handler.dart), [AndroidManifest.xml](apps/replica/android/app/src/main/AndroidManifest.xml): `ReplicaAudioServiceHandler.onTaskRemoved()`에서 `stop()`을 호출하고 `AudioService`에 `android:stopWithTask="true"`를 추가해 최근 앱에서 스와이프 종료 시 상단 알림 배너도 함께 종료되도록 수정했다.
 - 앱 버전을 `0.27.29+104`로 올렸다.
+- `./scripts/check-android.ps1`(포맷 0건 변경, 분석 경고 없음, Flutter 테스트 136건 통과, Release APK 빌드) 통과를 확인했다.
+- `v0.27.29` 릴리스(`https://github.com/tyt0815/Replica/releases/tag/v0.27.29`, 커밋 `a90ef42`)를 게시했고 `Replica-0.27.29-release.apk`와 `.sha256`의 게시본 다운로드 SHA-256(`b049a1d26c48764c816357fe22909e05537e90957969e0b1121f775c52ab7d13`) 및 최신 릴리스 반영을 확인했다.
 - 연결된 Android 기기가 없어 실기기 추천 검색어 응답, 다시보기 버튼, 챕터 재생바 모양, 분할화면 고정 너비, 앱 종료 시 알림 배너 소거 및 기존 앱 위 업데이트 설치는 미검증이다.
 
 ## 0.27.28 미지원 기본 화질의 UI 실제 화질 동기화
